@@ -25,3 +25,5 @@ windows = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+# Drawing synthetic HUD frames for the arc tests.
+image = { version = "0.25", default-features = false }

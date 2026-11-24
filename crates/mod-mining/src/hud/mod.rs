@@ -27,6 +27,7 @@
 //! Every field is optional: what can't be read is left out and noted;
 //! what no check confirmed is listed as unsure.
 
+mod arc;
 mod check;
 mod data;
 mod digits;
@@ -37,6 +38,7 @@ use serde::Serialize;
 use svc_capture::vision::{Gray, rotate_frame};
 use svc_capture::{Frame, Rect};
 
+pub use arc::{Arc, Charge};
 pub use check::Basis;
 pub use data::{load as load_scan_data, loaded as scan_data_loaded};
 use digits::{Format, Number};
@@ -263,6 +265,25 @@ fn find_near(frame: &Frame, hint: &PanelSpot) -> Option<Found> {
         },
         f,
         offset: (r.x as f32, r.y as f32),
+    })
+}
+
+/// Where the SCAN RESULTS panel is in `frame` (in the frame tilted by its
+/// `angle`), without reading it: the overlay's anchor for the rest of the
+/// mining HUD.
+pub fn locate_panel(frame: &Frame, search: Search) -> Option<PanelSpot> {
+    if !data::loaded() {
+        return None;
+    }
+    let found = match search {
+        Search::Full => find(frame, true),
+        Search::Upright => find(frame, false),
+        Search::Near(hint) => find_near(frame, &hint),
+    }?;
+    Some(PanelSpot {
+        x: found.spot.x + found.offset.0,
+        y: found.spot.y + found.offset.1,
+        ..found.spot
     })
 }
 

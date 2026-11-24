@@ -27,8 +27,8 @@ pub use generate::{
 };
 pub use guide::{Category, ClimbStep, JumpRow, ThrottleGuide, category, throttle_guide};
 pub use hud::{
-    Basis, NameKind, NameSet, PanelSpot, ScanReading, ScanRow, Search, load_scan_data, panel_crop,
-    read_scan, read_scan_in, scan_data_loaded,
+    Arc, Basis, Charge, NameKind, NameSet, PanelSpot, ScanReading, ScanRow, Search, load_scan_data,
+    locate_panel, panel_crop, read_scan, read_scan_in, scan_data_loaded,
 };
 pub use solve::{
     BackOff, BandSegment, Blast, CrewRow, CrewShip, Effect, EntryInput, Eval, GadgetRow, KitRow,

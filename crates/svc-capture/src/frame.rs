@@ -56,6 +56,12 @@ impl Frame {
         Ok(Self(img.into_rgba8()))
     }
 
+    /// Raw RGBA bytes, row-major (a video decoder's output); `None` when the
+    /// buffer doesn't match the size.
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        RgbaImage::from_raw(width, height, rgba).map(Self)
+    }
+
     /// The pixel at (x, y) as [r, g, b].
     pub fn rgb(&self, x: u32, y: u32) -> [u8; 3] {
         let p = self.0.get_pixel(x, y).0;

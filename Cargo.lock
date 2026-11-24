@@ -2901,6 +2901,7 @@ dependencies = [
 name = "mod-mining"
 version = "0.7.0"
 dependencies = [
+ "image",
  "rayon",
  "sc-nav-glyph",
  "serde",
