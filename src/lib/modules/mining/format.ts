@@ -279,6 +279,20 @@ export function waveRole(
 
 /** The plan's step numbers (1-based) for Keep at (the window) and the last
  *  Up to (the climb into it). */
+/** The lead's one instruction for the window, the How to crack card's
+ *  title (and the overlay's): "Keep at x%", or why it can't be kept. */
+export function crackTitle(g: GuideView, s: Step[]): string {
+  if (g.unholdable) return "Can't keep it";
+  // The window kept in two settings reads as their range: "Keep at 49–53 %".
+  if (!g.tooMuchPower && g.keepLow !== null && g.keepHigh !== null)
+    return `Keep at ${Math.round(g.keepHigh * 100)}–${Math.round(g.keepLow * 100)}%`;
+  if (g.tooMuchPower) return "Pulse at minimum";
+  const keep = stepNumbers(s, g).keep;
+  const windowStep = s.find((x) => x.n === keep);
+  if (windowStep) return windowStep.act;
+  return g.balance === null ? "Can't raise the charge" : (s[0]?.act ?? "");
+}
+
 export function stepNumbers(steps: Step[], g: GuideView): { keep: number | null; up: number | null } {
   const keep = steps.find((s) => s.tone === "good");
   const up = steps.findLast((s) => s.tone === "climb");

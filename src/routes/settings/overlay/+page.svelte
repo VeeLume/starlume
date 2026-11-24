@@ -24,6 +24,12 @@
     void apply({ overlay_debug: { ...settings.overlay_debug, ...patch } });
   }
 
+  function toggleLayer(id: string, on: boolean) {
+    if (!settings) return;
+    const rest = (settings.overlay_layers ?? []).filter((l) => l !== id);
+    void apply({ overlay_layers: on ? [...rest, id] : rest });
+  }
+
   const MODES: { value: OverlayDebugMode; label: string }[] = [
     { value: "off", label: "Over the game" },
     { value: "always", label: "Always" },
@@ -45,6 +51,21 @@
         />
       </Settings.Row>
     </Settings.Section>
+
+    {#if settings.overlay_enabled}
+      <Settings.Section title="Layers">
+        <Settings.Row
+          label="Mining"
+          hint="Reads the game's scan panel by itself and shows how to crack the rock beside it, with your Calculator loadout."
+        >
+          <Switch
+            label="Mining"
+            checked={(settings.overlay_layers ?? []).includes("mining")}
+            onchange={(v) => toggleLayer("mining", v)}
+          />
+        </Settings.Row>
+      </Settings.Section>
+    {/if}
 
     {#if import.meta.env.DEV}
       <Settings.Section title="Debug (dev builds)">

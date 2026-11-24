@@ -128,12 +128,38 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
 /// For the hook's callback, which gets no context of its own.
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
+/// What the overlay is doing, for its layers' workers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Showing {
+    /// Off: no layer runs.
+    Off,
+    /// On, but not over its target right now (tabbed out, game closed).
+    Waiting,
+    /// Over the game.
+    Game,
+    /// Over a dev build's stand-in ([`OverlayDebugMode`]): layers feed on
+    /// recorded frames instead of the game.
+    Debug,
+}
+
+pub(crate) fn showing() -> Showing {
+    let live = LIVE.lock().unwrap();
+    match (&live.target, live.wanted) {
+        (Target::Off, _) => Showing::Off,
+        (_, false) => Showing::Waiting,
+        (Target::Exe(exe), true) if exe == GAME_EXE => Showing::Game,
+        (_, true) => Showing::Debug,
+    }
+}
+
 /// Bring the overlay in line with its settings: start or stop following the
 /// foreground, open or close the window. Called at startup and from
 /// `update_settings`; the work runs on the main thread (the hook needs its
 /// message loop, windows are built there).
 pub(crate) fn sync(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    // Its layers' workers follow the same switches.
+    crate::overlay_mining::sync(app);
     let app = app.clone();
     // Always queued from another thread: called on the main thread (the
     // synchronous `update_settings` runs there), `run_on_main_thread` runs

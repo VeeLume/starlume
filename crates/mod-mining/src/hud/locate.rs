@@ -57,7 +57,7 @@ impl Features {
 /// One part's prediction: (score, origin x, origin y, scale).
 type Cand = (f32, f32, f32, f32);
 
-fn part_candidates(anchor: usize, half: &[Gray; 2], base: f32) -> Vec<Cand> {
+fn part_candidates(anchor: usize, half: &[Gray; 2], base: f32, rels: &[f32]) -> Vec<Cand> {
     let bank: Vec<_> = data()
         .anchors
         .iter()
@@ -66,7 +66,7 @@ fn part_candidates(anchor: usize, half: &[Gray; 2], base: f32) -> Vec<Cand> {
     let mut corr = [Correlator::new(&half[0]), Correlator::new(&half[1])];
     let (dx, dy) = ANCHOR_OFFSETS[anchor];
     let mut out = Vec::new();
-    for rel in SCALES {
+    for &rel in rels {
         let sc = base * rel;
         let mut best: Option<Gray> = None;
         for a in &bank {
@@ -98,13 +98,18 @@ fn part_candidates(anchor: usize, half: &[Gray; 2], base: f32) -> Vec<Cand> {
 /// The panel's position by vote, or `None` when fewer than three parts
 /// agree.
 pub fn vote(f: &Features, frame_h: u32) -> Option<PanelSpot> {
-    let base = frame_h as f32 / 1440.0;
+    vote_at(f, frame_h as f32 / 1440.0, &SCALES)
+}
+
+/// The vote at `base` scale times each of `rels`: the whole frame's search
+/// ([`vote`]), or a window around where the panel was, at its scale.
+pub fn vote_at(f: &Features, base: f32, rels: &[f32]) -> Option<PanelSpot> {
     let half = [f.ink.half(), f.shadow.half()];
     let parts: Vec<Vec<Cand>> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..ANCHOR_OFFSETS.len())
             .map(|a| {
                 let half = &half;
-                s.spawn(move || part_candidates(a, half, base))
+                s.spawn(move || part_candidates(a, half, base, rels))
             })
             .collect();
         handles

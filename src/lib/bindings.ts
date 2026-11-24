@@ -36,6 +36,12 @@ async takeRestoreRoute() : Promise<string | null> {
     return await TAURI_INVOKE("take_restore_route");
 },
 /**
+ * The card shown now (catch-up for the overlay page).
+ */
+async overlayMiningState() : Promise<OverlayMiningView | null> {
+    return await TAURI_INVOKE("overlay_mining_state");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -1920,7 +1926,11 @@ overlay_enabled: boolean;
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
  */
-overlay_debug: OverlayDebug }
+overlay_debug: OverlayDebug; 
+/**
+ * The overlay's layers that are on, by id (`"mining"`). Default: all.
+ */
+overlay_layers?: string[] }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -3706,6 +3716,18 @@ export type OverlayDebugMode =
  * Over another program's window ([`OverlayDebug::exe`]).
  */
 "follow"
+/**
+ * What the mining layer shows: the panel as read and how to crack it.
+ */
+export type OverlayMiningView = { reading: ScanReadingView; 
+/**
+ * `None` while the reading lacks something the solve needs.
+ */
+report: MiningReportView | null; 
+/**
+ * Why there is no report.
+ */
+error: string | null }
 /**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).

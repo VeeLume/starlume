@@ -35,7 +35,7 @@ const KEEP: usize = 40;
 type NameKey = (PathBuf, String, Option<(PathBuf, std::time::SystemTime)>);
 static NAMES: Mutex<Option<(NameKey, Arc<NameSet>)>> = Mutex::new(None);
 
-fn name_set(
+pub(crate) fn name_set(
     install: &svc_data::InstallRef,
     index: &Path,
     catalog: &mod_mining::Catalog,
@@ -169,7 +169,7 @@ pub struct CaptureView {
 
 /// The HUD reader's learned data: built on the user's machine (it comes
 /// from the game's HUD font, so it isn't shipped), read from here.
-fn scan_data_path() -> PathBuf {
+pub(crate) fn scan_data_path() -> PathBuf {
     app_kit::app_data_root().join("mining").join("scan.bin")
 }
 

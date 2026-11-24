@@ -120,6 +120,12 @@ const ROW_NAME: Band = (64.0, -2.0, 205.0, 20.0);
 const ROW_QUAL: Band = (205.0, 0.0, 262.0, 20.0);
 /// Head-tracking tilts tried when the upright frame has no panel.
 const TILTS: [f32; 4] = [-8.0, 8.0, -16.0, 16.0];
+/// How far around the last spot the panel is looked for again, in
+/// reference px (between reads it moves with the head and the ship; over a
+/// session the captures spread about ±60 px).
+const TRACK_MARGIN: f32 = 140.0;
+/// Scales tried around the last spot's.
+const TRACK_SCALES: [f32; 3] = [0.96, 1.0, 1.04];
 /// A name band matches nothing below this score.
 const NAME_MIN: f32 = 0.35;
 /// A name whose runner-up is within this score gap is ambiguous.
@@ -195,13 +201,40 @@ fn first_row(ink: &Gray, spot: &PanelSpot) -> Option<f32> {
     None
 }
 
-/// Find the panel: upright first, then tilted for head tracking. Returns
-/// the frame it was found in (tilted or not) with its features.
-fn find(frame: &Frame) -> Option<(Frame, locate::Features, PanelSpot)> {
+/// Where to look for the panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Search {
+    /// The whole frame, upright and then tilted for head tracking (about a
+    /// second when the panel is there, five when it isn't).
+    Full,
+    /// The whole frame, upright only.
+    Upright,
+    /// Only around where it was last (a reading's `panel`), at its tilt and
+    /// scale: a fraction of the cost, and `None` when it isn't there.
+    Near(PanelSpot),
+}
+
+/// A found panel: the features it is read from, its spot in them, and the
+/// features' offset in the (tilted) frame.
+struct Found {
+    f: locate::Features,
+    spot: PanelSpot,
+    offset: (f32, f32),
+}
+
+/// Find the panel: upright first, then tilted for head tracking.
+fn find(frame: &Frame, tilts: bool) -> Option<Found> {
     let f = locate::Features::of(frame);
     if let Some(spot) = locate::vote(&f, frame.height) {
         let spot = locate::refine(&f, spot);
-        return Some((frame.clone(), f, spot));
+        return Some(Found {
+            f,
+            spot,
+            offset: (0.0, 0.0),
+        });
+    }
+    if !tilts {
+        return None;
     }
     for angle in TILTS {
         let tilted = rotate_frame(frame, angle);
@@ -211,10 +244,37 @@ fn find(frame: &Frame) -> Option<(Frame, locate::Features, PanelSpot)> {
                 angle,
                 ..locate::refine(&f, spot)
             };
-            return Some((tilted, f, spot));
+            return Some(Found {
+                f,
+                spot,
+                offset: (0.0, 0.0),
+            });
         }
     }
     None
+}
+
+/// Find the panel around `hint` only: a window of the (tilted) frame, its
+/// features, the vote at the hint's scale.
+fn find_near(frame: &Frame, hint: &PanelSpot) -> Option<Found> {
+    let tilted = (hint.angle != 0.0).then(|| rotate_frame(frame, hint.angle));
+    let src = tilted.as_ref().unwrap_or(frame);
+    let m = TRACK_MARGIN;
+    let bottom = ROW0 + MAX_ROWS as f32 * ROW_PITCH;
+    let r = frame_rect(hint, (-24.0 - m, -80.0 - m, 268.0 + m, bottom + m), src);
+    if r.w < 64 || r.h < 64 {
+        return None;
+    }
+    let f = locate::Features::of(&src.crop(r));
+    let spot = locate::vote_at(&f, hint.scale, &TRACK_SCALES)?;
+    Some(Found {
+        spot: PanelSpot {
+            angle: hint.angle,
+            ..locate::refine(&f, spot)
+        },
+        f,
+        offset: (r.x as f32, r.y as f32),
+    })
 }
 
 /// Read the SCAN RESULTS panel in `frame`. `names` are the names the game
@@ -227,18 +287,42 @@ pub fn read_scan(
     names: &NameSet,
     loadout: Option<&LoadoutInput>,
 ) -> ScanReading {
+    read_scan_in(frame, catalog, names, loadout, Search::Full)
+}
+
+/// [`read_scan`], looking for the panel as `search` says: the overlay
+/// follows a found panel with [`Search::Near`] and only rarely searches
+/// the whole frame.
+pub fn read_scan_in(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+) -> ScanReading {
     let mut out = ScanReading::default();
     if !data::loaded() {
         out.notes
             .push("the HUD reader's data isn't on this machine yet".into());
         return out;
     }
-    let Some((_tilted, f, spot)) = find(frame) else {
+    let found = match search {
+        Search::Full => find(frame, true),
+        Search::Upright => find(frame, false),
+        Search::Near(hint) => find_near(frame, &hint),
+    };
+    let Some(Found { f, spot, offset }) = found else {
         out.notes
             .push("no SCAN RESULTS panel found (mining mode, panel in view?)".into());
         return out;
     };
-    out.panel = Some(spot);
+    // Fields are read in the features' own pixels; the reading says where
+    // the panel is in the (tilted) frame, for crops and the next search.
+    out.panel = Some(PanelSpot {
+        x: spot.x + offset.0,
+        y: spot.y + offset.1,
+        ..spot
+    });
     let num = |band: Band, fmt: Format| digits::read(&patch(&f.ink, &spot, band), fmt);
 
     let mass = num(MASS, Format::Int);
@@ -384,6 +468,14 @@ pub fn read_scan(
         instab.as_ref(),
     );
     out
+}
+
+impl ScanReading {
+    /// The rock as read, to solve: its mass and every ore row whose name
+    /// and percentage were read; `None` while anything is missing.
+    pub fn rock(&self) -> Option<RockInput> {
+        rock_input(self.mass?, &self.rows)
+    }
 }
 
 fn rock_input(mass: f32, rows: &[ScanRow]) -> Option<RockInput> {

@@ -142,6 +142,13 @@ pub struct AppSettings {
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
+    /// The overlay's layers that are on, by id (`"mining"`). Default: all.
+    #[serde(default = "default_overlay_layers")]
+    pub overlay_layers: Vec<String>,
+}
+
+fn default_overlay_layers() -> Vec<String> {
+    vec!["mining".into()]
 }
 
 /// What Discord Rich Presence shares ([`AppSettings::presence`]; decision
@@ -236,6 +243,7 @@ impl Default for AppSettings {
             presence: PresenceSettings::default(),
             overlay_enabled: false,
             overlay_debug: crate::overlay::OverlayDebug::default(),
+            overlay_layers: default_overlay_layers(),
         }
     }
 }
