@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "The overlay over the game (overlay.rs): reads state and events, nothing else",
+  "windows": ["overlay"],
+  "permissions": ["core:default"]
+}

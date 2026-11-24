@@ -153,6 +153,10 @@ pub fn run() {
             // → GameSession / GameLog on the bus.
             crate::gamelog::sync(app.handle());
 
+            // The overlay over the game: with its switch on, follows the
+            // foreground (a WinEvent hook, no poll) and opens only over SC.
+            crate::overlay::sync(app.handle());
+
             // No window is built at startup (tauri.conf `create: false`): a
             // companion start stays a tray icon until the window is first
             // shown (see window.rs).
@@ -166,7 +170,10 @@ pub fn run() {
 
             Ok(())
         })
+        // The main window's tray behaviour; the overlay opens and closes
+        // only by overlay.rs.
         .on_window_event(|window, event| match event {
+            _ if window.label() != window::MAIN => {}
             WindowEvent::CloseRequested { api, .. } => {
                 let close_to_tray = window
                     .app_handle()

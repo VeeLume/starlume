@@ -275,6 +275,12 @@ body {
   font-size: var(--font-size-root);
 }
 
+/* The overlay window (src/routes/overlay): the game shows through. */
+html.overlay-window,
+html.overlay-window body {
+  background: transparent;
+}
+
 a {
   color: inherit;
 }
