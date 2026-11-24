@@ -4186,6 +4186,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "realfft"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
+dependencies = [
+ "rustfft",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4864,7 +4873,7 @@ dependencies = [
 [[package]]
 name = "sc-nav-capture"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
+source = "git+https://github.com/VeeLume/sc-nav?rev=ffdc116b2572d92aa37cd268120c341fc2b4e07f#ffdc116b2572d92aa37cd268120c341fc2b4e07f"
 dependencies = [
  "image",
  "windows 0.61.3",
@@ -4873,7 +4882,7 @@ dependencies = [
 [[package]]
 name = "sc-nav-font"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
+source = "git+https://github.com/VeeLume/sc-nav?rev=ffdc116b2572d92aa37cd268120c341fc2b4e07f#ffdc116b2572d92aa37cd268120c341fc2b4e07f"
 dependencies = [
  "sc-nav-glyph",
 ]
@@ -4881,14 +4890,15 @@ dependencies = [
 [[package]]
 name = "sc-nav-glyph"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
+source = "git+https://github.com/VeeLume/sc-nav?rev=ffdc116b2572d92aa37cd268120c341fc2b4e07f#ffdc116b2572d92aa37cd268120c341fc2b4e07f"
 
 [[package]]
 name = "sc-nav-vision"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
+source = "git+https://github.com/VeeLume/sc-nav?rev=ffdc116b2572d92aa37cd268120c341fc2b4e07f#ffdc116b2572d92aa37cd268120c341fc2b4e07f"
 dependencies = [
  "image",
+ "realfft",
  "rustfft",
  "sc-nav-glyph",
 ]
