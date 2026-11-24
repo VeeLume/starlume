@@ -42,6 +42,12 @@ async overlayMiningState() : Promise<OverlayMiningView | null> {
     return await TAURI_INVOKE("overlay_mining_state");
 },
 /**
+ * The arc and its live reading now (catch-up for the overlay page).
+ */
+async overlayMiningHud() : Promise<OverlayMiningHud> {
+    return await TAURI_INVOKE("overlay_mining_hud");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -3716,6 +3722,45 @@ export type OverlayDebugMode =
  * Over another program's window ([`OverlayDebug::exe`]).
  */
 "follow"
+/**
+ * The game's CHARGE LEVEL arc, as traced: where the marks and the
+ * instruction go. In the overlay window's physical px.
+ */
+export type OverlayMiningArc = { 
+/**
+ * The arc's point at each whole percent of charge (index 0..=100),
+ * before a frame's sway.
+ */
+points: ([number, number])[]; 
+/**
+ * The laser throttle readout's box: left, top, right, bottom.
+ */
+readout: [number, number, number, number]; 
+/**
+ * The HUD's size against the reference (arc 557 px tall at
+ * 2560x1440).
+ */
+scale: number }
+/**
+ * The arc and its live reading now (catch-up for the overlay page).
+ */
+export type OverlayMiningHud = { arc: OverlayMiningArc | null; live: OverlayMiningLive | null }
+/**
+ * One tick's reading of the arc and the throttle.
+ */
+export type OverlayMiningLive = { 
+/**
+ * The charge, as a share of the arc (0..1).
+ */
+charge: number; 
+/**
+ * The laser throttle in percent; `None` while it doesn't read.
+ */
+throttle: number | null; 
+/**
+ * The HUD's sway against the traced arc, px.
+ */
+shift: [number, number] }
 /**
  * What the mining layer shows: the panel as read and how to crack it.
  */

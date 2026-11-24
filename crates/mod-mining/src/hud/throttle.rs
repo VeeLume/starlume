@@ -50,6 +50,7 @@ pub struct ThrottleReader {
     /// Every value "0%".."100%", padded to one size.
     values: Vec<Template>,
     size: (usize, usize),
+    px: f32,
 }
 
 /// How the readout's text is drawn: em size, glow blur, width stretch.
@@ -128,7 +129,13 @@ impl ThrottleReader {
             pct: Template::new(&pct_g)?,
             values,
             size: (w, h),
+            px: look.px,
         })
+    }
+
+    /// The em size the values were rendered at.
+    pub fn px(&self) -> f32 {
+        self.px
     }
 
     /// Read the readout in `frame` within `bx` (left, top, right, bottom;

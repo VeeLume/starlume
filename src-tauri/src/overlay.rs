@@ -114,6 +114,9 @@ struct Live {
     rect: Option<Rect>,
     /// The page has loaded: showing it now paints no blank frame.
     loaded: bool,
+    /// The followed program's window last seen in the foreground (an
+    /// `HWND`), 0 when none: where its picture sits on the overlay.
+    window: isize,
 }
 
 static LIVE: Mutex<Live> = Mutex::new(Live {
@@ -123,6 +126,7 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
     wanted: false,
     rect: None,
     loaded: false,
+    window: 0,
 });
 
 /// For the hook's callback, which gets no context of its own.
@@ -140,6 +144,21 @@ pub(crate) enum Showing {
     /// Over a dev build's stand-in ([`OverlayDebugMode`]): layers feed on
     /// recorded frames instead of the game.
     Debug,
+}
+
+/// Where the followed window's picture (its client area, what a capture
+/// shows) starts on the overlay, in physical px: its client origin less the
+/// covered monitor's. `(0, 0)` without one (a debug stand-in shows frames
+/// over the whole monitor).
+pub(crate) fn picture_offset() -> (i32, i32) {
+    let live = LIVE.lock().unwrap();
+    let Some(rect) = live.rect else {
+        return (0, 0);
+    };
+    match (&live.target, platform::client_origin(live.window)) {
+        (Target::Exe(exe), Some((x, y))) if exe == GAME_EXE => (x - rect.x, y - rect.y),
+        _ => (0, 0),
+    }
 }
 
 pub(crate) fn showing() -> Showing {
@@ -234,6 +253,7 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
         match pid.filter(|_| ours) {
             Some(pid) => {
                 live.wanted = true;
+                live.window = hwnd;
                 live.rect = platform::monitor_of(hwnd).or(live.rect);
                 if live.pid != Some(pid) {
                     live.pid = Some(pid);
@@ -376,8 +396,8 @@ mod platform {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-        MonitorFromPoint, MonitorFromWindow,
+        ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST,
+        MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
     };
     use windows_sys::Win32::System::Threading::{
         INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -503,6 +523,15 @@ mod platform {
         monitor_rect(unsafe { MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST) })
     }
 
+    /// The window's client area origin on the screen.
+    pub fn client_origin(hwnd: isize) -> Option<(i32, i32)> {
+        if hwnd == 0 {
+            return None;
+        }
+        let mut p = POINT { x: 0, y: 0 };
+        (unsafe { ClientToScreen(hwnd as HWND, &mut p) } != 0).then_some((p.x, p.y))
+    }
+
     pub fn primary_monitor() -> Option<Rect> {
         monitor_rect(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
     }
@@ -573,6 +602,9 @@ mod platform {
         None
     }
     pub fn primary_monitor() -> Option<Rect> {
+        None
+    }
+    pub fn client_origin(_: isize) -> Option<(i32, i32)> {
         None
     }
     pub fn plain_window(_: isize) {}

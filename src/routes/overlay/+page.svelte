@@ -1,10 +1,11 @@
 <script lang="ts">
   // The overlay window's page (overlay.rs, decision 01a20c94): transparent,
   // click-through, over the game. The root layout renders it bare — no
-  // shell, no startup hydration. Layers draw here: the mining card beside
-  // the game's scan panel. A dev build's debug mode adds a stand-in card.
+  // shell, no startup hydration. Layers draw here: the mining layer at the
+  // game's charge arc and throttle readout. A dev build's debug mode adds
+  // a stand-in card.
   import { onMount } from "svelte";
-  import OverlayCard from "$lib/modules/mining/OverlayCard.svelte";
+  import OverlayHud from "$lib/modules/mining/OverlayHud.svelte";
   import { followMining, overlayStore } from "$lib/state/overlay.svelte";
   import { settingsStore, loadSettings } from "$lib/state/settings.svelte";
 
@@ -15,13 +16,14 @@
     return () => void stop.then((f) => f());
   });
 
+  const guide = $derived(overlayStore.mining?.report?.yours?.guide ?? null);
   const debug = $derived(
     import.meta.env.DEV ? settingsStore.current?.overlay_debug : undefined,
   );
 </script>
 
-{#if overlayStore.mining}
-  <div class="mining"><OverlayCard view={overlayStore.mining} /></div>
+{#if overlayStore.arc && guide}
+  <OverlayHud arc={overlayStore.arc} live={overlayStore.live} {guide} />
 {/if}
 
 {#if debug && debug.mode !== "off"}
@@ -34,12 +36,6 @@
 {/if}
 
 <style>
-  /* Left of where the game's SCAN RESULTS panel sits (its right third). */
-  .mining {
-    position: fixed;
-    top: 30vh;
-    right: 30vw;
-  }
   .debug-card {
     position: fixed;
     top: 220px;

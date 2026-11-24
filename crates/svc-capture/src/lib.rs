@@ -4,7 +4,8 @@
 //! a panel means stays in the module).
 //!
 //! - [`capture_game`]: one frame of the Star Citizen window (Windows
-//!   Graphics Capture, sc-nav-capture), on demand only.
+//!   Graphics Capture, sc-nav-capture), on demand; a [`Session`] kept open
+//!   while something reads it several times a second.
 //! - [`Frame`]: an RGBA image, from a capture or a screenshot file.
 //! - [`vision`]: grey feature images, rotation, resampled bands and
 //!   whole-image template matching (sc-nav-vision; the [`vision::Gray`]
@@ -22,6 +23,37 @@ pub use sc_nav_capture::CaptureError;
 /// Capture the game window now.
 pub fn capture_game() -> Result<Frame, CaptureError> {
     sc_nav_capture::capture_game().map(Frame)
+}
+
+/// A capture of the game window kept open, for reading several times a
+/// second: set up once, each call hands out the newest frame, whole or
+/// only a rectangle of it (all that leaves the GPU). Dropping it ends the
+/// capture. It may move between threads.
+pub struct Session(sc_nav_capture::Session);
+
+impl Session {
+    /// Open a capture of the game window.
+    pub fn open() -> Result<Self, CaptureError> {
+        sc_nav_capture::Session::open().map(Self)
+    }
+
+    /// The newest frame, whole.
+    pub fn frame(&mut self) -> Result<Frame, CaptureError> {
+        self.0.frame().map(Frame)
+    }
+
+    /// The rectangle `r` of the newest frame, clamped to the window, and
+    /// where it sits.
+    pub fn region(&mut self, r: Rect) -> Result<(Rect, Frame), CaptureError> {
+        let g = self.0.region(r.x, r.y, r.w, r.h)?;
+        let at = Rect {
+            x: g.x,
+            y: g.y,
+            w: g.image.width(),
+            h: g.image.height(),
+        };
+        Ok((at, Frame(g.image)))
+    }
 }
 
 /// The vision tools (sc-nav-vision), with Starlume's frame type.

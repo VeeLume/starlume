@@ -1,43 +1,59 @@
-//! The overlay's mining layer (decision 01a20c94, layer 1): reads the
-//! game's SCAN RESULTS panel by itself and puts how to crack the rock over
-//! the game.
+//! The overlay's mining layer (decision 01a20c94, layer 1; the design is
+//! the Mining board's B4): reads the game's mining HUD by itself and puts
+//! how to crack the rock over the game.
 //!
 //! **What runs, and when.** A worker exists only while the overlay is on
 //! with this layer, and does nothing while the overlay isn't over the game
-//! (tabbed out, game closed). Over the game it ticks once a second:
+//! (tabbed out, game closed). Over the game it ticks 8 times a second, and
+//! looks at the screen only while there is something to read:
 //! - with the telemetry stream read, only while you sit in a ship whose
 //!   stock loadout carries a mining laser (`telemetry::seat`; a vehicle
-//!   the data doesn't list isn't ruled out); without the stream, every
-//!   tick;
-//! - a panel found once is looked for again only around where it was
-//!   (`mod_mining::Search::Near`: about 0.04 s when it's gone, 0.3 s with
-//!   every field read);
-//! - with no panel known, the whole frame is searched upright every
-//!   [`ACQUIRE_EVERY`] ticks (about 0.8 s when there is none).
+//!   the data doesn't list isn't ruled out); without the stream, always;
+//! - once a second ([`SCAN_EVERY`]) the SCAN RESULTS panel: a panel found
+//!   once is looked for again only around where it was
+//!   (`mod_mining::Search::Near`, about 0.07 s); with none known, the whole
+//!   frame is searched upright every [`ACQUIRE_EVERY`] seconds (about
+//!   0.4 s);
+//! - with the panel found, the CHARGE LEVEL arc beside it is traced once,
+//!   and from then on every tick reads the charge and the laser throttle
+//!   from a capture of only the arc's rectangle (`Arc::bounds`, a few
+//!   hundred px a side; under 5 ms a tick).
 //!
-//! A reading every check confirmed, read the same in two frames in a row
-//! (its fields changed since the card) is solved against the calculator's
-//! loadout, as the Calculator does, and pushed to the overlay page
-//! ([`OVERLAY_MINING_EVENT`]); [`overlay_mining_state`] is the catch-up for
-//! a page that mounts later. The panel gone for [`CLEAR_AFTER`] ticks
-//! clears the card.
+//! The capture is a `svc_capture::Session` kept open while the layer reads,
+//! dropped as soon as it doesn't (gated, tabbed out).
 //!
-//! **Memory.** The worker keeps the mining catalog and the HUD names it
-//! reads with (a few MB), not the cooked game data: that is evicted again
-//! after the catalog is built while the main window is hidden ("cooked data
-//! is evictable", CLAUDE.md).
+//! **What the page gets.** A reading every check confirmed, read the same
+//! in two frames in a row (its fields changed since the card) is solved
+//! against the calculator's loadout, as the Calculator does, and pushed
+//! ([`OVERLAY_MINING_EVENT`]); the arc's shape when it is traced or lost
+//! ([`OVERLAY_ARC_EVENT`]), and each tick's charge and throttle
+//! ([`OVERLAY_LIVE_EVENT`]). [`overlay_mining_state`] and
+//! [`overlay_mining_hud`] are the catch-up for a page that mounts later.
+//! The panel gone for [`CLEAR_AFTER`] seconds clears it all.
+//!
+//! **Memory.** The worker keeps the mining catalog, the HUD names and the
+//! throttle's rendered digits (a few MB), not the cooked game data: that
+//! is evicted again after the catalog is built while the main window is
+//! hidden ("cooked data is evictable", CLAUDE.md).
 //!
 //! **Debug.** Over a dev build's stand-in (`overlay_debug`), frames come
-//! from the PNGs in `STARLUME_OVERLAY_FRAMES` (a folder of screenshots),
-//! each held for [`DEBUG_HOLD`] ticks, and the telemetry gate is skipped.
+//! from `STARLUME_OVERLAY_FRAMES`: a recording (played at 8 frames a
+//! second, round and round, scaled to 2560x1440; needs ffmpeg on PATH) or a
+//! folder of screenshots (each held [`DEBUG_HOLD`] ticks); the telemetry
+//! gate is skipped.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use std::io::Read;
 use std::path::PathBuf;
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mod_mining::{Catalog, NameSet, PanelSpot, ScanReading, Search};
-use svc_capture::Frame;
+use mod_mining::{
+    Arc as ChargeArc, Catalog, NameSet, PanelSpot, ScanReading, Search, ThrottleReader,
+};
+use svc_capture::gfxfont::Font;
+use svc_capture::{Frame, Rect};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
@@ -47,16 +63,36 @@ use crate::overlay::Showing;
 
 pub(crate) const LAYER: &str = "mining";
 pub(crate) const OVERLAY_MINING_EVENT: &str = "overlay:mining";
+pub(crate) const OVERLAY_ARC_EVENT: &str = "overlay:mining-arc";
+pub(crate) const OVERLAY_LIVE_EVENT: &str = "overlay:mining-live";
 
-const TICK: Duration = Duration::from_secs(1);
-/// Ticks between whole-frame searches while no panel is known.
+const TICK: Duration = Duration::from_millis(125);
+/// Ticks between reads of the scan panel (once a second).
+const SCAN_EVERY: u32 = 8;
+/// Scan reads between whole-frame searches while no panel is known.
 const ACQUIRE_EVERY: u32 = 5;
-/// Ticks without the panel before it is searched for anew.
+/// Scan reads without the panel before it is searched for anew.
 const LOSE_AFTER: u32 = 3;
-/// Ticks without the panel before the card goes.
+/// Scan reads without the panel before the card and the arc go.
 const CLEAR_AFTER: u32 = 6;
-/// Ticks each recorded frame is shown in debug mode.
-const DEBUG_HOLD: u32 = 4;
+/// Ticks each recorded screenshot is shown in debug mode (4 s).
+const DEBUG_HOLD: u32 = 32;
+/// A recording's frames, as the debug stand-in plays them.
+const VIDEO_SIZE: (u32, u32) = (2560, 1440);
+/// The panel this far from where the arc was traced (reference px): the
+/// HUD moved, trace it anew. Well past the sway the shift follows (the
+/// panel's spot moves 10 to 15 px while the laser shakes the HUD).
+const RETRACE_PX: f32 = 40.0;
+/// How far the traced arc's size may differ from the panel's (both are the
+/// same HUD, scaled alike).
+const ARC_SIZE_SLACK: f32 = 0.15;
+/// Throttle readings the shown value is the median of, and how many of
+/// them must have read.
+const THROTTLE_RUN: usize = 5;
+const THROTTLE_QUORUM: usize = 3;
+/// A throttle reading matching the rendered value this well is taken
+/// (the recordings read 0.84 on average).
+const THROTTLE_SCORE: f32 = 0.6;
 
 /// What the mining layer shows: the panel as read and how to crack it.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -69,6 +105,40 @@ pub struct OverlayMiningView {
     pub error: Option<String>,
 }
 
+/// The game's CHARGE LEVEL arc, as traced: where the marks and the
+/// instruction go. In the overlay window's physical px.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayMiningArc {
+    /// The arc's point at each whole percent of charge (index 0..=100),
+    /// before a frame's sway.
+    pub points: Vec<[f32; 2]>,
+    /// The laser throttle readout's box: left, top, right, bottom.
+    pub readout: [f32; 4],
+    /// The HUD's size against the reference (arc 557 px tall at
+    /// 2560x1440).
+    pub scale: f32,
+}
+
+/// One tick's reading of the arc and the throttle.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayMiningLive {
+    /// The charge, as a share of the arc (0..1).
+    pub charge: f32,
+    /// The laser throttle in percent; `None` while it doesn't read.
+    pub throttle: Option<u8>,
+    /// The HUD's sway against the traced arc, px.
+    pub shift: [i32; 2],
+}
+
+/// The arc and its live reading now (catch-up for the overlay page).
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
+pub struct OverlayMiningHud {
+    pub arc: Option<OverlayMiningArc>,
+    pub live: Option<OverlayMiningLive>,
+}
+
 struct Worker {
     task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -76,6 +146,11 @@ struct Worker {
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 /// The card shown now, for a page that mounts after it was pushed.
 static SHOWN: Mutex<Option<OverlayMiningView>> = Mutex::new(None);
+/// The arc and its reading shown now, likewise.
+static HUD: Mutex<OverlayMiningHud> = Mutex::new(OverlayMiningHud {
+    arc: None,
+    live: None,
+});
 
 /// Start or stop the worker with the overlay's switch and this layer's.
 pub(crate) fn sync(app: &AppHandle) {
@@ -95,6 +170,7 @@ pub(crate) fn sync(app: &AppHandle) {
             }
             drop(worker);
             show(app, None);
+            show_arc(app, None);
         }
         _ => {}
     }
@@ -105,6 +181,13 @@ pub(crate) fn sync(app: &AppHandle) {
 #[specta::specta]
 pub(crate) fn overlay_mining_state() -> Option<OverlayMiningView> {
     SHOWN.lock().unwrap().clone()
+}
+
+/// The arc and its live reading now (catch-up for the overlay page).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn overlay_mining_hud() -> OverlayMiningHud {
+    HUD.lock().unwrap().clone()
 }
 
 fn show(app: &AppHandle, view: Option<OverlayMiningView>) {
@@ -122,10 +205,45 @@ fn show(app: &AppHandle, view: Option<OverlayMiningView>) {
     let _ = app.emit(OVERLAY_MINING_EVENT, view);
 }
 
+/// A new arc (or none): its live reading goes with it.
+fn show_arc(app: &AppHandle, arc: Option<OverlayMiningArc>) {
+    let mut hud = HUD.lock().unwrap();
+    if hud.arc == arc {
+        return;
+    }
+    tracing::debug!(
+        traced = arc.is_some(),
+        bottom = ?arc.as_ref().map(|a| a.points[0]),
+        middle = ?arc.as_ref().map(|a| a.points[50]),
+        top = ?arc.as_ref().map(|a| a.points[100]),
+        readout = ?arc.as_ref().map(|a| a.readout),
+        scale = ?arc.as_ref().map(|a| a.scale),
+        "overlay mining: arc"
+    );
+    hud.arc = arc.clone();
+    hud.live = None;
+    drop(hud);
+    let _ = app.emit(OVERLAY_ARC_EVENT, arc);
+    let _ = app.emit(OVERLAY_LIVE_EVENT, None::<OverlayMiningLive>);
+}
+
+fn show_live(app: &AppHandle, live: OverlayMiningLive) {
+    let mut hud = HUD.lock().unwrap();
+    if hud.live.as_ref() == Some(&live) {
+        return;
+    }
+    hud.live = Some(live.clone());
+    drop(hud);
+    let _ = app.emit(OVERLAY_LIVE_EVENT, Some(live));
+}
+
 /// What a reading is read with, built once per worker.
 struct Reader {
     catalog: Arc<Catalog>,
     names: Arc<NameSet>,
+    /// The throttle readout's face; `None` when the game's fonts didn't
+    /// give it (the charge still reads).
+    font: Option<Arc<Font>>,
     ships: Ships,
 }
 
@@ -199,12 +317,19 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
     let index = app.state::<AppState>().data.asset_index_file(&install);
     let catalog = Arc::new(catalog);
     let for_names = catalog.clone();
-    let names = tauri::async_runtime::spawn_blocking(move || {
-        crate::mining_capture::name_set(&install, &index, &for_names)
+    let (names, font) = tauri::async_runtime::spawn_blocking(move || {
+        let names = crate::mining_capture::name_set(&install, &index, &for_names)?;
+        let font = svc_data::read_p4k_file(&install.p4k_path, Some(&index), svc_data::HUD_FONTS)
+            .ok()
+            .and_then(|movie| mod_mining::readout_font(&movie));
+        Ok::<_, crate::error::AppError>((names, font))
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
+    if font.is_none() {
+        tracing::warn!("overlay mining: no throttle font in the game's HUD fonts");
+    }
     // The catalog is all the layer keeps: with the main window hidden, the
     // cooked data goes again.
     let hidden = app
@@ -216,16 +341,27 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
     Ok(Reader {
         catalog,
         names,
+        font: font.map(Arc::new),
         ships,
     })
 }
 
-/// Frames from a folder of screenshots, in name order, round and round.
-struct Recorded {
-    files: Vec<PathBuf>,
-    next: usize,
-    held: u32,
-    frame: Option<Frame>,
+/// Debug frames: a folder of screenshots or a recording.
+enum Recorded {
+    /// Screenshots in name order, each held [`DEBUG_HOLD`] ticks, round
+    /// and round.
+    Shots {
+        files: Vec<PathBuf>,
+        next: usize,
+        held: u32,
+        frame: Option<Frame>,
+    },
+    /// A recording, one frame a tick, from the start again at its end.
+    Video {
+        path: PathBuf,
+        ffmpeg: Option<(Child, ChildStdout)>,
+        frame: Option<Frame>,
+    },
 }
 
 impl Recorded {
@@ -233,14 +369,21 @@ impl Recorded {
         if !cfg!(debug_assertions) {
             return None;
         }
-        let dir = std::env::var_os("STARLUME_OVERLAY_FRAMES")?;
-        let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        let path = PathBuf::from(std::env::var_os("STARLUME_OVERLAY_FRAMES")?);
+        if path.is_file() {
+            return Some(Self::Video {
+                path,
+                ffmpeg: None,
+                frame: None,
+            });
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&path)
             .ok()?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")))
             .collect();
         files.sort();
-        (!files.is_empty()).then_some(Self {
+        (!files.is_empty()).then_some(Self::Shots {
             files,
             next: 0,
             held: 0,
@@ -248,17 +391,310 @@ impl Recorded {
         })
     }
 
-    fn frame(&mut self) -> Option<Frame> {
-        if self.frame.is_none() || self.held >= DEBUG_HOLD {
-            let path = &self.files[self.next % self.files.len()];
-            self.next += 1;
-            self.held = 0;
-            self.frame = Frame::open(path).ok();
-            tracing::debug!(file = %path.display(), "overlay mining: recorded frame");
+    /// This tick's frame.
+    fn frame(&mut self) -> Option<&Frame> {
+        match self {
+            Self::Shots {
+                files,
+                next,
+                held,
+                frame,
+            } => {
+                if frame.is_none() || *held >= DEBUG_HOLD {
+                    let path = &files[*next % files.len()];
+                    *next += 1;
+                    *held = 0;
+                    *frame = Frame::open(path).ok();
+                    tracing::debug!(file = %path.display(), "overlay mining: recorded frame");
+                }
+                *held += 1;
+                frame.as_ref()
+            }
+            Self::Video {
+                path,
+                ffmpeg,
+                frame,
+            } => {
+                let (w, h) = VIDEO_SIZE;
+                // The last frame's buffer, refilled.
+                let mut buf = frame
+                    .take()
+                    .map_or_else(|| vec![0u8; (w * h * 4) as usize], |f| f.0.into_raw());
+                for _ in 0..2 {
+                    if ffmpeg.is_none() {
+                        *ffmpeg = spawn_ffmpeg(path);
+                    }
+                    let (_, out) = ffmpeg.as_mut()?;
+                    if out.read_exact(&mut buf).is_ok() {
+                        *frame = Frame::from_rgba(w, h, buf);
+                        return frame.as_ref();
+                    }
+                    if let Some((mut child, _)) = ffmpeg.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+                None
+            }
         }
-        self.held += 1;
-        self.frame.clone()
     }
+}
+
+impl Drop for Recorded {
+    fn drop(&mut self) {
+        if let Self::Video {
+            ffmpeg: Some((child, _)),
+            ..
+        } = self
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn spawn_ffmpeg(path: &std::path::Path) -> Option<(Child, ChildStdout)> {
+    let (w, h) = VIDEO_SIZE;
+    let mut child = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-vf",
+            &format!("fps=8,scale={w}:{h}"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| tracing::warn!("overlay mining: can't play the recording: {e}"))
+        .ok()?;
+    let out = child.stdout.take()?;
+    tracing::debug!(file = %path.display(), "overlay mining: playing the recording");
+    Some((child, out))
+}
+
+/// Where this tick's pictures come from.
+enum Source {
+    /// The game window; the capture is opened on first use.
+    Game(Option<svc_capture::Session>),
+    Recorded(Recorded),
+}
+
+/// This tick's pictures: the whole frame (scan reads and tracing), and the
+/// arc's rectangle (live reads) with where it sits.
+#[derive(Default)]
+struct Grab {
+    whole: Option<Frame>,
+    part: Option<(Rect, Frame)>,
+}
+
+impl Source {
+    fn grab(&mut self, whole: bool, region: Option<Rect>) -> Grab {
+        match self {
+            Self::Recorded(rec) => {
+                let Some(f) = rec.frame() else {
+                    return Grab::default();
+                };
+                Grab {
+                    whole: whole.then(|| f.clone()),
+                    part: region.map(|r| (r, f.crop(r))),
+                }
+            }
+            Self::Game(session) => {
+                if session.is_none() {
+                    *session = svc_capture::Session::open()
+                        .map_err(|e| tracing::debug!("overlay mining: no capture: {e}"))
+                        .ok();
+                }
+                let Some(s) = session.as_mut() else {
+                    return Grab::default();
+                };
+                let mut out = Grab::default();
+                let ok = if whole {
+                    s.frame().map(|f| {
+                        out.part = region.map(|r| (r, f.crop(r)));
+                        out.whole = Some(f);
+                    })
+                } else if let Some(r) = region {
+                    s.region(r).map(|p| out.part = Some(p))
+                } else {
+                    Ok(())
+                };
+                if let Err(e) = ok {
+                    // A window gone or minimised: open anew next time.
+                    tracing::debug!("overlay mining: capture lost: {e}");
+                    *session = None;
+                }
+                out
+            }
+        }
+    }
+}
+
+/// The arc being read, with what it is read with.
+struct Live {
+    /// Where the panel was when the arc was traced.
+    spot: PanelSpot,
+    arc: ChargeArc,
+    /// The arc's rectangle, and the arc moved into it.
+    region: Rect,
+    local: ChargeArc,
+    throttle: Option<Arc<ThrottleReader>>,
+    /// The last throttle readings, newest last.
+    recent: VecDeque<Option<u8>>,
+}
+
+impl Live {
+    fn traced(arc: ChargeArc, spot: PanelSpot, throttle: Option<Arc<ThrottleReader>>) -> Self {
+        let region = arc.bounds();
+        let local = arc.translated(-(region.x as i32), -(region.y as i32));
+        Self {
+            spot,
+            arc,
+            region,
+            local,
+            throttle,
+            recent: VecDeque::new(),
+        }
+    }
+
+    /// Whether the panel at `spot` says the HUD moved off the traced arc.
+    fn moved(&self, spot: &PanelSpot) -> bool {
+        (spot.x - self.spot.x).hypot(spot.y - self.spot.y) > RETRACE_PX * spot.scale
+    }
+
+    /// The arc as the page draws it, in frame px.
+    fn view(&self) -> OverlayMiningArc {
+        let (l, t, r, b) = self.arc.readout((0, 0));
+        OverlayMiningArc {
+            points: (0..=100)
+                .map(|p| {
+                    let (x, y) = self.arc.point(p as f32 / 100.0, (0, 0));
+                    [x, y]
+                })
+                .collect(),
+            readout: [l, t, r, b],
+            scale: self.arc.scale(),
+        }
+    }
+
+    /// Read the charge and the throttle off the arc's rectangle.
+    fn read(&mut self, part: &Frame) -> OverlayMiningLive {
+        let c = self.local.charge(part);
+        let t = self.throttle.as_ref().and_then(|r| {
+            r.read(part, self.local.readout(c.shift))
+                .filter(|t| t.score >= THROTTLE_SCORE)
+                .map(|t| t.value)
+        });
+        if self.recent.len() == THROTTLE_RUN {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(t);
+        OverlayMiningLive {
+            charge: c.share,
+            throttle: median(&self.recent),
+            shift: [c.shift.0, c.shift.1],
+        }
+    }
+}
+
+/// The median of the readings that read, once enough of them did.
+fn median(recent: &VecDeque<Option<u8>>) -> Option<u8> {
+    let mut v: Vec<u8> = recent.iter().flatten().copied().collect();
+    if v.len() < THROTTLE_QUORUM {
+        return None;
+    }
+    v.sort_unstable();
+    Some(v[v.len() / 2])
+}
+
+/// What one tick's blocking work hands back.
+#[derive(Default)]
+struct Outcome {
+    /// The scan panel as read, on a scan tick that had a frame.
+    reading: Option<ScanReading>,
+    /// The arc traced anew this tick (or lost: the panel moved and no arc
+    /// was found where it is now).
+    arc: Option<Option<OverlayMiningArc>>,
+    live: Option<OverlayMiningLive>,
+}
+
+/// What one tick needs for its scan read.
+struct ScanJob {
+    search: Search,
+    catalog: Arc<Catalog>,
+    names: Arc<NameSet>,
+    font: Option<Arc<Font>>,
+    loadout: mod_mining::LoadoutInput,
+}
+
+/// One tick's screen work: the scan read and the arc's (re)trace when it
+/// is due, then the live read.
+fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> Outcome {
+    let mut out = Outcome::default();
+    let region = live.as_ref().map(|l| l.region);
+    let grab = source.grab(job.is_some(), region);
+    if let (Some(job), Some(whole)) = (job, grab.whole.as_ref()) {
+        let reading = mod_mining::read_scan_in(
+            whole,
+            &job.catalog,
+            &job.names,
+            Some(&job.loadout),
+            job.search,
+        );
+        // The arc is traced on an upright frame (head tracking tilts the
+        // panel; the trace follows screen rows).
+        if let Some(spot) = reading.panel.filter(|s| s.angle == 0.0)
+            && live.as_ref().is_none_or(|l| l.moved(&spot))
+        {
+            let old = live.take();
+            let was = old.is_some();
+            // A trace cut short (the separator broken up by the laser's
+            // shake) is smaller than the HUD the panel says.
+            let whole_arc = ChargeArc::locate(whole, &spot).filter(|a| {
+                let ratio = a.scale() / spot.scale;
+                tracing::debug!(ratio, "overlay mining: arc against panel size");
+                (ratio - 1.0).abs() <= ARC_SIZE_SLACK
+            });
+            *live = whole_arc.map(|arc| {
+                // The digits are rendered once per HUD size.
+                let px = mod_mining::THROTTLE_REF_PX * arc.scale();
+                let throttle = match old.and_then(|l| l.throttle) {
+                    Some(t) if (t.px() - px).abs() < 0.5 => Some(t),
+                    _ => job
+                        .font
+                        .as_ref()
+                        .and_then(|f| ThrottleReader::new(f, px))
+                        .map(Arc::new),
+                };
+                Live::traced(arc, spot, throttle)
+            });
+            if live.is_some() || was {
+                out.arc = Some(live.as_ref().map(Live::view));
+            }
+        }
+        out.reading = Some(reading);
+    }
+    if let Some(l) = live.as_mut() {
+        let cropped;
+        let part = match (&grab.part, &grab.whole) {
+            (Some((_, p)), _) if region == Some(l.region) => Some(p),
+            // traced this tick: its rectangle from the whole frame
+            (_, Some(w)) => {
+                cropped = w.crop(l.region);
+                Some(&cropped)
+            }
+            _ => None,
+        };
+        if let Some(p) = part {
+            out.live = Some(l.read(p));
+        }
+    }
+    out
 }
 
 /// The fields a card is made from: a reading that repeats them needs no
@@ -280,8 +716,11 @@ fn key(r: &ScanReading) -> String {
 
 /// A reading worth a card: every field read and confirmed by the checks,
 /// as the Calculator takes a reading (a wrong value is worse than none).
-fn accepted(r: &ScanReading) -> bool {
-    r.unsure.is_empty()
+/// `lenient` skips the checks: a recording's compression keeps the digits
+/// under their confidence on every frame (debug stand-in only; the two
+/// reads in a row still hold).
+fn accepted(r: &ScanReading, lenient: bool) -> bool {
+    (lenient || r.unsure.is_empty())
         && r.mass.is_some()
         && !r.rows.is_empty()
         && r.rows
@@ -289,21 +728,47 @@ fn accepted(r: &ScanReading) -> bool {
             .all(|w| w.percent.is_some() && (w.inert || w.element.is_some()))
 }
 
+/// The arc's view moved into the overlay window (the game's picture may
+/// start below its title bar).
+fn on_overlay(mut arc: OverlayMiningArc) -> OverlayMiningArc {
+    let (dx, dy) = crate::overlay::picture_offset();
+    let (dx, dy) = (dx as f32, dy as f32);
+    for p in &mut arc.points {
+        p[0] += dx;
+        p[1] += dy;
+    }
+    arc.readout[0] += dx;
+    arc.readout[1] += dy;
+    arc.readout[2] += dx;
+    arc.readout[3] += dy;
+    arc
+}
+
 async fn run(app: AppHandle) {
     let mut reader_built: Option<Reader> = None;
-    let mut recorded = Recorded::from_env();
+    let recorded = Recorded::from_env();
+    let has_recorded = recorded.is_some();
+    let lenient = matches!(recorded, Some(Recorded::Video { .. }));
+    let mut source = Some(match recorded {
+        Some(r) => Source::Recorded(r),
+        None => Source::Game(None),
+    });
+    let mut live: Option<Live> = None;
     let mut hint: Option<PanelSpot> = None;
-    let (mut tick, mut misses) = (0u32, 0u32);
+    let (mut tick, mut scans, mut misses) = (0u32, 0u32, 0u32);
     let mut last: Option<String> = None;
     // A reading shown only once a second frame read the same: the reader
     // reacts to where exactly it lands on the panel, so one frame can
     // misread a name or a digit the next gets right.
     let mut pending: Option<String> = None;
+    let mut every = tokio::time::interval(TICK);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::time::sleep(TICK).await;
+        every.tick().await;
         tick = tick.wrapping_add(1);
+        let scan_tick = tick % SCAN_EVERY == 0;
         let showing = crate::overlay::showing();
-        let debug = showing == Showing::Debug && recorded.is_some();
+        let debug = showing == Showing::Debug && has_recorded;
         let gated = match showing {
             Showing::Off | Showing::Waiting => true,
             Showing::Debug => !debug,
@@ -318,19 +783,36 @@ async fn run(app: AppHandle) {
             },
         };
         if gated {
-            misses += 1;
-            if misses == CLEAR_AFTER {
-                last = None;
-                show(&app, None);
+            // No capture kept open while nothing reads it.
+            if let Some(Source::Game(session)) = source.as_mut() {
+                *session = None;
+            }
+            if scan_tick {
+                misses += 1;
+                if misses == CLEAR_AFTER {
+                    last = None;
+                    live = None;
+                    show(&app, None);
+                    show_arc(&app, None);
+                }
             }
             continue;
         }
-        let search = match hint {
-            Some(h) => Search::Near(h),
-            None if tick % ACQUIRE_EVERY == 0 => Search::Upright,
-            None => continue,
-        };
-        if reader_built.is_none() {
+        let search = scan_tick
+            .then(|| {
+                scans = scans.wrapping_add(1);
+                match hint {
+                    Some(h) => Some(Search::Near(h)),
+                    None if scans % ACQUIRE_EVERY == 0 => Some(Search::Upright),
+                    None => None,
+                }
+            })
+            .flatten();
+        // Nothing to read this tick (a recording still plays on).
+        if search.is_none() && live.is_none() && !debug {
+            continue;
+        }
+        if search.is_some() && reader_built.is_none() {
             match reader(&app).await {
                 Ok(r) => reader_built = Some(r),
                 Err(e) => {
@@ -339,38 +821,50 @@ async fn run(app: AppHandle) {
                 }
             }
         }
-        let Some(r) = reader_built.as_ref() else {
-            continue;
-        };
-        let frame = if debug {
-            recorded.as_mut().and_then(Recorded::frame)
-        } else {
-            None
-        };
-        let (catalog, names) = (r.catalog.clone(), r.names.clone());
-        let loadout = crate::mining::load_state().current;
-        let read = tauri::async_runtime::spawn_blocking(move || {
-            let frame = match frame {
-                Some(f) => f,
-                None => svc_capture::capture_game().ok()?,
-            };
-            Some(mod_mining::read_scan_in(
-                &frame,
-                &catalog,
-                &names,
-                Some(&loadout),
+        let job = match (search, reader_built.as_ref()) {
+            (Some(search), Some(r)) => Some(ScanJob {
                 search,
-            ))
+                catalog: r.catalog.clone(),
+                names: r.names.clone(),
+                font: r.font.clone(),
+                loadout: crate::mining::load_state().current,
+            }),
+            _ => None,
+        };
+        let (Some(mut src), mut lv) = (source.take(), live.take()) else {
+            return;
+        };
+        let done = tauri::async_runtime::spawn_blocking(move || {
+            let out = step(&mut src, &mut lv, job);
+            (src, lv, out)
         })
         .await;
-        let Ok(Some(reading)) = read else {
+        let Ok((src, lv, out)) = done else {
+            tracing::warn!("overlay mining: the screen read stopped");
+            return;
+        };
+        source = Some(src);
+        live = lv;
+        if let Some(arc) = out.arc {
+            show_arc(&app, arc.map(on_overlay));
+        }
+        if let Some(l) = out.live {
+            show_live(&app, l);
+        }
+        let Some(reading) = out.reading else {
             continue;
         };
         match reading.panel {
             Some(spot) => {
                 hint = Some(spot);
                 misses = 0;
-                if !accepted(&reading) {
+                if !accepted(&reading, debug && lenient) {
+                    tracing::debug!(
+                        unsure = ?reading.unsure,
+                        mass = ?reading.mass,
+                        rows = reading.rows.len(),
+                        "overlay mining: reading not taken"
+                    );
                     continue;
                 }
                 let k = key(&reading);
@@ -383,13 +877,19 @@ async fn run(app: AppHandle) {
                 }
                 pending = None;
                 last = Some(k);
-                let view = solve(&app, r, reading).await;
+                let Some(r) = reader_built.as_ref() else {
+                    continue;
+                };
+                let view = solve(r, reading).await;
                 show(&app, Some(view));
             }
             None => {
                 misses += 1;
                 if misses >= LOSE_AFTER {
                     hint = None;
+                    if live.take().is_some() {
+                        show_arc(&app, None);
+                    }
                 }
                 if misses == CLEAR_AFTER {
                     last = None;
@@ -401,7 +901,7 @@ async fn run(app: AppHandle) {
 }
 
 /// Solve the reading against the calculator's loadout, with your crew.
-async fn solve(_app: &AppHandle, r: &Reader, reading: ScanReading) -> OverlayMiningView {
+async fn solve(r: &Reader, reading: ScanReading) -> OverlayMiningView {
     let Some(rock) = reading.rock() else {
         return OverlayMiningView {
             reading: reading.into(),
@@ -454,20 +954,21 @@ mod tests {
 
     #[test]
     fn takes_a_fully_confirmed_reading() {
-        assert!(accepted(&reading()));
+        assert!(accepted(&reading(), false));
     }
 
     #[test]
     fn refuses_an_unsure_or_partial_reading() {
         let mut unsure = reading();
         unsure.unsure.push("mass".into());
-        assert!(!accepted(&unsure));
+        assert!(!accepted(&unsure, false));
+        assert!(accepted(&unsure, true));
         let mut unnamed = reading();
         unnamed.rows[0].element = None;
-        assert!(!accepted(&unnamed));
+        assert!(!accepted(&unnamed, true));
         let mut no_mass = reading();
         no_mass.mass = None;
-        assert!(!accepted(&no_mass));
+        assert!(!accepted(&no_mass, true));
     }
 
     #[test]
@@ -490,6 +991,17 @@ mod tests {
         assert!(ships.rules_out("ANVL_Arrow"));
         // A vehicle the data doesn't list isn't ruled out.
         assert!(!ships.rules_out("XNAA_SanTokYai_Unknown"));
+    }
+
+    #[test]
+    fn the_throttle_is_the_median_once_enough_read() {
+        let run = |v: &[Option<u8>]| median(&v.iter().copied().collect());
+        assert_eq!(run(&[Some(59), None, Some(60)]), None);
+        assert_eq!(
+            run(&[Some(59), None, Some(60), Some(12), Some(59)]),
+            Some(59)
+        );
+        assert_eq!(run(&[Some(20), Some(21), Some(22)]), Some(21));
     }
 
     #[test]

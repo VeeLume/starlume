@@ -19,7 +19,7 @@
 //! Ported from the 2026-10-17 prototypes (tools/hud-ocr sep.py and bar.py),
 //! whose series on two recordings are the reference.
 
-use svc_capture::Frame;
+use svc_capture::{Frame, Rect};
 
 use super::PanelSpot;
 
@@ -34,6 +34,8 @@ const SEED_DX: (f32, f32) = (-316.0, -196.0);
 /// same widget, so it moves and scales with the arc.
 const READOUT: (f32, f32, f32, f32) = (125.0, -178.0, 234.0, -108.0);
 const REF_HEIGHT: f32 = 557.0;
+/// How far a frame's shift is searched ([`Arc::register`]): the sway.
+const SWAY: (i32, i32) = (14, 8);
 
 /// A warm line pixel's weight (red, low blue: the HUD's orange and its
 /// separator), else 0.
@@ -187,8 +189,8 @@ impl Arc {
             .map(|(y, x)| (*x, *y))
             .collect();
         let mut best = (-1i64, 0, 0);
-        for dy in -8..=8 {
-            for dx in -14..=14 {
+        for dy in -SWAY.1..=SWAY.1 {
+            for dx in -SWAY.0..=SWAY.0 {
                 let v: i64 = part
                     .iter()
                     .map(|(x, y)| warm_at(frame, x.round() as i32 + dx, *y as i32 + dy) as i64)
@@ -249,6 +251,39 @@ impl Arc {
         let (bx, by) = (self.xs[0] + shift.0 as f32, self.ys[0] + shift.1 as f32);
         let (l, t, r, b) = READOUT;
         (bx + l * k, by + t * k, bx + r * k, by + b * k)
+    }
+
+    /// Every pixel a frame's reading looks at (the arc and its fill, the
+    /// throttle readout, under any shift the sway allows): all a live
+    /// capture needs to copy.
+    pub fn bounds(&self) -> Rect {
+        let (l, t, r, b) = self.readout((0, 0));
+        let (lo, hi) = self
+            .xs
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+        let x0 = (lo.min(l - 6.0).floor() as i32 - SWAY.0 - 2).max(0);
+        let x1 = (hi + 20.0).max(r + 6.0).ceil() as i32 + SWAY.0 + 2;
+        let y0 = (self.top.min(t.floor() as i32 - 4) - SWAY.1 - 2).max(0);
+        let y1 = self.bottom.max(b.ceil() as i32 + 4) + SWAY.1 + 2;
+        Rect {
+            x: x0 as u32,
+            y: y0 as u32,
+            w: (x1 - x0) as u32,
+            h: (y1 - y0) as u32,
+        }
+    }
+
+    /// The same arc in a picture whose origin is at (`dx`, `dy`) of this
+    /// one's: read a [`Arc::bounds`] capture with `translated(-x, -y)`.
+    pub fn translated(&self, dx: i32, dy: i32) -> Arc {
+        Arc {
+            top: self.top + dy,
+            bottom: self.bottom + dy,
+            ys: self.ys.iter().map(|y| y + dy as f32).collect(),
+            xs: self.xs.iter().map(|x| x + dx as f32).collect(),
+            along: self.along.clone(),
+        }
     }
 
     /// The arc's point at `share` of its length from the bottom end, with a
@@ -362,6 +397,22 @@ mod tests {
                 "{} vs {share} at {shift:?}",
                 c.share
             );
+        }
+    }
+
+    #[test]
+    fn reads_the_same_from_its_bounds_alone() {
+        let (clean, _) = drawn(0.0, (0, 0));
+        let arc = Arc::trace(&clean, 600, 1560, 1700).expect("traced");
+        let r = arc.bounds();
+        let local = arc.translated(-(r.x as i32), -(r.y as i32));
+        for (share, shift) in [(0.3, (4, -3)), (0.75, (-9, 6))] {
+            let (f, _) = drawn(share, shift);
+            let (whole, part) = (arc.charge(&f), local.charge(&f.crop(r)));
+            assert_eq!(whole.share, part.share);
+            assert_eq!(whole.shift, part.shift);
+            let (a, b) = (arc.readout(whole.shift), local.readout(part.shift));
+            assert!((a.0 - r.x as f32 - b.0).abs() < 1e-3 && (a.1 - r.y as f32 - b.1).abs() < 1e-3);
         }
     }
 
