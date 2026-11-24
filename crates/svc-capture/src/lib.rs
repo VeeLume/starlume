@@ -1,22 +1,42 @@
 //! Capture service — the game window as a [`Frame`], and the tools to read
-//! HUD panels on it.
+//! HUD panels on it. Starlume's facade over sc-nav, which owns the screen
+//! reading (module rule 1: modules read panels through this service; what
+//! a panel means stays in the module).
 //!
 //! - [`capture_game`]: one frame of the Star Citizen window (Windows
-//!   Graphics Capture), on demand only.
+//!   Graphics Capture, sc-nav-capture), on demand only.
 //! - [`Frame`]: an RGBA image, from a capture or a screenshot file.
-//! - [`vision`]: grey feature images (the [`vision::Gray`] type itself
-//!   lives in sc-nav-glyph), rotation and whole-image template matching
-//!   (NCC via FFT).
+//! - [`vision`]: grey feature images, rotation, resampled bands and
+//!   whole-image template matching (sc-nav-vision; the [`vision::Gray`]
+//!   type is sc-nav-glyph's).
 //! - [`gfxfont`]: the game's HUD fonts, read from its own `fonts_en.gfx`
-//!   and rendered, for matching HUD text against exact glyphs.
+//!   and rendered, for matching HUD text against exact glyphs (sc-nav-font).
 //!
-//! Modules read HUD panels through this service (module rule 1); what a
-//! panel means stays in the module. Nothing here touches the network.
+//! Nothing here touches the network.
 
 mod frame;
-pub mod gfxfont;
-pub mod vision;
-mod window;
 
 pub use frame::{Frame, FrameError, Rect};
-pub use window::{CaptureError, capture_game};
+pub use sc_nav_capture::CaptureError;
+
+/// Capture the game window now.
+pub fn capture_game() -> Result<Frame, CaptureError> {
+    sc_nav_capture::capture_game().map(Frame)
+}
+
+/// The vision tools (sc-nav-vision), with Starlume's frame type.
+pub mod vision {
+    pub use sc_nav_vision::{Correlator, Features, Gray, brightest, patch, peaks};
+
+    use crate::Frame;
+
+    /// `frame` rotated by `degrees` (counter-clockwise) about its centre.
+    pub fn rotate_frame(frame: &Frame, degrees: f32) -> Frame {
+        Frame(sc_nav_vision::rotate(frame, degrees))
+    }
+}
+
+/// The game's HUD fonts (sc-nav-font).
+pub mod gfxfont {
+    pub use sc_nav_font::{Font, FontError, Glyph, find_font, parse_fonts};
+}

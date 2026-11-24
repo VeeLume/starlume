@@ -14,7 +14,9 @@
 //! on the other side of the HUD uses the same font, so a single part can
 //! match there, but not all four in this panel's arrangement.
 
-use svc_capture::vision::{Correlator, Gray, brightest, peaks};
+use svc_capture::vision::{Correlator, Gray, peaks};
+
+pub use svc_capture::vision::Features;
 
 use super::PanelSpot;
 use super::data::{ANCHOR_OFFSETS, data};
@@ -28,30 +30,10 @@ const TOP: usize = 8;
 const MIN_PARTS: usize = 3;
 const MIN_SCORE: f32 = 1.6;
 
-/// The two feature images of a frame, at full resolution.
-pub struct Features {
-    /// Brightness ink: the brightest channel ramped over 238..252.
-    pub ink: Gray,
-    /// Shadow ink: the grey closing (5x5) minus the brightest channel, /60.
-    pub shadow: Gray,
-}
-
-impl Features {
-    pub fn of(frame: &svc_capture::Frame) -> Self {
-        let v = brightest(frame);
-        Self {
-            ink: v.ramp(238.0, 252.0),
-            shadow: v.blackhat(5, 60.0),
-        }
-    }
-
-    fn get(&self, feature: u8) -> &Gray {
-        if feature == 0 {
-            &self.ink
-        } else {
-            &self.shadow
-        }
-    }
+/// One of a frame's two feature images (sc-nav-vision's [`Features`]: the
+/// brightness ink, the shadow ink), by the anchor templates' feature index.
+fn feature(f: &Features, feature: u8) -> &Gray {
+    if feature == 0 { &f.ink } else { &f.shadow }
 }
 
 /// One part's prediction: (score, origin x, origin y, scale).
@@ -197,7 +179,7 @@ fn best_near(
     for &sc in scales {
         for a in data().anchors.iter().filter(|a| a.anchor == anchor) {
             let t = a.t.resized(sc);
-            let img = f.get(a.feature);
+            let img = feature(f, a.feature);
             for dy in -reach..=reach {
                 for dx in -reach..=reach {
                     let (px, py) = (x.round() as i64 + dx, y.round() as i64 + dy);

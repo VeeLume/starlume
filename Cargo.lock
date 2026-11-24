@@ -4861,9 +4861,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-nav-capture"
+version = "0.1.0"
+source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+dependencies = [
+ "image",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "sc-nav-font"
+version = "0.1.0"
+source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+dependencies = [
+ "sc-nav-glyph",
+]
+
+[[package]]
 name = "sc-nav-glyph"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=49dd267cb61f708bc1df2854c0e04a4e22e94172#49dd267cb61f708bc1df2854c0e04a4e22e94172"
+source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+
+[[package]]
+name = "sc-nav-vision"
+version = "0.1.0"
+source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+dependencies = [
+ "image",
+ "rustfft",
+ "sc-nav-glyph",
+]
 
 [[package]]
 name = "sc-refining"
@@ -5952,10 +5979,11 @@ name = "svc-capture"
 version = "0.7.0"
 dependencies = [
  "image",
- "rustfft",
+ "sc-nav-capture",
+ "sc-nav-font",
  "sc-nav-glyph",
+ "sc-nav-vision",
  "thiserror 2.0.18",
- "windows 0.61.3",
 ]
 
 [[package]]

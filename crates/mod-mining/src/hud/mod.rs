@@ -133,18 +133,7 @@ const NAME_CLEAR: f32 = 0.03;
 
 /// A band of `img` at `spot`, one sample per reference pixel.
 fn patch(img: &Gray, spot: &PanelSpot, band: Band) -> Gray {
-    let (l, t, r, b) = band;
-    let (w, h) = ((r - l) as usize, (b - t) as usize);
-    let mut v = Vec::with_capacity(w * h);
-    for y in 0..h {
-        for x in 0..w {
-            v.push(img.at(
-                spot.x + (l + x as f32) * spot.scale,
-                spot.y + (t + y as f32) * spot.scale,
-            ));
-        }
-    }
-    Gray { w, h, v }
+    svc_capture::vision::patch(img, spot.x, spot.y, spot.scale, band)
 }
 
 /// The frame rectangle of `band` (for OCR crops).
@@ -152,8 +141,8 @@ fn frame_rect(spot: &PanelSpot, band: Band, frame: &Frame) -> Rect {
     let (l, t, r, b) = band;
     let x0 = (spot.x + l * spot.scale).max(0.0) as u32;
     let y0 = (spot.y + t * spot.scale).max(0.0) as u32;
-    let x1 = ((spot.x + r * spot.scale) as u32).min(frame.width);
-    let y1 = ((spot.y + b * spot.scale) as u32).min(frame.height);
+    let x1 = ((spot.x + r * spot.scale) as u32).min(frame.width());
+    let y1 = ((spot.y + b * spot.scale) as u32).min(frame.height());
     Rect {
         x: x0,
         y: y0,
@@ -225,7 +214,7 @@ struct Found {
 /// Find the panel: upright first, then tilted for head tracking.
 fn find(frame: &Frame, tilts: bool) -> Option<Found> {
     let f = locate::Features::of(frame);
-    if let Some(spot) = locate::vote(&f, frame.height) {
+    if let Some(spot) = locate::vote(&f, frame.height()) {
         let spot = locate::refine(&f, spot);
         return Some(Found {
             f,
@@ -239,7 +228,7 @@ fn find(frame: &Frame, tilts: bool) -> Option<Found> {
     for angle in TILTS {
         let tilted = rotate_frame(frame, angle);
         let f = locate::Features::of(&tilted);
-        if let Some(spot) = locate::vote(&f, tilted.height) {
+        if let Some(spot) = locate::vote(&f, tilted.height()) {
             let spot = PanelSpot {
                 angle,
                 ..locate::refine(&f, spot)

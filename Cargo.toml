@@ -100,9 +100,14 @@ tauri-plugin-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "
 svc-discovery = { path = "crates/svc-discovery" }
 svc-data = { path = "crates/svc-data" }
 svc-capture = { path = "crates/svc-capture" }
-# Glyph matching (the HUD reader's text): sc-nav's crate, pinned by commit
-# until sc-nav has a stable v0.1.0 (Valerie, 2026-11-16).
-sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "49dd267cb61f708bc1df2854c0e04a4e22e94172" }
+# Screen reading from sc-nav (it owns that work; Valerie, 2026-11-24): glyph
+# matching, the vision tools (features, NCC, rotation, bands), the game's HUD
+# fonts and the window capture. One rev for all, so there is one Gray type;
+# pinned by commit until sc-nav has a stable v0.1.0 (Valerie, 2026-11-16).
+sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "1658d5435d14a6b4f28302183503589966e27897" }
+sc-nav-vision = { git = "https://github.com/VeeLume/sc-nav", rev = "1658d5435d14a6b4f28302183503589966e27897" }
+sc-nav-font = { git = "https://github.com/VeeLume/sc-nav", rev = "1658d5435d14a6b4f28302183503589966e27897" }
+sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1658d5435d14a6b4f28302183503589966e27897", default-features = false }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }

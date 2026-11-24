@@ -3,6 +3,10 @@
 //! search, and the search around a spot (the panel's own spot moved by a
 //! head's worth, or the usual spot when the frame has no panel).
 //!
+//! `STARLUME_SCAN_JSONL=<file>` also writes one JSON line per screenshot:
+//! every field of the full and the near reading, the spots, the timings, so
+//! two runs (before and after a library change) can be diffed.
+//!
 //! ```bash
 //! STARLUME_REAL_P4K="C:\Games\StarCitizen\LIVE\Data.p4k" \
 //! STARLUME_SCAN_BIN="$APPDATA/starlume/mining/scan.bin" \
@@ -65,13 +69,15 @@ fn main() {
         .collect();
     files.sort();
     let usual = |f: &Frame| PanelSpot {
-        x: 1880.0 * f.height as f32 / 1440.0,
-        y: 550.0 * f.height as f32 / 1440.0,
-        scale: f.height as f32 / 1440.0,
+        x: 1880.0 * f.height() as f32 / 1440.0,
+        y: 550.0 * f.height() as f32 / 1440.0,
+        scale: f.height() as f32 / 1440.0,
         score: 0.0,
         parts: 0,
         angle: 0.0,
     };
+    let mut jsonl = std::env::var_os("STARLUME_SCAN_JSONL")
+        .map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("jsonl file")));
     let (mut agree, mut differ, mut lost, mut phantom) = (0, 0, 0, 0);
     let mut times = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for path in files {
@@ -94,6 +100,14 @@ fn main() {
         let t = Instant::now();
         let near = read_scan_in(&frame, &catalog, &names, None, Search::Near(hint));
         let tn = t.elapsed();
+        if let Some(w) = jsonl.as_mut() {
+            use std::io::Write;
+            let line = serde_json::json!({
+                "file": key, "full": full, "near": near,
+                "ms": { "full": tf.as_millis(), "upright": tu.as_millis(), "near": tn.as_millis() },
+            });
+            writeln!(w, "{line}").expect("write jsonl");
+        }
         let found = full.panel.is_some();
         times[if found { 0 } else { 2 }].push(tf.as_secs_f32());
         times[if found { 1 } else { 3 }].push(tn.as_secs_f32());
