@@ -134,10 +134,17 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// message loop, windows are built there).
 pub(crate) fn sync(app: &AppHandle) {
     let _ = APP.set(app.clone());
-    let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || sync_main(&handle)) {
-        tracing::warn!("overlay sync failed: {e}");
-    }
+    let app = app.clone();
+    // Always queued from another thread: called on the main thread (the
+    // synchronous `update_settings` runs there), `run_on_main_thread` runs
+    // the closure inline, and building a webview inside a synchronous
+    // command deadlocks on Windows.
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        if let Err(e) = app.run_on_main_thread(move || sync_main(&handle)) {
+            tracing::warn!("overlay sync failed: {e}");
+        }
+    });
 }
 
 fn sync_main(app: &AppHandle) {
