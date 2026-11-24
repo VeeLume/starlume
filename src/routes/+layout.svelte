@@ -25,6 +25,10 @@
 
   let { children } = $props();
 
+  // The overlay window (overlay.rs) renders its page bare: no shell, and none
+  // of the startup hydration below — it only shows what layers hand it.
+  const bare = typeof location !== "undefined" && location.pathname.startsWith("/overlay");
+
   // The kit's only channel into app state. Two locales on purpose: the UI is
   // English while formatting follows the user's system (24h clock, 1.234,56
   // for a German user — the split the kit context exists for).
@@ -118,6 +122,7 @@
   });
 
   onMount(() => {
+    if (bare) return;
     // A window closed while hidden (window.rs) comes back on its page.
     void commands.takeRestoreRoute().then((route) => {
       if (route && route !== location.pathname + location.search + location.hash) {
@@ -176,12 +181,16 @@
 
 <svelte:window
   onfocus={() => {
+    if (bare) return;
     void syncNotifications();
     void syncActivities();
     void hydrateData();
   }}
 />
 
+{#if bare}
+  {@render children()}
+{:else}
 <Shell.Root groups={navGroups}>
   <!-- The brand speaks the display face (Lekton); the nav rows and the
        account footer the body face, at 16 px icons (design pass). -->
@@ -264,6 +273,7 @@
 
 {#if onboarding.open}
   <Onboarding />
+{/if}
 {/if}
 
 <style>

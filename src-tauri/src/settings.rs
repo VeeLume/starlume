@@ -135,6 +135,13 @@ pub struct AppSettings {
     /// to the Discord app, which publishes it: a network call, so it also
     /// needs `online_enabled`. Off by default.
     pub presence: PresenceSettings,
+    /// The overlay over the game (`overlay.rs`, decision 01a20c94): one
+    /// click-through window shown while Star Citizen is in the foreground,
+    /// closed when the game ends. Default OFF. Unreleased: no layer yet.
+    pub overlay_enabled: bool,
+    /// Dev builds only: show the overlay always, or over another program,
+    /// instead of over the game. Release builds ignore it.
+    pub overlay_debug: crate::overlay::OverlayDebug,
 }
 
 /// What Discord Rich Presence shares ([`AppSettings::presence`]; decision
@@ -227,6 +234,8 @@ impl Default for AppSettings {
             session_capture: false,
             session_capture_budget_mb: default_capture_budget(),
             presence: PresenceSettings::default(),
+            overlay_enabled: false,
+            overlay_debug: crate::overlay::OverlayDebug::default(),
         }
     }
 }
@@ -396,6 +405,8 @@ pub(crate) fn update_settings(
     crate::capture::sync(&app);
     // Rich Presence follows its switch, its share choices and the online gate.
     crate::presence::nudge(&app);
+    // The overlay follows its switch (and, in dev builds, its debug mode).
+    crate::overlay::sync(&app);
     // A tighter archive retention applies right away; a looser one only
     // keeps future builds (pruned ones are gone).
     if retention(&settings) != old_retention {

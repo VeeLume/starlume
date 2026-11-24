@@ -44,6 +44,7 @@ mod mining;
 mod mining_capture;
 mod modules;
 pub mod notify;
+mod overlay;
 mod patchnotes;
 mod performance;
 mod plans;

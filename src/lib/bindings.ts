@@ -1909,7 +1909,18 @@ session_capture_budget_mb?: number;
  * to the Discord app, which publishes it: a network call, so it also
  * needs `online_enabled`. Off by default.
  */
-presence: PresenceSettings }
+presence: PresenceSettings; 
+/**
+ * The overlay over the game (`overlay.rs`, decision 01a20c94): one
+ * click-through window shown while Star Citizen is in the foreground,
+ * closed when the game ends. Default OFF. Unreleased: no layer yet.
+ */
+overlay_enabled: boolean; 
+/**
+ * Dev builds only: show the overlay always, or over another program,
+ * instead of over the game. Release builds ignore it.
+ */
+overlay_debug: OverlayDebug }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -3671,6 +3682,30 @@ chance: number;
  * Its share of the rock when present.
  */
 meanShare: number; maxShare: number }
+/**
+ * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
+ */
+export type OverlayDebug = { mode: OverlayDebugMode; 
+/**
+ * The program `Follow` shows over, by file name (`notepad.exe`).
+ */
+exe: string }
+/**
+ * Where a dev build shows the overlay instead of over the game.
+ */
+export type OverlayDebugMode = 
+/**
+ * Over the game, as in release.
+ */
+"off" | 
+/**
+ * Always shown, on the primary monitor.
+ */
+"always" | 
+/**
+ * Over another program's window ([`OverlayDebug::exe`]).
+ */
+"follow"
 /**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).
