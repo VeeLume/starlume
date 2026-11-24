@@ -33,6 +33,7 @@ mod data;
 mod digits;
 mod locate;
 mod names;
+mod throttle;
 
 use serde::Serialize;
 use svc_capture::vision::{Gray, rotate_frame};
@@ -43,6 +44,9 @@ pub use check::Basis;
 pub use data::{load as load_scan_data, loaded as scan_data_loaded};
 use digits::{Format, Number};
 pub use names::{NameKind, NameSet};
+pub use throttle::{
+    Look as ThrottleLook, REF_PX as THROTTLE_REF_PX, Throttle, ThrottleReader, readout_font,
+};
 
 use crate::catalog::Catalog;
 use crate::solve::{EntryInput, LoadoutInput, RockInput, scanner_values};

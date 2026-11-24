@@ -17,7 +17,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use mod_mining::{Arc, Search, locate_panel};
+use mod_mining::{Arc, Search, THROTTLE_REF_PX, ThrottleReader, locate_panel};
 use svc_capture::Frame;
 
 const W: u32 = 2560;
@@ -31,7 +31,15 @@ fn main() {
     let bin = std::env::var("STARLUME_SCAN_BIN").expect("STARLUME_SCAN_BIN");
     assert_eq!(mod_mining::load_scan_data(Path::new(&bin)), Ok(true));
 
-    let refs: Vec<(f32, f32, i32, i32)> = std::fs::read_to_string(&reference)
+    // The throttle readout's font, from the install (STARLUME_REAL_P4K).
+    let font = std::env::var("STARLUME_REAL_P4K").ok().map(|p4k| {
+        let movie =
+            svc_data::read_p4k_file(Path::new(&p4k), None, svc_data::HUD_FONTS).expect("fonts");
+        mod_mining::readout_font(&movie).expect("Audimat Mono")
+    });
+    let mut reader: Option<ThrottleReader> = None;
+    let (mut thr_ok, mut thr_n, mut thr_times) = (0, 0, Vec::new());
+    let refs: Vec<(f32, f32, i32, i32, i32)> = std::fs::read_to_string(&reference)
         .expect("reference")
         .lines()
         .skip(1)
@@ -42,6 +50,7 @@ fn main() {
                 c[1].parse().unwrap(),
                 c[5].parse().unwrap(),
                 c[6].parse().unwrap(),
+                c[2].parse().unwrap(),
             )
         })
         .collect();
@@ -112,6 +121,24 @@ fn main() {
                 }
                 diffs.push(d.abs());
                 shifts.push(c.shift);
+                if let Some(f) = &font {
+                    let rd = reader.get_or_insert_with(|| {
+                        ThrottleReader::new(f, THROTTLE_REF_PX * a.scale()).expect("rendered")
+                    });
+                    let t = Instant::now();
+                    let th = rd.read(&frame, a.readout(c.shift));
+                    thr_times.push(t.elapsed().as_secs_f64() * 1e3);
+                    thr_n += 1;
+                    if th.is_some_and(|th| th.value as i32 == r.4) {
+                        thr_ok += 1;
+                    } else if thr_n - thr_ok <= 10 {
+                        eprintln!(
+                            "t {ts:6.2}: throttle {:?} vs {}",
+                            th.map(|t| (t.value, t.score, t.margin)),
+                            r.4
+                        );
+                    }
+                }
             }
         }
         k += 1;
@@ -134,4 +161,10 @@ fn main() {
         .iter()
         .fold((0, 0), |(a, b), s| (a.max(s.0.abs()), b.max(s.1.abs())));
     println!("shift range: |dx| up to {mx}, |dy| up to {my}");
+    if thr_n > 0 {
+        println!(
+            "throttle: {thr_ok} of {thr_n} agree with the reference; a read {:.2} ms (median)",
+            med(&mut thr_times)
+        );
+    }
 }

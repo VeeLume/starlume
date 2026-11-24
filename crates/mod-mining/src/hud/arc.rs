@@ -236,6 +236,12 @@ impl Arc {
         }
     }
 
+    /// The arc's size against the reference arc (557 px tall at 2560x1440):
+    /// what the readout's text scales by.
+    pub fn scale(&self) -> f32 {
+        (self.bottom - self.top) as f32 / REF_HEIGHT
+    }
+
     /// The throttle readout's box (left, top, right, bottom) in frame px,
     /// with a frame's shift: the instruction stacks above or below it.
     pub fn readout(&self, shift: (i32, i32)) -> (f32, f32, f32, f32) {
