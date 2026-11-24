@@ -437,17 +437,24 @@ impl From<&Snapshot> for TelemetrySnapshotView {
     }
 }
 
-/// Whether the player sits in a vehicle, by the stream: `None` while no
-/// stream is read (opt-in off, game not serving it), so a caller can't rule
-/// anything out. A memory read.
-pub(crate) fn seated_in_vehicle() -> Option<bool> {
+/// The vehicle the player sits in, by the stream: `Some(None)` when not
+/// seated in one, `None` while no stream is read (opt-in off, game not
+/// serving it), so a caller can't rule anything out. The vehicle is its
+/// class name (`MISC_Prospector`). A memory read.
+pub(crate) fn seat() -> Option<Option<String>> {
     let live = LIVE.lock().unwrap();
     if live.status != TelemetryStatus::Connected {
         return None;
     }
     let snapshot = live.reducer.as_ref()?.snapshot();
     let actor = snapshot.actor.as_ref()?;
-    Some(actor.locomotion == svc_telemetry::Locomotion::Seated && snapshot.vehicle.is_some())
+    Some(
+        snapshot
+            .vehicle
+            .as_ref()
+            .filter(|_| actor.locomotion == svc_telemetry::Locomotion::Seated)
+            .map(|v| v.class_name.clone()),
+    )
 }
 
 /// The status and the current snapshot. A memory read: no network, no gate.

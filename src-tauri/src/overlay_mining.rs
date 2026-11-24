@@ -5,8 +5,10 @@
 //! **What runs, and when.** A worker exists only while the overlay is on
 //! with this layer, and does nothing while the overlay isn't over the game
 //! (tabbed out, game closed). Over the game it ticks once a second:
-//! - with the telemetry stream read, only while you sit in a vehicle
-//!   (`telemetry::seated_in_vehicle`); without it, every tick;
+//! - with the telemetry stream read, only while you sit in a ship whose
+//!   stock loadout carries a mining laser (`telemetry::seat`; a vehicle
+//!   the data doesn't list isn't ruled out); without the stream, every
+//!   tick;
 //! - a panel found once is looked for again only around where it was
 //!   (`mod_mining::Search::Near`: about 0.04 s when it's gone, 0.3 s with
 //!   every field read);
@@ -29,6 +31,7 @@
 //! from the PNGs in `STARLUME_OVERLAY_FRAMES` (a folder of screenshots),
 //! each held for [`DEBUG_HOLD`] ticks, and the telemetry gate is skipped.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -123,6 +126,46 @@ fn show(app: &AppHandle, view: Option<OverlayMiningView>) {
 struct Reader {
     catalog: Arc<Catalog>,
     names: Arc<NameSet>,
+    ships: Ships,
+}
+
+/// The player vehicles by class name (lower case), and those whose stock
+/// loadout carries a mining laser.
+#[derive(Default)]
+struct Ships {
+    listed: HashSet<String>,
+    mining: HashSet<String>,
+}
+
+impl Ships {
+    fn of(cooked: &svc_data::CookedData, catalog: &Catalog) -> Self {
+        let lasers: HashSet<&str> = catalog.lasers.iter().map(|l| l.id.as_str()).collect();
+        fn carries(mounted: &[svc_data::ships::Mounted], lasers: &HashSet<&str>) -> bool {
+            mounted.iter().any(|m| {
+                m.item
+                    .is_some_and(|g| lasers.contains(g.to_string().as_str()))
+                    || carries(&m.children, lasers)
+            })
+        }
+        let mut ships = Ships::default();
+        for e in &cooked.ships.listed {
+            let name = e.record_name.to_ascii_lowercase();
+            if let Some((_, v)) = cooked.ships.by_record_name(&e.record_name)
+                && carries(&v.stock, &lasers)
+            {
+                ships.mining.insert(name.clone());
+            }
+            ships.listed.insert(name);
+        }
+        ships
+    }
+
+    /// Whether sitting in `class` rules mining out: a listed vehicle
+    /// without a mining laser does; one the data doesn't list doesn't.
+    fn rules_out(&self, class: &str) -> bool {
+        let c = class.to_ascii_lowercase();
+        self.listed.contains(&c) && !self.mining.contains(&c)
+    }
 }
 
 async fn reader(app: &AppHandle) -> Result<Reader, String> {
@@ -141,6 +184,18 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
     let catalog = crate::mining::catalog_for(app, &install.channel_key)
         .await
         .map_err(|e| e.to_string())?;
+    let ships = match crate::data::cooked_for(app, &install.channel_key).await {
+        Ok(cooked) => Ships::of(&cooked, &catalog),
+        Err(e) => {
+            tracing::warn!("overlay mining: no ship list, so no mining-ship check: {e}");
+            Ships::default()
+        }
+    };
+    tracing::debug!(
+        mining = ships.mining.len(),
+        listed = ships.listed.len(),
+        "overlay mining: ships"
+    );
     let index = app.state::<AppState>().data.asset_index_file(&install);
     let catalog = Arc::new(catalog);
     let for_names = catalog.clone();
@@ -158,7 +213,11 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
     if hidden {
         app.state::<AppState>().data.evict();
     }
-    Ok(Reader { catalog, names })
+    Ok(Reader {
+        catalog,
+        names,
+        ships,
+    })
 }
 
 /// Frames from a folder of screenshots, in name order, round and round.
@@ -248,8 +307,15 @@ async fn run(app: AppHandle) {
         let gated = match showing {
             Showing::Off | Showing::Waiting => true,
             Showing::Debug => !debug,
-            // Not in a vehicle, by the stream: no mining HUD to read.
-            Showing::Game => crate::telemetry::seated_in_vehicle() == Some(false),
+            // By the stream: not seated in a vehicle, or in one without a
+            // mining laser. No stream: nothing is ruled out.
+            Showing::Game => match crate::telemetry::seat() {
+                None => false,
+                Some(None) => true,
+                Some(Some(class)) => reader_built
+                    .as_ref()
+                    .is_some_and(|r| r.ships.rules_out(&class)),
+            },
         };
         if gated {
             misses += 1;
@@ -412,6 +478,18 @@ mod tests {
         assert_eq!(key(&a), key(&b));
         b.rows[0].quality = Some(562);
         assert_ne!(key(&a), key(&b));
+    }
+
+    #[test]
+    fn only_listed_ships_without_a_laser_rule_mining_out() {
+        let ships = Ships {
+            listed: ["misc_prospector", "anvl_arrow"].map(String::from).into(),
+            mining: ["misc_prospector"].map(String::from).into(),
+        };
+        assert!(!ships.rules_out("MISC_Prospector"));
+        assert!(ships.rules_out("ANVL_Arrow"));
+        // A vehicle the data doesn't list isn't ruled out.
+        assert!(!ships.rules_out("XNAA_SanTokYai_Unknown"));
     }
 
     #[test]
