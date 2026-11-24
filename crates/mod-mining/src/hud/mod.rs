@@ -119,6 +119,12 @@ const ROW_PITCH: f32 = 22.3;
 const MAX_ROWS: usize = 7;
 const ROW_PCT: Band = (-8.0, 0.0, 75.0, 20.0);
 const ROW_NAME: Band = (64.0, -2.0, 205.0, 20.0);
+/// The name bands' sizes (w, h): every name's template is prepared for
+/// each, cropped as a band that size crops it.
+const NAME_BANDS: [Band; 3] = [ROCK_NAME, DIFFICULTY, ROW_NAME];
+pub(crate) fn name_band_sizes() -> [(usize, usize); 3] {
+    NAME_BANDS.map(|(l, t, r, b)| ((r - l) as usize, (b - t) as usize))
+}
 const ROW_QUAL: Band = (205.0, 0.0, 262.0, 20.0);
 /// Head-tracking tilts tried when the upright frame has no panel.
 const TILTS: [f32; 4] = [-8.0, 8.0, -16.0, 16.0];
@@ -248,15 +254,20 @@ fn find(frame: &Frame, tilts: bool) -> Option<Found> {
 /// Find the panel around `hint` only: a window of the (tilted) frame, its
 /// features, the vote at the hint's scale.
 fn find_near(frame: &Frame, hint: &PanelSpot) -> Option<Found> {
-    let tilted = (hint.angle != 0.0).then(|| rotate_frame(frame, hint.angle));
-    let src = tilted.as_ref().unwrap_or(frame);
     let m = TRACK_MARGIN;
     let bottom = ROW0 + MAX_ROWS as f32 * ROW_PITCH;
-    let r = frame_rect(hint, (-24.0 - m, -80.0 - m, 268.0 + m, bottom + m), src);
+    // The window in the tilted frame's pixels (the same size as the frame),
+    // turned alone rather than with the whole frame.
+    let r = frame_rect(hint, (-24.0 - m, -80.0 - m, 268.0 + m, bottom + m), frame);
     if r.w < 64 || r.h < 64 {
         return None;
     }
-    let f = locate::Features::of(&src.crop(r));
+    let window = if hint.angle != 0.0 {
+        svc_capture::vision::rotate_rect(frame, hint.angle, r)
+    } else {
+        frame.crop(r)
+    };
+    let f = locate::Features::of(&window);
     let spot = locate::vote_at(&f, hint.scale, &TRACK_SCALES)?;
     Some(Found {
         spot: PanelSpot {

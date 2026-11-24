@@ -14,7 +14,7 @@
 //! on the other side of the HUD uses the same font, so a single part can
 //! match there, but not all four in this panel's arrangement.
 
-use svc_capture::vision::{Correlator, Gray, peaks};
+use svc_capture::vision::{Correlator, Gray, Scorer, Template, peaks};
 
 pub use svc_capture::vision::Features;
 
@@ -30,22 +30,15 @@ const TOP: usize = 8;
 const MIN_PARTS: usize = 3;
 const MIN_SCORE: f32 = 1.6;
 
-/// One of a frame's two feature images (sc-nav-vision's [`Features`]: the
-/// brightness ink, the shadow ink), by the anchor templates' feature index.
-fn feature(f: &Features, feature: u8) -> &Gray {
-    if feature == 0 { &f.ink } else { &f.shadow }
-}
-
 /// One part's prediction: (score, origin x, origin y, scale).
 type Cand = (f32, f32, f32, f32);
 
-fn part_candidates(anchor: usize, half: &[Gray; 2], base: f32, rels: &[f32]) -> Vec<Cand> {
+fn part_candidates(anchor: usize, corr: &[Correlator; 2], base: f32, rels: &[f32]) -> Vec<Cand> {
     let bank: Vec<_> = data()
         .anchors
         .iter()
         .filter(|a| a.anchor == anchor)
         .collect();
-    let mut corr = [Correlator::new(&half[0]), Correlator::new(&half[1])];
     let (dx, dy) = ANCHOR_OFFSETS[anchor];
     let mut out = Vec::new();
     for &rel in rels {
@@ -86,12 +79,17 @@ pub fn vote(f: &Features, frame_h: u32) -> Option<PanelSpot> {
 /// The vote at `base` scale times each of `rels`: the whole frame's search
 /// ([`vote`]), or a window around where the panel was, at its scale.
 pub fn vote_at(f: &Features, base: f32, rels: &[f32]) -> Option<PanelSpot> {
-    let half = [f.ink.half(), f.shadow.half()];
+    // One correlator per feature image, shared by the parts' threads.
+    let corr = std::thread::scope(|s| {
+        let ink = s.spawn(|| Correlator::new(&f.ink.half()));
+        let shadow = Correlator::new(&f.shadow.half());
+        [ink.join().expect("correlator thread"), shadow]
+    });
     let parts: Vec<Vec<Cand>> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..ANCHOR_OFFSETS.len())
             .map(|a| {
-                let half = &half;
-                s.spawn(move || part_candidates(a, half, base, rels))
+                let corr = &corr;
+                s.spawn(move || part_candidates(a, corr, base, rels))
             })
             .collect();
         handles
@@ -138,56 +136,35 @@ pub fn vote_at(f: &Features, base: f32, rels: &[f32]) -> Option<PanelSpot> {
     })
 }
 
-/// NCC of `t` with its top-left at (x, y) in `img`; 0 for a flat window
-/// or outside.
-fn ncc_at(img: &Gray, x: i64, y: i64, t: &Gray) -> f32 {
-    if x < 0 || y < 0 || x as usize + t.w > img.w || y as usize + t.h > img.h {
-        return 0.0;
-    }
-    let n = (t.w * t.h) as f64;
-    let (mut si, mut sii, mut st, mut stt, mut sit) = (0.0f64, 0.0, 0.0, 0.0, 0.0);
-    for ty in 0..t.h {
-        for tx in 0..t.w {
-            let a = img.get(x as usize + tx, y as usize + ty) as f64;
-            let b = t.get(tx, ty) as f64;
-            si += a;
-            sii += a * a;
-            st += b;
-            stt += b * b;
-            sit += a * b;
-        }
-    }
-    let vt = stt - st * st / n;
-    let vi = sii - si * si / n;
-    if vt <= 0.0 || vi <= 0.02 * vt {
-        return 0.0;
-    }
-    ((sit - si * st / n) / (vi * vt).sqrt()) as f32
-}
-
 /// The best (score, x, y, scale) of `anchor`'s bank around (x, y) within
-/// ±`reach` px and the given scales.
+/// ±`reach` px and the given scales, at positions where the template fits
+/// whole. A window flatter than 2 % of the template's own contrast scores
+/// 0. `scorers` are the feature images, prepared once per refinement.
 fn best_near(
-    f: &Features,
+    scorers: &[Scorer; 2],
     anchor: usize,
     x: f32,
     y: f32,
     reach: i64,
     scales: &[f32],
 ) -> Option<(f32, f32, f32, f32)> {
+    let (x, y) = (x.round() as i64, y.round() as i64);
     let mut best: Option<(f32, f32, f32, f32)> = None;
     for &sc in scales {
         for a in data().anchors.iter().filter(|a| a.anchor == anchor) {
-            let t = a.t.resized(sc);
-            let img = feature(f, a.feature);
-            for dy in -reach..=reach {
-                for dx in -reach..=reach {
-                    let (px, py) = (x.round() as i64 + dx, y.round() as i64 + dy);
-                    let v = ncc_at(img, px, py, &t);
-                    if best.is_none_or(|b| v > b.0) {
-                        best = Some((v, px as f32, py as f32, sc));
-                    }
-                }
+            let Some(t) = Template::new(&a.t.resized(sc)) else {
+                continue;
+            };
+            let found = scorers[a.feature as usize].best(
+                &t,
+                x - reach..x + reach + 1,
+                y - reach..y + reach + 1,
+                0.02 * t.spread(),
+            );
+            if let Some((v, px, py)) = found
+                && best.is_none_or(|b| v > b.0)
+            {
+                best = Some((v, px as f32, py as f32, sc));
             }
         }
     }
@@ -197,8 +174,9 @@ fn best_near(
 /// Full-resolution refinement: the MASS labels pin the origin (±4 px),
 /// then COMPOSITION, 130 reference px further down, pins the scale (±4 %).
 pub fn refine(f: &Features, spot: PanelSpot) -> PanelSpot {
+    let scorers = [Scorer::new(&f.ink), Scorer::new(&f.shadow)];
     let mut s = spot;
-    if let Some((_, x, y, _)) = best_near(f, 1, s.x, s.y, 4, &[s.scale]) {
+    if let Some((_, x, y, _)) = best_near(&scorers, 1, s.x, s.y, 4, &[s.scale]) {
         s.x = x;
         s.y = y;
     }
@@ -206,9 +184,14 @@ pub fn refine(f: &Features, spot: PanelSpot) -> PanelSpot {
     let scales: Vec<f32> = (-4..=4)
         .map(|k| s.scale * (1.0 + k as f32 * 0.01))
         .collect();
-    if let Some((v, _, cy, _)) =
-        best_near(f, 2, s.x + cdx * s.scale, s.y + cdy * s.scale, 6, &scales)
-        && v >= 0.4
+    if let Some((v, _, cy, _)) = best_near(
+        &scorers,
+        2,
+        s.x + cdx * s.scale,
+        s.y + cdy * s.scale,
+        6,
+        &scales,
+    ) && v >= 0.4
     {
         s.scale = (cy - s.y) / cdy;
     }

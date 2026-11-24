@@ -11,7 +11,7 @@
 //! it, and the runner-up stays for the cross-checks.
 
 use svc_capture::gfxfont::Font;
-use svc_capture::vision::Gray;
+use svc_capture::vision::{Gray, Scorer, Template};
 use svc_data::LocaleMap;
 
 use crate::catalog::Catalog;
@@ -44,6 +44,29 @@ pub struct NameEntry {
     /// As the HUD shows it (uppercased).
     pub text: String,
     t: Gray,
+    /// `t` prepared for each name band's size (cropped to the band, as a
+    /// slide over it compares): `None` where nothing of it has shape.
+    prepared: Vec<((usize, usize), Option<Template>)>,
+}
+
+impl NameEntry {
+    fn template(&self, w: usize, h: usize) -> Option<Template> {
+        match self.prepared.iter().find(|(s, _)| *s == (w, h)) {
+            Some((_, t)) => t.clone(),
+            None => prepare(&self.t, w, h),
+        }
+    }
+}
+
+/// `t` cropped to a `w` x `h` band (its top-left part when larger) and
+/// prepared for direct NCC.
+fn prepare(t: &Gray, w: usize, h: usize) -> Option<Template> {
+    let (tw, th) = (t.w.min(w), t.h.min(h));
+    let mut c = Gray::new(tw, th);
+    for y in 0..th {
+        c.v[y * tw..(y + 1) * tw].copy_from_slice(&t.v[y * t.w..y * t.w + tw]);
+    }
+    Template::new(&c)
 }
 
 /// The names the panel can show, rendered.
@@ -72,7 +95,16 @@ impl NameSet {
                 return;
             }
             let t = font.render(&up, PX, 1.0).blur(BLUR).padded(1);
-            entries.push(NameEntry { kind, text: up, t });
+            let prepared = super::name_band_sizes()
+                .into_iter()
+                .map(|(w, h)| ((w, h), prepare(&t, w, h)))
+                .collect();
+            entries.push(NameEntry {
+                kind,
+                text: up,
+                t,
+                prepared,
+            });
         };
         for (id, key) in &catalog.element_keys {
             let shown = key
@@ -121,12 +153,13 @@ impl NameSet {
     /// The best candidate (of those `want` accepts) for a name band
     /// (brightness ink at the reference scale).
     pub fn best(&self, band: &Gray, want: impl Fn(&NameKind) -> bool) -> Option<NameMatch> {
+        let scorer = Scorer::new(band);
         let mut scored: Vec<(usize, f32)> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, e)| want(&e.kind))
-            .map(|(i, e)| (i, slide(band, &e.t)))
+            .map(|(i, e)| (i, slide(&scorer, e.template(band.w, band.h))))
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
         let (best, score) = *scored.first()?;
@@ -140,41 +173,10 @@ impl NameSet {
     }
 }
 
-/// Best NCC of `t` anywhere in `band`; a template wider or taller than the
-/// band is compared by the part that fits.
-fn slide(band: &Gray, t: &Gray) -> f32 {
-    let (tw, th) = (t.w.min(band.w), t.h.min(band.h));
-    let n = (tw * th) as f32;
-    let (mut st, mut stt) = (0.0f32, 0.0f32);
-    for y in 0..th {
-        for x in 0..tw {
-            let v = t.get(x, y);
-            st += v;
-            stt += v * v;
-        }
-    }
-    let vt = stt - st * st / n;
-    if vt <= 1e-6 {
-        return 0.0;
-    }
-    let mut best = f32::MIN;
-    for oy in 0..=band.h - th {
-        for ox in 0..=band.w - tw {
-            let (mut si, mut sii, mut sit) = (0.0f32, 0.0f32, 0.0f32);
-            for y in 0..th {
-                let row = (oy + y) * band.w + ox;
-                for x in 0..tw {
-                    let a = band.v[row + x];
-                    si += a;
-                    sii += a * a;
-                    sit += a * t.v[y * t.w + x];
-                }
-            }
-            let vi = sii - si * si / n;
-            if vi > 1e-6 {
-                best = best.max((sit - si * st / n) / (vi * vt).sqrt());
-            }
-        }
-    }
-    best.max(0.0)
+/// Best NCC of a name's template anywhere in its band (prepared for the
+/// band's size, so a template wider or taller than the band is compared by
+/// the part that fits); 0 for a flat template or none above 0.
+fn slide(band: &Scorer, t: Option<Template>) -> f32 {
+    t.and_then(|t| band.best(&t, 0..i64::MAX, 0..i64::MAX, 0.0))
+        .map_or(0.0, |b| b.0.max(0.0))
 }

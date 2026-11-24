@@ -4864,7 +4864,7 @@ dependencies = [
 [[package]]
 name = "sc-nav-capture"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
 dependencies = [
  "image",
  "windows 0.61.3",
@@ -4873,7 +4873,7 @@ dependencies = [
 [[package]]
 name = "sc-nav-font"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
 dependencies = [
  "sc-nav-glyph",
 ]
@@ -4881,12 +4881,12 @@ dependencies = [
 [[package]]
 name = "sc-nav-glyph"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
 
 [[package]]
 name = "sc-nav-vision"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-nav?rev=1658d5435d14a6b4f28302183503589966e27897#1658d5435d14a6b4f28302183503589966e27897"
+source = "git+https://github.com/VeeLume/sc-nav?rev=94b9a348be6dd3d678cfd5f2e73a4c4335d53bff#94b9a348be6dd3d678cfd5f2e73a4c4335d53bff"
 dependencies = [
  "image",
  "rustfft",

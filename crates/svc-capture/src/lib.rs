@@ -26,13 +26,25 @@ pub fn capture_game() -> Result<Frame, CaptureError> {
 
 /// The vision tools (sc-nav-vision), with Starlume's frame type.
 pub mod vision {
-    pub use sc_nav_vision::{Correlator, Features, Gray, brightest, patch, peaks};
+    pub use sc_nav_vision::{
+        Correlator, Features, Gray, Prepared, Scorer, Template, brightest, patch, peaks,
+    };
 
-    use crate::Frame;
+    use crate::{Frame, Rect};
 
     /// `frame` rotated by `degrees` (counter-clockwise) about its centre.
     pub fn rotate_frame(frame: &Frame, degrees: f32) -> Frame {
         Frame(sc_nav_vision::rotate(frame, degrees))
+    }
+
+    /// The rectangle `r` of [`rotate_frame`]`(frame, degrees)`, turning only
+    /// those pixels (exactly the same ones).
+    pub fn rotate_rect(frame: &Frame, degrees: f32, r: Rect) -> Frame {
+        Frame(sc_nav_vision::rotate_rect(
+            frame,
+            degrees,
+            (r.x, r.y, r.w, r.h),
+        ))
     }
 }
 
