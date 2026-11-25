@@ -22,6 +22,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         window::take_restore_route,
         overlay_mining::overlay_mining_state,
         overlay_mining::overlay_mining_hud,
+        overlay_mining::overlay_mining_status,
         window::update_check_due,
         window::guide_open_due,
         window::open_credit_link,

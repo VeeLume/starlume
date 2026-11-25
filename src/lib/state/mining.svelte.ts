@@ -25,6 +25,7 @@ import {
   type MiningReportView,
   type MiningStateView,
   type PlaceSystemView,
+  type ScanReadingView,
 } from "$lib/bindings";
 
 /** One composition row as typed: strings, so a half-typed number stays. */
@@ -53,7 +54,7 @@ export interface RockSource {
   heaviest?: number | null;
 }
 
-export type MiningView = "calc" | "find" | "lo" | "crew";
+export type MiningView = "calc" | "find" | "lo" | "crew" | "overlay";
 
 const emptyRow = (): RockRow => ({ element: "", percent: "", quality: "" });
 
@@ -329,8 +330,13 @@ export function readingAccepted(c: CaptureView | null): boolean {
  *  The scan card calls it for an accepted reading; "Type it in" for one
  *  that wasn't, to correct by hand. */
 export function useCapture(c: CaptureView): void {
-  const r = c.rock;
-  if (!r || !r.found) return;
+  if (c.rock) useReading(c.rock);
+}
+
+/** Put a panel reading on the calculator (a capture's, or a rock the
+ *  overlay read), labelled with when it was read. */
+export function useReading(r: ScanReadingView, readAt: Date = new Date()): void {
+  if (!r.found) return;
   const rows = r.rows
     .filter((w) => !w.inert && (w.element !== null || w.percent !== null))
     .map((w) => ({
@@ -341,7 +347,7 @@ export function useCapture(c: CaptureView): void {
   _massOverride = null;
   _rock.mass = r.mass === null ? "" : String(Math.round(r.mass));
   _rock.rows = rows.length ? rows : [emptyRow()];
-  const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = readAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   _source = { pick: "Read from the game", rockType: r.rockName ?? "", place: at };
 }
 

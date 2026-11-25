@@ -139,6 +139,147 @@ pub struct OverlayMiningHud {
     pub live: Option<OverlayMiningLive>,
 }
 
+/// A rock the layer read and solved, for the Mining page's Overlay tab.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayRockView {
+    /// When it was first read, ms since the epoch.
+    pub at: f64,
+    pub view: OverlayMiningView,
+}
+
+/// How the layer's reading goes (pushed on every scan read that found the
+/// panel: once a second while mining).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayMiningReads {
+    /// Scan reads that found the panel, and those whose every value
+    /// checked out.
+    pub panels: u32,
+    pub confirmed: u32,
+    /// The median scan read lately, ms.
+    pub read_ms: Option<f32>,
+    /// Counts up whenever the rock list changes (refetch it then).
+    pub rocks: u32,
+}
+
+/// The layer's state for the Overlay tab.
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayMiningStatus {
+    /// Why scans can't be read (the reader's data or the install missing).
+    pub problem: Option<String>,
+    /// The rocks read since Starlume started, newest first.
+    pub rocks: Vec<OverlayRockView>,
+    pub reads: OverlayMiningReads,
+}
+
+pub(crate) const OVERLAY_READS_EVENT: &str = "overlay:mining-reads";
+/// Rocks kept for the tab (a long session's worth; each is a few kB).
+const ROCKS_KEPT: usize = 40;
+/// Scan read times the median is taken over.
+const READ_TIMES: usize = 20;
+
+static STATUS: Mutex<OverlayMiningStatus> = Mutex::new(OverlayMiningStatus {
+    problem: None,
+    rocks: Vec::new(),
+    reads: OverlayMiningReads {
+        panels: 0,
+        confirmed: 0,
+        read_ms: None,
+        rocks: 0,
+    },
+});
+static READ_MS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
+
+/// The layer's state now (the Overlay tab's load).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn overlay_mining_status() -> OverlayMiningStatus {
+    STATUS.lock().unwrap().clone()
+}
+
+fn push_reads(app: &AppHandle) {
+    let reads = STATUS.lock().unwrap().reads.clone();
+    let _ = app.emit(OVERLAY_READS_EVENT, reads);
+}
+
+/// A scan read that found the panel: count it, and its time.
+fn note_read(app: &AppHandle, confirmed: bool, ms: Option<f32>) {
+    let median = ms.map(|ms| {
+        let mut times = READ_MS.lock().unwrap();
+        if times.len() == READ_TIMES {
+            times.pop_front();
+        }
+        times.push_back(ms);
+        let mut v: Vec<f32> = times.iter().copied().collect();
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    });
+    {
+        let mut s = STATUS.lock().unwrap();
+        s.reads.panels += 1;
+        s.reads.confirmed += u32::from(confirmed);
+        if median.is_some() {
+            s.reads.read_ms = median;
+        }
+    }
+    push_reads(app);
+}
+
+fn set_problem(app: &AppHandle, problem: Option<String>) {
+    let mut s = STATUS.lock().unwrap();
+    if s.problem == problem {
+        return;
+    }
+    s.problem = problem;
+    s.reads.rocks += 1;
+    drop(s);
+    push_reads(app);
+}
+
+/// The same rock: its name and mass (the panel's other values move with
+/// the beam).
+fn same_rock(a: &ScanReadingView, b: &ScanReadingView) -> bool {
+    a.rock_name == b.rock_name
+        && match (a.mass, b.mass) {
+            (Some(x), Some(y)) => (x - y).abs() <= 0.5,
+            _ => false,
+        }
+}
+
+/// A solved rock joins the tab's list (one read again updates its entry).
+fn note_rock(app: &AppHandle, view: &OverlayMiningView) {
+    if view.report.is_none() {
+        return;
+    }
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64);
+    {
+        let mut s = STATUS.lock().unwrap();
+        match s
+            .rocks
+            .iter_mut()
+            .find(|r| same_rock(&r.view.reading, &view.reading))
+        {
+            Some(r) => r.view = view.clone(),
+            None => {
+                s.rocks.insert(
+                    0,
+                    OverlayRockView {
+                        at,
+                        view: view.clone(),
+                    },
+                );
+                s.rocks.truncate(ROCKS_KEPT);
+            }
+        }
+        s.reads.rocks += 1;
+    }
+    push_reads(app);
+}
+
 struct Worker {
     task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -200,6 +341,9 @@ fn show(app: &AppHandle, view: Option<OverlayMiningView>) {
             "overlay mining: card"
         ),
         None => tracing::debug!("overlay mining: no card"),
+    }
+    if let Some(v) = &view {
+        note_rock(app, v);
     }
     *SHOWN.lock().unwrap() = view.clone();
     let _ = app.emit(OVERLAY_MINING_EVENT, view);
@@ -617,6 +761,8 @@ fn median(recent: &VecDeque<Option<u8>>) -> Option<u8> {
 struct Outcome {
     /// The scan panel as read, on a scan tick that had a frame.
     reading: Option<ScanReading>,
+    /// How long that read took, ms.
+    read_ms: Option<f32>,
     /// The arc traced anew this tick (or lost: the panel moved and no arc
     /// was found where it is now).
     arc: Option<Option<OverlayMiningArc>>,
@@ -639,6 +785,7 @@ fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> O
     let region = live.as_ref().map(|l| l.region);
     let grab = source.grab(job.is_some(), region);
     if let (Some(job), Some(whole)) = (job, grab.whole.as_ref()) {
+        let started = std::time::Instant::now();
         let reading = mod_mining::read_scan_in(
             whole,
             &job.catalog,
@@ -646,6 +793,7 @@ fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> O
             Some(&job.loadout),
             job.search,
         );
+        out.read_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
         // The arc is traced on an upright frame (head tracking tilts the
         // panel; the trace follows screen rows).
         if let Some(spot) = reading.panel.filter(|s| s.angle == 0.0)
@@ -814,9 +962,13 @@ async fn run(app: AppHandle) {
         }
         if search.is_some() && reader_built.is_none() {
             match reader(&app).await {
-                Ok(r) => reader_built = Some(r),
+                Ok(r) => {
+                    reader_built = Some(r);
+                    set_problem(&app, None);
+                }
                 Err(e) => {
                     tracing::warn!("overlay mining: can't read scans: {e}");
+                    set_problem(&app, Some(e));
                     continue;
                 }
             }
@@ -858,7 +1010,9 @@ async fn run(app: AppHandle) {
             Some(spot) => {
                 hint = Some(spot);
                 misses = 0;
-                if !accepted(&reading, debug && lenient) {
+                let taken = accepted(&reading, debug && lenient);
+                note_read(&app, taken, out.read_ms);
+                if !taken {
                     tracing::debug!(
                         unsure = ?reading.unsure,
                         mass = ?reading.mass,
@@ -950,6 +1104,24 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_rock_is_its_name_and_mass() {
+        let a: ScanReadingView = reading().into();
+        let mut beam = reading();
+        beam.resistance = Some(0.4);
+        assert!(same_rock(&a, &beam.into()));
+        let mut other = reading();
+        other.mass = Some(4300.0);
+        assert!(!same_rock(&a, &other.into()));
+        let mut named = reading();
+        named.rock_name = Some("ICE".into());
+        assert!(!same_rock(&a, &named.into()));
+        let mut unread = reading();
+        unread.mass = None;
+        let unread: ScanReadingView = unread.into();
+        assert!(!same_rock(&unread, &unread.clone()));
     }
 
     #[test]

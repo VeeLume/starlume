@@ -6,6 +6,8 @@ import {
   commands,
   type OverlayMiningArc,
   type OverlayMiningLive,
+  type OverlayMiningReads,
+  type OverlayMiningStatus,
   type OverlayMiningView,
 } from "$lib/bindings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -28,6 +30,37 @@ export const overlayStore = {
     return _live;
   },
 };
+
+// The mining layer as the main window's Overlay tab shows it: the rocks it
+// read and how its reading goes (Rust keeps both: rule 6).
+let _status = $state<OverlayMiningStatus | null>(null);
+
+export const overlayTabStore = {
+  get status() {
+    return _status;
+  },
+};
+
+/** Load the layer's rocks and reading counts (cache-first: rule 2). */
+export async function loadOverlayStatus(): Promise<void> {
+  _status = await commands.overlayMiningStatus();
+}
+
+/** Follow the reading counts; refetch the rocks when they change. */
+export async function followOverlayReads(): Promise<UnlistenFn> {
+  const stop = await listen<OverlayMiningReads>("overlay:mining-reads", (e) => {
+    const rocksChanged = _status?.reads.rocks !== e.payload.rocks;
+    if (_status) _status.reads = e.payload;
+    if (rocksChanged) void loadOverlayStatus();
+  });
+  const focus = () => void loadOverlayStatus();
+  window.addEventListener("focus", focus);
+  void loadOverlayStatus();
+  return () => {
+    stop();
+    window.removeEventListener("focus", focus);
+  };
+}
 
 /** Catch up and follow the mining layer's pushes. */
 export async function followMining(): Promise<UnlistenFn> {

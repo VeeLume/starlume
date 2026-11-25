@@ -2,8 +2,9 @@
   // Mining, in views: the Calculator (one scanned rock against your ship:
   // whether it cracks, how to fly it, what would help), the Rock finder
   // (where rocks spawn and how the ship fares there, from the game's spawn
-  // rules) and your and your crew's Loadouts. The overlay is planned. Reads
-  // the cooked game data only: no network.
+  // rules), your and your crew's Loadouts, and the Overlay (the rocks the
+  // overlay read over the game, and what it needs). Reads the cooked game
+  // data only: no network.
   import { onDestroy, onMount, untrack } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import type { LoadoutView } from "$lib/bindings";
@@ -11,6 +12,7 @@
   import Calculator from "$lib/modules/mining/Calculator.svelte";
   import Crew from "$lib/modules/mining/Crew.svelte";
   import Loadouts from "$lib/modules/mining/Loadouts.svelte";
+  import OverlayTab from "$lib/modules/mining/OverlayTab.svelte";
   import RockFinder from "$lib/modules/mining/RockFinder.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import {
@@ -34,6 +36,7 @@
     ["find", "Rock finder"],
     ["lo", "Loadouts"],
     ["crew", "Crew"],
+    ["overlay", "Overlay"],
   ];
 
   let ready = $state(false);
@@ -100,7 +103,6 @@
         onclick={() => (miningUi.view = id)}>{label}</button
       >
     {/each}
-    <button role="tab" class="tab later" disabled aria-selected="false">Overlay <span class="soon">later</span></button>
   </div>
 
   {#if ready && !channel}
@@ -112,6 +114,8 @@
       <Calculator {catalog} {channel} {loadout} />
     {:else if miningUi.view === "find"}
       <RockFinder {catalog} {channel} {loadout} />
+    {:else if miningUi.view === "overlay"}
+      <OverlayTab {catalog} {loadout} />
     {:else if miningUi.view === "crew"}
       <Crew {catalog} {channel} {loadout} />
     {:else}
@@ -134,16 +138,5 @@
   /* The page's gap spaces the tabs; app.css draws them. */
   .tabs {
     margin-bottom: 0;
-  }
-  .tab.later {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .soon {
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-faint);
   }
 </style>

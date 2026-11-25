@@ -48,6 +48,12 @@ async overlayMiningHud() : Promise<OverlayMiningHud> {
     return await TAURI_INVOKE("overlay_mining_hud");
 },
 /**
+ * The layer's state now (the Overlay tab's load).
+ */
+async overlayMiningStatus() : Promise<OverlayMiningStatus> {
+    return await TAURI_INVOKE("overlay_mining_status");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -3762,6 +3768,36 @@ throttle: number | null;
  */
 shift: [number, number] }
 /**
+ * How the layer's reading goes (pushed on every scan read that found the
+ * panel: once a second while mining).
+ */
+export type OverlayMiningReads = { 
+/**
+ * Scan reads that found the panel, and those whose every value
+ * checked out.
+ */
+panels: number; confirmed: number; 
+/**
+ * The median scan read lately, ms.
+ */
+readMs: number | null; 
+/**
+ * Counts up whenever the rock list changes (refetch it then).
+ */
+rocks: number }
+/**
+ * The layer's state for the Overlay tab.
+ */
+export type OverlayMiningStatus = { 
+/**
+ * Why scans can't be read (the reader's data or the install missing).
+ */
+problem: string | null; 
+/**
+ * The rocks read since Starlume started, newest first.
+ */
+rocks: OverlayRockView[]; reads: OverlayMiningReads }
+/**
  * What the mining layer shows: the panel as read and how to crack it.
  */
 export type OverlayMiningView = { reading: ScanReadingView; 
@@ -3773,6 +3809,14 @@ report: MiningReportView | null;
  * Why there is no report.
  */
 error: string | null }
+/**
+ * A rock the layer read and solved, for the Mining page's Overlay tab.
+ */
+export type OverlayRockView = { 
+/**
+ * When it was first read, ms since the epoch.
+ */
+at: number; view: OverlayMiningView }
 /**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).
