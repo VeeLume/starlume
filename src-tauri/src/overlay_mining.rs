@@ -13,7 +13,7 @@
 //!   once is looked for again only around where it was
 //!   (`mod_mining::Search::Near`, about 0.07 s); with none known, the whole
 //!   frame is searched upright every [`ACQUIRE_EVERY`] seconds (about
-//!   0.4 s);
+//!   0.4 s), backing off to every [`ACQUIRE_MAX`] while none turns up;
 //! - with the panel found, the CHARGE LEVEL arc beside it is traced once,
 //!   and from then on every tick reads the charge and the laser throttle
 //!   from a capture of only the arc's rectangle (`Arc::bounds`, a few
@@ -69,8 +69,11 @@ pub(crate) const OVERLAY_LIVE_EVENT: &str = "overlay:mining-live";
 const TICK: Duration = Duration::from_millis(125);
 /// Ticks between reads of the scan panel (once a second).
 const SCAN_EVERY: u32 = 8;
-/// Scan reads between whole-frame searches while no panel is known.
+/// Scan reads between whole-frame searches while no panel is known: from
+/// this, doubled after each search that finds none, up to [`ACQUIRE_MAX`]
+/// (flying about without scanning costs the game little).
 const ACQUIRE_EVERY: u32 = 5;
+const ACQUIRE_MAX: u32 = 60;
 /// Scan reads without the panel before it is searched for anew.
 const LOSE_AFTER: u32 = 3;
 /// Scan reads without the panel before the card and the arc go.
@@ -746,6 +749,41 @@ impl Live {
     }
 }
 
+/// When to search the whole frame for a panel while none is known.
+struct Acquire {
+    /// Scan reads between searches now.
+    every: u32,
+    /// Scan reads since the last search.
+    since: u32,
+}
+
+impl Default for Acquire {
+    /// Fresh: the first search on the next scan read.
+    fn default() -> Self {
+        Self {
+            every: ACQUIRE_EVERY,
+            since: ACQUIRE_EVERY - 1,
+        }
+    }
+}
+
+impl Acquire {
+    /// One scan read without a known panel: whether it searches.
+    fn due(&mut self) -> bool {
+        self.since += 1;
+        if self.since < self.every {
+            return false;
+        }
+        self.since = 0;
+        true
+    }
+
+    /// A search found nothing: wait longer for the next.
+    fn missed(&mut self) {
+        self.every = (self.every * 2).min(ACQUIRE_MAX);
+    }
+}
+
 /// The median of the readings that read, once enough of them did.
 fn median(recent: &VecDeque<Option<u8>>) -> Option<u8> {
     let mut v: Vec<u8> = recent.iter().flatten().copied().collect();
@@ -903,7 +941,8 @@ async fn run(app: AppHandle) {
     });
     let mut live: Option<Live> = None;
     let mut hint: Option<PanelSpot> = None;
-    let (mut tick, mut scans, mut misses) = (0u32, 0u32, 0u32);
+    let (mut tick, mut misses) = (0u32, 0u32);
+    let mut acquire = Acquire::default();
     let mut last: Option<String> = None;
     // A reading shown only once a second frame read the same: the reader
     // reacts to where exactly it lands on the panel, so one frame can
@@ -931,6 +970,8 @@ async fn run(app: AppHandle) {
             },
         };
         if gated {
+            // The gate opening (seated in a mining ship) searches soon.
+            acquire = Acquire::default();
             // No capture kept open while nothing reads it.
             if let Some(Source::Game(session)) = source.as_mut() {
                 *session = None;
@@ -947,13 +988,9 @@ async fn run(app: AppHandle) {
             continue;
         }
         let search = scan_tick
-            .then(|| {
-                scans = scans.wrapping_add(1);
-                match hint {
-                    Some(h) => Some(Search::Near(h)),
-                    None if scans % ACQUIRE_EVERY == 0 => Some(Search::Upright),
-                    None => None,
-                }
+            .then(|| match hint {
+                Some(h) => Some(Search::Near(h)),
+                None => acquire.due().then_some(Search::Upright),
             })
             .flatten();
         // Nothing to read this tick (a recording still plays on).
@@ -1009,6 +1046,7 @@ async fn run(app: AppHandle) {
         match reading.panel {
             Some(spot) => {
                 hint = Some(spot);
+                acquire = Acquire::default();
                 misses = 0;
                 let taken = accepted(&reading, debug && lenient);
                 note_read(&app, taken, out.read_ms);
@@ -1038,6 +1076,9 @@ async fn run(app: AppHandle) {
                 show(&app, Some(view));
             }
             None => {
+                if search == Some(Search::Upright) {
+                    acquire.missed();
+                }
                 misses += 1;
                 if misses >= LOSE_AFTER {
                     hint = None;
@@ -1104,6 +1145,20 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn acquiring_backs_off_while_no_panel_turns_up() {
+        let mut a = Acquire::default();
+        // the first scan read searches, then every 5th
+        assert!(a.due());
+        assert_eq!((0..5).filter(|_| a.due()).count(), 1);
+        let mut gaps = Vec::new();
+        for _ in 0..6 {
+            a.missed();
+            gaps.push(a.every);
+        }
+        assert_eq!(gaps, vec![10, 20, 40, 60, 60, 60]);
     }
 
     #[test]
