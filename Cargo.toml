@@ -104,10 +104,10 @@ svc-capture = { path = "crates/svc-capture" }
 # matching, the vision tools (features, NCC, rotation, bands), the game's HUD
 # fonts and the window capture. One rev for all, so there is one Gray type;
 # pinned by commit until sc-nav has a stable v0.1.0 (Valerie, 2026-11-16).
-sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "0414ca7cd730b67bb0b82a845c2f033f005b73ff" }
-sc-nav-vision = { git = "https://github.com/VeeLume/sc-nav", rev = "0414ca7cd730b67bb0b82a845c2f033f005b73ff" }
-sc-nav-font = { git = "https://github.com/VeeLume/sc-nav", rev = "0414ca7cd730b67bb0b82a845c2f033f005b73ff" }
-sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "0414ca7cd730b67bb0b82a845c2f033f005b73ff", default-features = false }
+sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
+sc-nav-vision = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
+sc-nav-font = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
+sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b", default-features = false }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }
