@@ -164,6 +164,8 @@ pub struct OverlayMiningReads {
     pub read_ms: Option<f32>,
     /// Counts up whenever the rock list changes (refetch it then).
     pub rocks: u32,
+    /// Scans that didn't confirm, kept to label (this run).
+    pub kept: u32,
 }
 
 /// The layer's state for the Overlay tab.
@@ -191,6 +193,7 @@ static STATUS: Mutex<OverlayMiningStatus> = Mutex::new(OverlayMiningStatus {
         confirmed: 0,
         read_ms: None,
         rocks: 0,
+        kept: 0,
     },
 });
 static READ_MS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
@@ -200,6 +203,18 @@ static READ_MS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
 #[specta::specta]
 pub(crate) fn overlay_mining_status() -> OverlayMiningStatus {
     STATUS.lock().unwrap().clone()
+}
+
+/// Open the folder the unconfirmed scans are kept in.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn overlay_captures_reveal(app: AppHandle) -> Result<(), crate::error::AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = crate::mining_capture::overlay_captures_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| crate::error::AppError::Internal(e.to_string()))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))
 }
 
 fn push_reads(app: &AppHandle) {
@@ -434,11 +449,9 @@ impl Ships {
 }
 
 async fn reader(app: &AppHandle) -> Result<Reader, String> {
-    // The reader's learned data (built on this machine, not shipped).
-    match mod_mining::load_scan_data(&crate::mining_capture::scan_data_path()) {
-        Ok(true) => {}
-        Ok(false) => return Err("the HUD reader's data isn't on this machine".into()),
-        Err(e) => return Err(format!("the HUD reader's data couldn't be read: {e}")),
+    // The reader's learned data: shipped, or a retrained one in app data.
+    if let Err(e) = mod_mining::load_scan_data(&crate::mining_capture::scan_data_path()) {
+        return Err(format!("the HUD reader's data couldn't be read: {e}"));
     }
     let installs = crate::data::refresh_installs(app)
         .await
@@ -801,6 +814,9 @@ struct Outcome {
     reading: Option<ScanReading>,
     /// How long that read took, ms.
     read_ms: Option<f32>,
+    /// A reading that didn't confirm, new since the last one kept: its key
+    /// and the frame, to keep for labelling.
+    unconfirmed: Option<(String, Frame)>,
     /// The arc traced anew this tick (or lost: the panel moved and no arc
     /// was found where it is now).
     arc: Option<Option<OverlayMiningArc>>,
@@ -814,6 +830,9 @@ struct ScanJob {
     names: Arc<NameSet>,
     font: Option<Arc<Font>>,
     loadout: mod_mining::LoadoutInput,
+    /// Hand back the frame of a reading that doesn't confirm, unless it
+    /// reads as this (the key of the one kept last).
+    keep_unless: Option<Option<String>>,
 }
 
 /// One tick's screen work: the scan read and the arc's (re)trace when it
@@ -821,7 +840,8 @@ struct ScanJob {
 fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> Outcome {
     let mut out = Outcome::default();
     let region = live.as_ref().map(|l| l.region);
-    let grab = source.grab(job.is_some(), region);
+    let mut grab = source.grab(job.is_some(), region);
+    let mut keep: Option<String> = None;
     if let (Some(job), Some(whole)) = (job, grab.whole.as_ref()) {
         let started = std::time::Instant::now();
         let reading = mod_mining::read_scan_in(
@@ -863,6 +883,15 @@ fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> O
                 out.arc = Some(live.as_ref().map(Live::view));
             }
         }
+        if let Some(kept) = job.keep_unless
+            && reading.panel.is_some()
+            && !accepted(&reading, false)
+        {
+            let k = key(&reading);
+            if kept.as_ref() != Some(&k) {
+                keep = Some(k);
+            }
+        }
         out.reading = Some(reading);
     }
     if let Some(l) = live.as_mut() {
@@ -879,6 +908,9 @@ fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> O
         if let Some(p) = part {
             out.live = Some(l.read(p));
         }
+    }
+    if let Some(k) = keep {
+        out.unconfirmed = grab.whole.take().map(|f| (k, f));
     }
     out
 }
@@ -948,6 +980,8 @@ async fn run(app: AppHandle) {
     // reacts to where exactly it lands on the panel, so one frame can
     // misread a name or a digit the next gets right.
     let mut pending: Option<String> = None;
+    // The key of the unconfirmed reading kept last.
+    let mut kept: Option<String> = None;
     let mut every = tokio::time::interval(TICK);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -1017,6 +1051,8 @@ async fn run(app: AppHandle) {
                 names: r.names.clone(),
                 font: r.font.clone(),
                 loadout: crate::mining::load_state().current,
+                // The game's frames only (a recording is already kept).
+                keep_unless: (!debug).then(|| kept.clone()),
             }),
             _ => None,
         };
@@ -1028,7 +1064,7 @@ async fn run(app: AppHandle) {
             (src, lv, out)
         })
         .await;
-        let Ok((src, lv, out)) = done else {
+        let Ok((src, lv, mut out)) = done else {
             tracing::warn!("overlay mining: the screen read stopped");
             return;
         };
@@ -1050,6 +1086,11 @@ async fn run(app: AppHandle) {
                 misses = 0;
                 let taken = accepted(&reading, debug && lenient);
                 note_read(&app, taken, out.read_ms);
+                if let Some((k, frame)) = out.unconfirmed.take() {
+                    kept = Some(k);
+                    keep_unconfirmed(frame, &reading);
+                    STATUS.lock().unwrap().reads.kept += 1;
+                }
                 if !taken {
                     tracing::debug!(
                         unsure = ?reading.unsure,
@@ -1093,6 +1134,22 @@ async fn run(app: AppHandle) {
             }
         }
     }
+}
+
+/// Keep a frame whose reading didn't confirm, with the reading beside it
+/// (mining/captures/overlay, newest 40): to label and train the reader on.
+/// Off the tick: a PNG of the whole frame takes a few hundred ms.
+fn keep_unconfirmed(frame: Frame, reading: &ScanReading) {
+    let note = serde_json::to_string_pretty(reading).ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = crate::mining_capture::overlay_captures_dir();
+        match crate::mining_capture::keep_in(&dir, &frame, note.as_deref()) {
+            Ok(path) => {
+                tracing::debug!(path = %path.display(), "overlay mining: kept an unconfirmed scan")
+            }
+            Err(e) => tracing::warn!("overlay mining: couldn't keep an unconfirmed scan: {e}"),
+        }
+    });
 }
 
 /// Solve the reading against the calculator's loadout, with your crew.

@@ -2,9 +2,10 @@
 //! `tools/hud-ocr/genbin.py`, from captures with known values). Records:
 //! `u8 kind, u8 key, u8 feature, u16 w, u16 h, w*h u8`.
 //!
-//! Not shipped and not in the repo: it is learned from the game's HUD font,
-//! so it is built on the user's machine (by the app itself, later) and
-//! loaded at runtime with [`load`]. Until then the reader reads nothing.
+//! Shipped inside this crate (`data/scan.bin`, decision 01a21229: grey
+//! crops of the HUD as the game drew it on the 2026-10-17 screenshots, no
+//! font data). A `scan.bin` at the path given to [`load`] overrides it: a
+//! retrained one, while more captures are labelled.
 //!
 //! - kind 1: an anchor template (key = [`Anchor`] index, feature 0 =
 //!   brightness ink, 1 = shadow ink), from the reference capture and from
@@ -21,7 +22,7 @@ use std::sync::OnceLock;
 use sc_nav_glyph::TemplateSet;
 use svc_capture::vision::Gray;
 
-const MAGIC: &[u8] = b"SLHUD1";
+pub(crate) const MAGIC: &[u8] = b"SLHUD1";
 
 /// The panel parts the locator votes with, in reference pixels from the
 /// MASS label's top-left: (left, top) of each template.
@@ -40,6 +41,8 @@ pub struct AnchorTemplate {
 }
 
 pub struct Data {
+    /// Loaded from the user's own file, not the shipped data.
+    pub own: bool,
     pub anchors: Vec<AnchorTemplate>,
     /// Kinds 2 and 3: what the digits are read against.
     pub digits: TemplateSet,
@@ -47,6 +50,7 @@ pub struct Data {
 
 static DATA: OnceLock<Data> = OnceLock::new();
 static EMPTY: Data = Data {
+    own: false,
     anchors: Vec::new(),
     digits: TemplateSet {
         glyphs: Vec::new(),
@@ -54,20 +58,25 @@ static EMPTY: Data = Data {
     },
 };
 
-/// Load the learned data from `path`, once: later calls keep what loaded.
-/// `Ok(false)`: there is no file there (yet).
+/// The learned data that ships with the app.
+const SHIPPED: &[u8] = include_bytes!("../../data/scan.bin");
+
+/// Load the learned data, once (later calls keep what loaded): the file at
+/// `path` when there is one, the shipped data otherwise. `Ok(true)`: the
+/// file at `path` was used.
 pub fn load(path: &Path) -> Result<bool, String> {
-    if DATA.get().is_some() {
-        return Ok(true);
+    if let Some(d) = DATA.get() {
+        return Ok(d.own);
     }
-    let bin = match std::fs::read(path) {
-        Ok(bin) => bin,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+    let (bin, own) = match std::fs::read(path) {
+        Ok(bin) => (bin, true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (SHIPPED.to_vec(), false),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    let d = parse(&bin).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut d = parse(&bin).map_err(|e| format!("{}: {e}", path.display()))?;
+    d.own = own;
     let _ = DATA.set(d);
-    Ok(true)
+    Ok(own)
 }
 
 /// Whether [`load`] found the data.
@@ -85,6 +94,7 @@ pub fn parse(bin: &[u8]) -> Result<Data, String> {
         return Err("not a scan.bin (bad magic)".into());
     }
     let mut d = Data {
+        own: false,
         anchors: vec![],
         digits: TemplateSet::default(),
     };
@@ -146,7 +156,16 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_is_not_an_error() {
+    fn the_shipped_data_parses() {
+        let d = parse(SHIPPED).unwrap();
+        assert_eq!(d.anchors.iter().map(|a| a.anchor).max(), Some(3));
+        assert_eq!(d.digits.glyphs.len(), 12);
+        assert!(d.digits.exemplars.len() > 500);
+    }
+
+    #[test]
+    fn a_missing_file_loads_the_shipped_data() {
         assert_eq!(load(Path::new("no/such/scan.bin")), Ok(false));
+        assert!(loaded());
     }
 }

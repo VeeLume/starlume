@@ -5,8 +5,8 @@
   // its reading goes. The rocks and the counts live Rust-side
   // (overlay_mining.rs, frontend rule 6); this page only shows them.
   import { goto } from "$app/navigation";
-  import type { LoadoutView, MiningCatalogView, OverlayRockView } from "$lib/bindings";
-  import { loadScanReady, miningStore, miningUi, useReading } from "$lib/state/mining.svelte";
+  import { commands, type LoadoutView, type MiningCatalogView, type OverlayRockView } from "$lib/bindings";
+  import { miningStore, miningUi, useReading } from "$lib/state/mining.svelte";
   import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
   import { applySettings, settingsStore } from "$lib/state/settings.svelte";
   import { difficulty, int, lasersLine, namesOf, oreName, secs, steps as stepsOf, TONE_HUE } from "./format";
@@ -15,7 +15,6 @@
   let { catalog, loadout }: { catalog: MiningCatalogView; loadout: LoadoutView } = $props();
 
   $effect(() => {
-    void loadScanReady();
     let stop: (() => void) | undefined;
     let gone = false;
     void followOverlayReads().then((s) => (gone ? s() : (stop = s)));
@@ -152,22 +151,10 @@
             </button>
           </div>
         {/if}
-        {#if miningStore.scanReady === false}
-          <div class="c no">
-            {@render mark(false)}
-            <span><b>No reader data on this machine</b><small>It's built from your install's HUD font</small></span>
-            <span></span>
-          </div>
-        {:else if status?.problem}
+        {#if status?.problem}
           <div class="c no">
             {@render mark(false)}
             <span><b>Can't read scans</b><small>{status.problem}</small></span>
-            <span></span>
-          </div>
-        {:else if miningStore.scanReady}
-          <div class="c">
-            {@render mark(true)}
-            <span><b>Reader data built</b><small>From your install's HUD font</small></span>
             <span></span>
           </div>
         {/if}
@@ -194,7 +181,13 @@
             <div class="stat-tile"><b>{(reads.readMs / 1000).toFixed(2)} s</b><span>a read</span></div>
           {/if}
           <div class="stat-tile"><b>{rocks.length}</b><span>rocks</span></div>
+          <div class="stat-tile"><b>{reads.kept}</b><span>kept to label</span></div>
         </div>
+        {#if reads.kept > 0}
+          <div class="acts">
+            <button class="btn" onclick={() => void commands.overlayCapturesReveal()}>Open the kept scans</button>
+          </div>
+        {/if}
       </section>
     {/if}
   </div>

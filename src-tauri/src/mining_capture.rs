@@ -167,18 +167,10 @@ pub struct CaptureView {
     pub note: Option<String>,
 }
 
-/// The HUD reader's learned data: built on the user's machine (it comes
-/// from the game's HUD font, so it isn't shipped), read from here.
+/// A retrained copy of the HUD reader's learned data, used instead of the
+/// one that ships with mod-mining when it exists.
 pub(crate) fn scan_data_path() -> PathBuf {
     app_kit::app_data_root().join("mining").join("scan.bin")
-}
-
-/// Whether the HUD reader has its data. Release builds offer Read scan only
-/// then: without it a reading finds nothing (building it in-app is open).
-#[tauri::command]
-#[specta::specta]
-pub(crate) fn mining_scan_ready() -> bool {
-    scan_data_path().is_file()
 }
 
 fn captures_dir(kind: CaptureKind) -> PathBuf {
@@ -190,14 +182,29 @@ fn captures_dir(kind: CaptureKind) -> PathBuf {
 
 /// Keep `frame` as the newest capture of `kind`; drop the oldest past KEEP.
 fn keep(kind: CaptureKind, frame: &Frame) -> Result<PathBuf, AppError> {
-    let dir = captures_dir(kind);
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!(
-        "{}.png",
-        chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")
-    ));
+    keep_in(&captures_dir(kind), frame, None)
+}
+
+/// The overlay's scans that didn't confirm (overlay_mining): to label and
+/// train the reader on.
+pub(crate) fn overlay_captures_dir() -> PathBuf {
+    app_kit::app_data_root()
+        .join("mining")
+        .join("captures")
+        .join("overlay")
+}
+
+/// Keep `frame` in `dir` as the newest capture, with `note` beside it as
+/// a .json of the same name; drop the oldest past KEEP.
+pub(crate) fn keep_in(dir: &Path, frame: &Frame, note: Option<&str>) -> Result<PathBuf, AppError> {
+    std::fs::create_dir_all(dir)?;
+    let stem = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+    let path = dir.join(format!("{stem}.png"));
     app_kit::atomic_write(&path, &frame.to_png())?;
-    let mut all: Vec<PathBuf> = std::fs::read_dir(&dir)?
+    if let Some(note) = note {
+        app_kit::atomic_write(&dir.join(format!("{stem}.json")), note.as_bytes())?;
+    }
+    let mut all: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "png"))
         .collect();
@@ -205,6 +212,7 @@ fn keep(kind: CaptureKind, frame: &Frame) -> Result<PathBuf, AppError> {
     if all.len() > KEEP {
         for old in &all[..all.len() - KEEP] {
             let _ = std::fs::remove_file(old);
+            let _ = std::fs::remove_file(old.with_extension("json"));
         }
     }
     Ok(path)

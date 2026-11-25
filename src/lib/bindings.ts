@@ -54,6 +54,17 @@ async overlayMiningStatus() : Promise<OverlayMiningStatus> {
     return await TAURI_INVOKE("overlay_mining_status");
 },
 /**
+ * Open the folder the unconfirmed scans are kept in.
+ */
+async overlayCapturesReveal() : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_captures_reveal") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -647,13 +658,6 @@ async miningReadScreenshot(channel: string, kind: CaptureKind, path: string) : P
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * Whether the HUD reader has its data. Release builds offer Read scan only
- * then: without it a reading finds nothing (building it in-app is open).
- */
-async miningScanReady() : Promise<boolean> {
-    return await TAURI_INVOKE("mining_scan_ready");
 },
 /**
  * Every blueprint of `channel`'s build, sorted by name.
@@ -3784,7 +3788,11 @@ readMs: number | null;
 /**
  * Counts up whenever the rock list changes (refetch it then).
  */
-rocks: number }
+rocks: number; 
+/**
+ * Scans that didn't confirm, kept to label (this run).
+ */
+kept: number }
 /**
  * The layer's state for the Overlay tab.
  */
