@@ -28,6 +28,7 @@
 //! what no check confirmed is listed as unsure.
 
 mod arc;
+pub mod build;
 mod check;
 mod data;
 mod digits;
@@ -40,6 +41,7 @@ use svc_capture::vision::{Gray, rotate_frame};
 use svc_capture::{Frame, Rect};
 
 pub use arc::{Arc, Charge};
+pub use build::{DIGIT_FONT, LOOK as DIGIT_LOOK, Look as DigitLook, scan_bin};
 pub use check::Basis;
 pub use data::{load as load_scan_data, loaded as scan_data_loaded};
 use digits::{Format, Number};
