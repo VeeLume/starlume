@@ -28,12 +28,21 @@ use super::PanelSpot;
 /// span searched along it. Both belong to the same HUD, so they move and
 /// scale together.
 const SEED_DY: f32 = 54.0;
-const SEED_DX: (f32, f32) = (-316.0, -196.0);
+const SEED_DX: (f32, f32) = (-380.0, -100.0);
 /// The throttle readout ("NN%" over "LASER") against the arc's bottom end,
 /// in px of an arc 557 px tall (2560x1440, 2026-10-17): it is part of the
 /// same widget, so it moves and scales with the arc.
 const READOUT: (f32, f32, f32, f32) = (125.0, -178.0, 234.0, -108.0);
 const REF_HEIGHT: f32 = 557.0;
+/// A dim fill's blue against its green: its pulse inside the window dims
+/// it to a yellow-green like (153, 196, 64) (2026-11-25), which 0.3 left
+/// out, so the charge dropped to the window's lower edge every few frames.
+const DIM_BLUE: f32 = 0.42;
+/// Rows the trace goes on through without the separator, and how many
+/// while the path is under [`SHORT`] of the expected height.
+const GAP: i32 = 20;
+const LONG_GAP: i32 = 60;
+const SHORT: f32 = 0.8;
 /// How far a frame's shift is searched ([`Arc::register`]): the sway.
 const SWAY: (i32, i32) = (14, 8);
 
@@ -50,7 +59,7 @@ fn lit(p: &[u8]) -> bool {
     let (r, g, b) = (p[0] as i32, p[1] as i32, p[2] as i32);
     let yellow = g >= r - 8;
     let bright = r > 180 && g > 180 && b < 150;
-    let dim = r > 140 && g > 140 && (b as f32) < 0.3 * g as f32;
+    let dim = r > 140 && g > 140 && (b as f32) < DIM_BLUE * g as f32;
     yellow && (bright || dim)
 }
 
@@ -89,12 +98,40 @@ pub struct Charge {
 impl Arc {
     /// Trace the arc in `frame`, seeded from the scan panel's spot. `None`
     /// when no separator line is found there.
+    ///
+    /// The arc sits nearer the screen's centre than the panel, so its
+    /// distance from the panel moves with the field of view (40 px further
+    /// right on 2026-11-25 than on the 2026-10-17 captures): every warm spot
+    /// along a wide span of the seed row starts a trace, and the one nearest
+    /// the height the panel's scale gives wins.
     pub fn locate(frame: &Frame, panel: &PanelSpot) -> Option<Self> {
         let s = panel.scale;
         let y = (panel.y + SEED_DY * s).round() as i32;
         let x0 = (panel.x + SEED_DX.0 * s).round() as i32;
         let x1 = (panel.x + SEED_DX.1 * s).round() as i32;
-        Self::trace(frame, y, x0, x1)
+        let height = REF_HEIGHT * s;
+        // the warmest pixel of each warm run along the row
+        let mut starts = Vec::new();
+        let mut run: Option<(i32, i32)> = None;
+        for x in x0..=x1 {
+            let w = if x < x1 { warm_at(frame, x, y) } else { 0 };
+            match (w > 0, run) {
+                (true, Some((bx, bw))) if w <= bw => run = Some((bx, bw)),
+                (true, _) => run = Some((x, w)),
+                (false, Some((bx, _))) => {
+                    starts.push(bx);
+                    run = None;
+                }
+                (false, None) => {}
+            }
+        }
+        starts
+            .into_iter()
+            .filter_map(|sx| Self::trace_expecting(frame, y, sx, sx + 1, Some(height)))
+            .min_by(|a, b| {
+                let off = |t: &Arc| (t.scale() / s - 1.0).abs();
+                off(a).total_cmp(&off(b))
+            })
     }
 
     /// Trace the separator row by row from row `y0`, starting at the
@@ -102,6 +139,23 @@ impl Arc {
     /// each row's warmest pixel within 2 px of the last; then a smooth
     /// curve through the path.
     pub fn trace(frame: &Frame, y0: i32, x0: i32, x1: i32) -> Option<Self> {
+        Self::trace_expecting(frame, y0, x0, x1, None)
+    }
+
+    /// [`Arc::trace`] knowing about how tall the arc is (`height`, px):
+    /// while the path is well short of that, a longer gap is bridged. The
+    /// OVERCHARGE / OPTIMAL markers' dark bars cross the separator, and on
+    /// a rock whose window collapses there (an impossible one, 2026-11-25)
+    /// they cut it for more than [`GAP`] rows; the trace stopped there, at
+    /// 40 % of the arc. Near the arc's full length the short limit holds,
+    /// so the bottom end doesn't run on into the CHARGE LEVEL label.
+    pub fn trace_expecting(
+        frame: &Frame,
+        y0: i32,
+        x0: i32,
+        x1: i32,
+        height: Option<f32>,
+    ) -> Option<Self> {
         let start = (x0..x1).max_by_key(|&x| warm_at(frame, x, y0))?;
         if warm_at(frame, start, y0) == 0 {
             return None;
@@ -142,11 +196,18 @@ impl Arc {
                 }
                 None => {
                     miss += 1;
-                    if miss > 20 {
+                    let short = height.is_some_and(|h| ((y - top) as f32) < SHORT * h);
+                    if miss > if short { LONG_GAP } else { GAP } {
                         break;
                     }
-                    if miss % 2 == 0 && path.len() > 10 {
-                        x += (path[path.len() - 1].0 - path[path.len() - 10].0).signum();
+                    // On along the line's slope over its last 30 rows (a
+                    // pixel per two rows ran 15 px off over a 30-row gap
+                    // where the line had moved 3).
+                    if path.len() > 10 {
+                        let (xa, ya) = path[path.len() - 1];
+                        let (xb, yb) = path[path.len().saturating_sub(30)];
+                        let slope = (xa - xb) as f32 / (ya - yb).max(1) as f32;
+                        x = xa + (slope * (y - ya) as f32).round() as i32;
                     }
                 }
             }
