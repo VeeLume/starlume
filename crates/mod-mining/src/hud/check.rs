@@ -170,10 +170,22 @@ pub enum Basis {
     Beam,
 }
 
+/// How far the model's instability may be from the panel's: the display's
+/// rounding, or the model's own error where that is larger. The model runs
+/// a few hundredths off on large values (a 47,638 t savrilium rock under a
+/// Golem's beam, 2026-11-25: 656.206 against the panel's 656.18), where a
+/// tonne moves it by 0.014; held to the rounding, the check "corrected" a
+/// right mass to the one that happened to land within it.
+pub const INSTABILITY_REL: f32 = 1e-4;
+
+fn instability_close(read: f32, model: f32) -> bool {
+    (read - model).abs() <= 0.011f32.max(model.abs() * INSTABILITY_REL)
+}
+
 /// Whether (resistance %, instability) agree with the model's values, and
 /// on which basis.
 pub fn agrees(read: (f32, f32), v: &crate::ScannerValues) -> Option<Basis> {
-    let close = |r: f32, i: f32, pr: f32, pi: f32| (r - pr).abs() < 0.5 && (i - pi).abs() <= 0.011;
+    let close = |r: f32, i: f32, pr: f32, pi: f32| (r - pr).abs() < 0.5 && instability_close(i, pi);
     if close(read.0, read.1, v.bare_resistance_pct, v.bare_instability) {
         return Some(Basis::Bare);
     }
@@ -183,4 +195,39 @@ pub fn agrees(read: (f32, f32), v: &crate::ScannerValues) -> Option<Basis> {
         return Some(Basis::Beam);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn beam(r: f32, i: f32) -> crate::ScannerValues {
+        crate::ScannerValues {
+            bare_resistance_pct: 83.0,
+            bare_instability: 486.08,
+            beam_resistance_pct: Some(r),
+            beam_instability: Some(i),
+        }
+    }
+
+    #[test]
+    fn a_large_instability_agrees_within_the_models_error() {
+        // 2026-11-25: the model's 656.206 for the panel's 656.18 (47,638 t)
+        assert_eq!(
+            agrees((100.0, 656.18), &beam(100.0, 656.2063)),
+            Some(Basis::Beam)
+        );
+        // a misread digit stays out
+        assert_eq!(agrees((100.0, 856.18), &beam(100.0, 656.2063)), None);
+        assert_eq!(agrees((100.0, 656.18), &beam(100.0, 656.30)), None);
+    }
+
+    #[test]
+    fn a_small_instability_keeps_the_displays_rounding() {
+        assert_eq!(
+            agrees((30.0, 12.13), &beam(30.0, 12.135)),
+            Some(Basis::Beam)
+        );
+        assert_eq!(agrees((30.0, 12.13), &beam(30.0, 12.15)), None);
+    }
 }
