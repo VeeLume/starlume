@@ -886,11 +886,18 @@ fn step(
             let was = old.is_some();
             // A trace cut short (the separator broken up by the laser's
             // shake) is smaller than the HUD the panel says.
-            let whole_arc = ChargeArc::locate(whole, &spot).filter(|a| {
+            let traced = ChargeArc::locate(whole, &spot).filter(|a| {
                 let ratio = a.scale() / spot.scale;
                 tracing::debug!(ratio, "overlay mining: arc against panel size");
                 (ratio - 1.0).abs() <= ARC_SIZE_SLACK
             });
+            let whole_arc = match traced {
+                Some(a) => {
+                    *KNOWN_ARC.lock().unwrap() = Some((spot, a.clone()));
+                    Some(a)
+                }
+                None => known_arc(&spot),
+            };
             *live = whole_arc.map(|arc| {
                 // The digits are rendered once per HUD size.
                 let px = mod_mining::THROTTLE_REF_PX * arc.scale();
@@ -952,6 +959,28 @@ fn step(
     out
 }
 
+/// The last arc traced, and the panel spot it was traced from: the arc keeps
+/// its place and size against the panel within a session, so a retrace that
+/// fails (the separator washes out to white against a sunlit background,
+/// 2026-11-25) takes it, moved as far as the panel moved.
+static KNOWN_ARC: Mutex<Option<(PanelSpot, ChargeArc)>> = Mutex::new(None);
+
+/// The known arc moved to the panel at `spot`, when the panel's size agrees.
+fn known_arc(spot: &PanelSpot) -> Option<ChargeArc> {
+    let known = KNOWN_ARC.lock().unwrap();
+    let (at, arc) = known.as_ref()?;
+    ((at.scale - spot.scale).abs() <= KNOWN_ARC_SCALE * spot.scale).then(|| {
+        tracing::debug!("overlay mining: arc from the last trace");
+        arc.translated(
+            (spot.x - at.x).round() as i32,
+            (spot.y - at.y).round() as i32,
+        )
+    })
+}
+
+/// How far the panel's scale may differ from the known arc's panel.
+const KNOWN_ARC_SCALE: f32 = 0.03;
+
 /// The fields a card is made from: a reading that repeats them needs no
 /// new solve.
 fn key(r: &ScanReading) -> String {
@@ -1010,6 +1039,11 @@ async fn run(app: AppHandle) {
     });
     let mut live: Option<Live> = None;
     let mut hint: Option<PanelSpot> = None;
+    // Where the panel was last seen: while it is away it is looked for
+    // there on every scan read (about 20 ms), as it comes back in the same
+    // place; the whole frame only as the backed-off fallback (a scan waited
+    // over 10 s for it, 2026-11-25).
+    let mut last_seen: Option<PanelSpot> = None;
     let (mut tick, mut misses) = (0u32, 0u32);
     let mut acquire = Acquire::default();
     let mut last: Option<String> = None;
@@ -1063,7 +1097,8 @@ async fn run(app: AppHandle) {
         let search = scan_tick
             .then(|| match hint {
                 Some(h) => Some(Search::Near(h)),
-                None => acquire.due().then_some(Search::Upright),
+                None if acquire.due() => Some(Search::Upright),
+                None => last_seen.map(Search::Near),
             })
             .flatten();
         // Nothing to read this tick (a recording still plays on).
@@ -1125,6 +1160,7 @@ async fn run(app: AppHandle) {
         match reading.panel {
             Some(spot) => {
                 hint = Some(spot);
+                last_seen = Some(spot);
                 acquire = Acquire::default();
                 misses = 0;
                 let taken = accepted(&reading, debug && lenient);
