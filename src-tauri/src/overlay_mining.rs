@@ -174,6 +174,8 @@ pub struct OverlayMiningReads {
 pub struct OverlayMiningStatus {
     /// Why scans can't be read (the reader's data or the install missing).
     pub problem: Option<String>,
+    /// The folder the reads are recorded to (STARLUME_OVERLAY_RECORD).
+    pub recording: Option<String>,
     /// The rocks read since Starlume started, newest first.
     pub rocks: Vec<OverlayRockView>,
     pub reads: OverlayMiningReads,
@@ -187,6 +189,7 @@ const READ_TIMES: usize = 20;
 
 static STATUS: Mutex<OverlayMiningStatus> = Mutex::new(OverlayMiningStatus {
     problem: None,
+    recording: None,
     rocks: Vec::new(),
     reads: OverlayMiningReads {
         panels: 0,
@@ -704,6 +707,8 @@ struct Live {
     region: Rect,
     local: ChargeArc,
     throttle: Option<Arc<ThrottleReader>>,
+    /// The last tick's throttle reading as read (recordings).
+    last_throttle: Option<mod_mining::Throttle>,
     /// The last throttle readings, newest last.
     recent: VecDeque<Option<u8>>,
 }
@@ -718,6 +723,7 @@ impl Live {
             region,
             local,
             throttle,
+            last_throttle: None,
             recent: VecDeque::new(),
         }
     }
@@ -745,11 +751,14 @@ impl Live {
     /// Read the charge and the throttle off the arc's rectangle.
     fn read(&mut self, part: &Frame) -> OverlayMiningLive {
         let c = self.local.charge(part);
-        let t = self.throttle.as_ref().and_then(|r| {
-            r.read(part, self.local.readout(c.shift))
-                .filter(|t| t.score >= THROTTLE_SCORE)
-                .map(|t| t.value)
-        });
+        self.last_throttle = self
+            .throttle
+            .as_ref()
+            .and_then(|r| r.read(part, self.local.readout(c.shift)));
+        let t = self
+            .last_throttle
+            .filter(|t| t.score >= THROTTLE_SCORE)
+            .map(|t| t.value);
         if self.recent.len() == THROTTLE_RUN {
             self.recent.pop_front();
         }
@@ -821,6 +830,14 @@ struct Outcome {
     /// was found where it is now).
     arc: Option<Option<OverlayMiningArc>>,
     live: Option<OverlayMiningLive>,
+    /// For a recording: the grab's time, the scan read's parts, the frames
+    /// as the reader got them, the arc read's time and raw throttle.
+    capture_ms: f32,
+    phases: Option<mod_mining::Phases>,
+    whole: Option<Frame>,
+    part: Option<(svc_capture::Rect, Frame)>,
+    live_ms: f32,
+    throttle_raw: Option<mod_mining::Throttle>,
 }
 
 /// What one tick needs for its scan read.
@@ -837,21 +854,29 @@ struct ScanJob {
 
 /// One tick's screen work: the scan read and the arc's (re)trace when it
 /// is due, then the live read.
-fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> Outcome {
+fn step(
+    source: &mut Source,
+    live: &mut Option<Live>,
+    job: Option<ScanJob>,
+    record: bool,
+) -> Outcome {
     let mut out = Outcome::default();
     let region = live.as_ref().map(|l| l.region);
+    let grabbed = std::time::Instant::now();
     let mut grab = source.grab(job.is_some(), region);
+    out.capture_ms = grabbed.elapsed().as_secs_f32() * 1000.0;
     let mut keep: Option<String> = None;
+    let scanned = job.is_some() && grab.whole.is_some();
     if let (Some(job), Some(whole)) = (job, grab.whole.as_ref()) {
-        let started = std::time::Instant::now();
-        let reading = mod_mining::read_scan_in(
+        let (reading, phases) = mod_mining::read_scan_timed(
             whole,
             &job.catalog,
             &job.names,
             Some(&job.loadout),
             job.search,
         );
-        out.read_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
+        out.read_ms = Some(phases.total_ms);
+        out.phases = Some(phases);
         // The arc is traced on an upright frame (head tracking tilts the
         // panel; the trace follows screen rows).
         if let Some(spot) = reading.panel.filter(|s| s.angle == 0.0)
@@ -906,11 +931,23 @@ fn step(source: &mut Source, live: &mut Option<Live>, job: Option<ScanJob>) -> O
             _ => None,
         };
         if let Some(p) = part {
+            let read = std::time::Instant::now();
             out.live = Some(l.read(p));
+            out.live_ms = read.elapsed().as_secs_f32() * 1000.0;
+            out.throttle_raw = l.last_throttle;
+            if record {
+                out.part = Some((l.region, p.clone()));
+            }
         }
     }
     if let Some(k) = keep {
-        out.unconfirmed = grab.whole.take().map(|f| (k, f));
+        out.unconfirmed = match (&grab.whole, record) {
+            (Some(w), true) => Some((k, w.clone())),
+            _ => grab.whole.take().map(|f| (k, f)),
+        };
+    }
+    if record && scanned {
+        out.whole = grab.whole.take();
     }
     out
 }
@@ -982,6 +1019,8 @@ async fn run(app: AppHandle) {
     let mut pending: Option<String> = None;
     // The key of the unconfirmed reading kept last.
     let mut kept: Option<String> = None;
+    let mut recorder = crate::overlay_record::Recorder::from_env();
+    STATUS.lock().unwrap().recording = recorder.as_ref().map(|r| r.dir().display().to_string());
     let mut every = tokio::time::interval(TICK);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -1059,8 +1098,9 @@ async fn run(app: AppHandle) {
         let (Some(mut src), mut lv) = (source.take(), live.take()) else {
             return;
         };
+        let record = recorder.is_some();
         let done = tauri::async_runtime::spawn_blocking(move || {
-            let out = step(&mut src, &mut lv, job);
+            let out = step(&mut src, &mut lv, job, record);
             (src, lv, out)
         })
         .await;
@@ -1070,10 +1110,13 @@ async fn run(app: AppHandle) {
         };
         source = Some(src);
         live = lv;
-        if let Some(arc) = out.arc {
+        if let Some(arc) = out.arc.take() {
             show_arc(&app, arc.map(on_overlay));
         }
-        if let Some(l) = out.live {
+        if let Some(r) = recorder.as_mut() {
+            record_tick(r, &mut out, search, live.as_ref());
+        }
+        if let Some(l) = out.live.clone() {
             show_live(&app, l);
         }
         let Some(reading) = out.reading else {
@@ -1133,6 +1176,56 @@ async fn run(app: AppHandle) {
                 }
             }
         }
+    }
+}
+
+/// Hand one tick's reads to the recording: the scan read (its search, the
+/// hint, the reading, the parts' times) and the arc read.
+fn record_tick(
+    r: &mut crate::overlay_record::Recorder,
+    out: &mut Outcome,
+    search: Option<Search>,
+    live: Option<&Live>,
+) {
+    if let Some(phases) = out.phases.take() {
+        let hint = match search {
+            Some(Search::Near(h)) => Some(h),
+            _ => None,
+        };
+        let size = out.whole.as_ref().map(|f| [f.width(), f.height()]);
+        let panel = out.reading.as_ref().is_some_and(|x| x.panel.is_some());
+        let line = serde_json::json!({
+            "search": phases.path,
+            "hint": hint,
+            "frame_size": size,
+            "capture_ms": out.capture_ms,
+            "phases": phases,
+            "reading": out.reading,
+            // the model check reads with it: a replay needs the same
+            "loadout": crate::mining::load_state().current,
+        });
+        r.scan(out.whole.take(), panel, line);
+    }
+    if let (Some(l), Some(view)) = (live, out.live.as_ref()) {
+        let (rect, part) = match out.part.take() {
+            Some((rect, part)) => (Some(rect), Some(part)),
+            None => (None, None),
+        };
+        let raw = out
+            .throttle_raw
+            .map(|t| serde_json::json!({ "value": t.value, "score": t.score, "margin": t.margin }));
+        let line = serde_json::json!({
+            "region": rect.map(|x| [x.x, x.y, x.w, x.h]),
+            "arc_scale": l.arc.scale(),
+            "readout": l.local.readout((view.shift[0], view.shift[1])),
+            "charge": view.charge,
+            "shift": view.shift,
+            "throttle_raw": raw,
+            "throttle_shown": view.throttle,
+            "capture_ms": out.capture_ms,
+            "live_ms": out.live_ms,
+        });
+        r.arc(part, line);
     }
 }
 

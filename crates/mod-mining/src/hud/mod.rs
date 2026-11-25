@@ -36,6 +36,8 @@ mod locate;
 mod names;
 mod throttle;
 
+use std::time::Instant;
+
 use serde::Serialize;
 use svc_capture::vision::{Gray, rotate_frame};
 use svc_capture::{Frame, Rect};
@@ -226,10 +228,17 @@ struct Found {
 }
 
 /// Find the panel: upright first, then tilted for head tracking.
-fn find(frame: &Frame, tilts: bool) -> Option<Found> {
+fn find(frame: &Frame, tilts: bool, ph: &mut Phases) -> Option<Found> {
+    let t = Instant::now();
     let f = locate::Features::of(frame);
-    if let Some(spot) = locate::vote(&f, frame.height()) {
+    ph.features_ms += ms(t);
+    let t = Instant::now();
+    let voted = locate::vote(&f, frame.height());
+    ph.vote_ms += ms(t);
+    if let Some(spot) = voted {
+        let t = Instant::now();
         let spot = locate::refine(&f, spot);
+        ph.refine_ms += ms(t);
         return Some(Found {
             f,
             spot,
@@ -239,14 +248,24 @@ fn find(frame: &Frame, tilts: bool) -> Option<Found> {
     if !tilts {
         return None;
     }
+    ph.path = "tilted";
     for angle in TILTS {
+        let t = Instant::now();
         let tilted = rotate_frame(frame, angle);
+        ph.tilt_ms += ms(t);
+        let t = Instant::now();
         let f = locate::Features::of(&tilted);
-        if let Some(spot) = locate::vote(&f, tilted.height()) {
+        ph.features_ms += ms(t);
+        let t = Instant::now();
+        let voted = locate::vote(&f, tilted.height());
+        ph.vote_ms += ms(t);
+        if let Some(spot) = voted {
+            let t = Instant::now();
             let spot = PanelSpot {
                 angle,
                 ..locate::refine(&f, spot)
             };
+            ph.refine_ms += ms(t);
             return Some(Found {
                 f,
                 spot,
@@ -259,7 +278,7 @@ fn find(frame: &Frame, tilts: bool) -> Option<Found> {
 
 /// Find the panel around `hint` only: a window of the (tilted) frame, its
 /// features, the vote at the hint's scale.
-fn find_near(frame: &Frame, hint: &PanelSpot) -> Option<Found> {
+fn find_near(frame: &Frame, hint: &PanelSpot, ph: &mut Phases) -> Option<Found> {
     let m = TRACK_MARGIN;
     let bottom = ROW0 + MAX_ROWS as f32 * ROW_PITCH;
     // The window in the tilted frame's pixels (the same size as the frame),
@@ -268,17 +287,26 @@ fn find_near(frame: &Frame, hint: &PanelSpot) -> Option<Found> {
     if r.w < 64 || r.h < 64 {
         return None;
     }
+    let t = Instant::now();
     let window = if hint.angle != 0.0 {
         svc_capture::vision::rotate_rect(frame, hint.angle, r)
     } else {
         frame.crop(r)
     };
+    ph.tilt_ms += ms(t);
+    let t = Instant::now();
     let f = locate::Features::of(&window);
-    let spot = locate::vote_at(&f, hint.scale, &TRACK_SCALES)?;
+    ph.features_ms += ms(t);
+    let t = Instant::now();
+    let voted = locate::vote_at(&f, hint.scale, &TRACK_SCALES);
+    ph.vote_ms += ms(t);
+    let t = Instant::now();
+    let spot = locate::refine(&f, voted?);
+    ph.refine_ms += ms(t);
     Some(Found {
         spot: PanelSpot {
             angle: hint.angle,
-            ..locate::refine(&f, spot)
+            ..spot
         },
         f,
         offset: (r.x as f32, r.y as f32),
@@ -292,10 +320,11 @@ pub fn locate_panel(frame: &Frame, search: Search) -> Option<PanelSpot> {
     if !data::loaded() {
         return None;
     }
+    let mut ph = Phases::default();
     let found = match search {
-        Search::Full => find(frame, true),
-        Search::Upright => find(frame, false),
-        Search::Near(hint) => find_near(frame, &hint),
+        Search::Full => find(frame, true, &mut ph),
+        Search::Upright => find(frame, false, &mut ph),
+        Search::Near(hint) => find_near(frame, &hint, &mut ph),
     }?;
     Some(PanelSpot {
         x: found.spot.x + found.offset.0,
@@ -327,6 +356,59 @@ pub fn read_scan_in(
     loadout: Option<&LoadoutInput>,
     search: Search,
 ) -> ScanReading {
+    read_scan_timed(frame, catalog, names, loadout, search).0
+}
+
+/// How long each part of a scan read took, ms, and which search ran
+/// (recordings and benches).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Phases {
+    /// "full", "upright", "near" or "tilted" (the full search's tilts ran).
+    pub path: &'static str,
+    pub features_ms: f32,
+    pub vote_ms: f32,
+    pub refine_ms: f32,
+    /// Rotating the frame or the window (head tracking), or cropping it.
+    pub tilt_ms: f32,
+    pub digits_ms: f32,
+    pub names_ms: f32,
+    pub total_ms: f32,
+}
+
+fn ms(t: Instant) -> f32 {
+    t.elapsed().as_secs_f32() * 1000.0
+}
+
+/// [`read_scan_in`] with the time each part took.
+pub fn read_scan_timed(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+) -> (ScanReading, Phases) {
+    let started = Instant::now();
+    let mut ph = Phases {
+        path: match search {
+            Search::Full => "full",
+            Search::Upright => "upright",
+            Search::Near(_) => "near",
+        },
+        ..Phases::default()
+    };
+    let out = read_scan_with(frame, catalog, names, loadout, search, &mut ph);
+    ph.total_ms = ms(started);
+    (out, ph)
+}
+
+fn read_scan_with(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+    ph: &mut Phases,
+) -> ScanReading {
     let mut out = ScanReading::default();
     if !data::loaded() {
         out.notes
@@ -334,15 +416,16 @@ pub fn read_scan_in(
         return out;
     }
     let found = match search {
-        Search::Full => find(frame, true),
-        Search::Upright => find(frame, false),
-        Search::Near(hint) => find_near(frame, &hint),
+        Search::Full => find(frame, true, ph),
+        Search::Upright => find(frame, false, ph),
+        Search::Near(hint) => find_near(frame, &hint, ph),
     };
     let Some(Found { f, spot, offset }) = found else {
         out.notes
             .push("no SCAN RESULTS panel found (mining mode, panel in view?)".into());
         return out;
     };
+    let digits_ms = std::cell::Cell::new(0.0f32);
     // Fields are read in the features' own pixels; the reading says where
     // the panel is in the (tilted) frame, for crops and the next search.
     out.panel = Some(PanelSpot {
@@ -350,7 +433,12 @@ pub fn read_scan_in(
         y: spot.y + offset.1,
         ..spot
     });
-    let num = |band: Band, fmt: Format| digits::read(&patch(&f.ink, &spot, band), fmt);
+    let num = |band: Band, fmt: Format| {
+        let t = Instant::now();
+        let n = digits::read(&patch(&f.ink, &spot, band), fmt);
+        digits_ms.set(digits_ms.get() + ms(t));
+        n
+    };
 
     let mass = num(MASS, Format::Int);
     let resist = num(RESIST, Format::IntPct);
@@ -360,6 +448,7 @@ pub fn read_scan_in(
     out.instability = instab.as_ref().and_then(Number::value);
     // The rock is named after its main ore; the difficulty is one of the
     // forecast labels.
+    let t = Instant::now();
     out.rock_name = names
         .best(&patch(&f.ink, &spot, ROCK_NAME), |k| {
             matches!(k, NameKind::Element(_))
@@ -372,6 +461,7 @@ pub fn read_scan_in(
         })
         .filter(|m| m.score >= NAME_MIN)
         .map(|m| names.get(m.best).text.clone());
+    ph.names_ms += ms(t);
     for (field, v) in [
         ("mass", out.mass),
         ("resistance", out.resistance),
@@ -398,11 +488,13 @@ pub fn read_scan_in(
         }
         // The name: the best rendered ore name (or the inert row); a close
         // runner-up stays for the model check to decide.
+        let t = Instant::now();
         let m = names
             .best(&patch(&f.ink, &spot, shift(ROW_NAME)), |k| {
                 !matches!(k, NameKind::Difficulty)
             })
             .filter(|m| m.score >= NAME_MIN);
+        ph.names_ms += ms(t);
         let quality = num(shift(ROW_QUAL), Format::Int)
             .and_then(|n| n.value())
             .map(|q| q as u16);
@@ -494,6 +586,7 @@ pub fn read_scan_in(
         resist.as_ref(),
         instab.as_ref(),
     );
+    ph.digits_ms += digits_ms.get();
     out
 }
 

@@ -3802,6 +3802,10 @@ export type OverlayMiningStatus = {
  */
 problem: string | null; 
 /**
+ * The folder the reads are recorded to (STARLUME_OVERLAY_RECORD).
+ */
+recording: string | null; 
+/**
  * The rocks read since Starlume started, newest first.
  */
 rocks: OverlayRockView[]; reads: OverlayMiningReads }

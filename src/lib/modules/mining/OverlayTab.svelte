@@ -183,6 +183,9 @@
           <div class="stat-tile"><b>{rocks.length}</b><span>rocks</span></div>
           <div class="stat-tile"><b>{reads.kept}</b><span>kept to label</span></div>
         </div>
+        {#if status?.recording}
+          <p class="dim">Recording every read to {status.recording}</p>
+        {/if}
         {#if reads.kept > 0}
           <div class="acts">
             <button class="btn" onclick={() => void commands.overlayCapturesReveal()}>Open the kept scans</button>

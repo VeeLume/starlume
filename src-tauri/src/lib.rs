@@ -46,6 +46,7 @@ mod modules;
 pub mod notify;
 mod overlay;
 mod overlay_mining;
+mod overlay_record;
 mod patchnotes;
 mod performance;
 mod plans;
