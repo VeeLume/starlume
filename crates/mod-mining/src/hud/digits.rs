@@ -5,10 +5,10 @@
 //! which mean templates blur away). The runner-up is kept for the
 //! cross-checks.
 
-use sc_nav_glyph::{Grammar, Params, Slot};
+use sc_nav_glyph::{Grammar, Line, Params, Slot};
 use svc_capture::vision::Gray;
 
-use super::data::data;
+use super::data::prepared_digits;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Format {
@@ -94,7 +94,7 @@ impl Number {
 
 /// Read the band as `fmt`; `None` when no string of the format fits.
 pub fn read(band: &Gray, fmt: Format) -> Option<Number> {
-    let read = sc_nav_glyph::read(band, &data().digits, &fmt.grammar(), &Params::default())?;
+    let read = Line::with(band, prepared_digits()?, &Params::default()).read(&fmt.grammar())?;
     let glyphs = read
         .iter()
         .map(|p| {

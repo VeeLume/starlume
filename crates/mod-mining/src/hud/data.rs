@@ -19,7 +19,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use sc_nav_glyph::TemplateSet;
+use sc_nav_glyph::{Prepared, TemplateSet};
 use svc_capture::vision::Gray;
 
 pub(crate) const MAGIC: &[u8] = b"SLHUD1";
@@ -46,6 +46,17 @@ pub struct Data {
     pub anchors: Vec<AnchorTemplate>,
     /// Kinds 2 and 3: what the digits are read against.
     pub digits: TemplateSet,
+}
+
+/// The digit set made ready to read with once (centred and scaled), instead
+/// of on every field.
+static PREPARED: OnceLock<Prepared> = OnceLock::new();
+
+/// [`Data::digits`] prepared for [`sc_nav_glyph::Line::with`]; `None`
+/// before [`load`] (nothing to read with yet).
+pub fn prepared_digits() -> Option<&'static Prepared> {
+    let d = DATA.get()?;
+    Some(PREPARED.get_or_init(|| Prepared::new(&d.digits)))
 }
 
 static DATA: OnceLock<Data> = OnceLock::new();
