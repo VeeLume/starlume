@@ -1,5 +1,6 @@
 //! The overlay's mining layer (decision 01a20c94, layer 1; the design is
-//! the Mining board's B4): reads the game's mining HUD by itself and puts
+//! decision 01a21715, board Overlay2Panels: two plates at fixed spots):
+//! reads the game's mining HUD by itself and puts
 //! how to crack the rock over the game.
 //!
 //! **What runs, and when.** A worker exists only while the overlay is on
@@ -22,10 +23,12 @@
 //! The capture is a `svc_capture::Session` kept open while the layer reads,
 //! dropped as soon as it doesn't (gated, tabbed out).
 //!
-//! **What the page gets.** A reading every check confirmed, read the same
-//! in two frames in a row (its fields changed since the card) is solved
-//! against the calculator's loadout, as the Calculator does, and pushed
-//! ([`OVERLAY_MINING_EVENT`]); the arc's shape when it is traced or lost
+//! **What the page gets.** A reading every check confirmed (its fields
+//! changed since the card) is taken at once when the model check placed it
+//! ([`ScanReading::basis`]), else once a second frame read it the same; it
+//! is solved against the calculator's loadout, as the Calculator does, and
+//! pushed ([`OVERLAY_MINING_EVENT`]); what the layer waits for
+//! ([`OVERLAY_PHASE_EVENT`]); the arc's shape when it is traced or lost
 //! ([`OVERLAY_ARC_EVENT`]), and each tick's charge and throttle
 //! ([`OVERLAY_LIVE_EVENT`]). [`overlay_mining_state`] and
 //! [`overlay_mining_hud`] are the catch-up for a page that mounts later.
@@ -65,6 +68,7 @@ pub(crate) const LAYER: &str = "mining";
 pub(crate) const OVERLAY_MINING_EVENT: &str = "overlay:mining";
 pub(crate) const OVERLAY_ARC_EVENT: &str = "overlay:mining-arc";
 pub(crate) const OVERLAY_LIVE_EVENT: &str = "overlay:mining-live";
+pub(crate) const OVERLAY_PHASE_EVENT: &str = "overlay:mining-phase";
 
 const TICK: Duration = Duration::from_millis(125);
 /// Ticks between reads of the scan panel (once a second).
@@ -78,6 +82,9 @@ const ACQUIRE_MAX: u32 = 60;
 const LOSE_AFTER: u32 = 3;
 /// Scan reads without the panel before the card and the arc go.
 const CLEAR_AFTER: u32 = 6;
+/// Scan reads in a row that found the panel but no reading to take before
+/// the layer says it can't read the scan (glare on the panel).
+const UNREADABLE_AFTER: u32 = 5;
 /// Ticks each recorded screenshot is shown in debug mode (4 s).
 const DEBUG_HOLD: u32 = 32;
 /// A recording's frames, as the debug stand-in plays them.
@@ -135,11 +142,30 @@ pub struct OverlayMiningLive {
     pub shift: [i32; 2],
 }
 
-/// The arc and its live reading now (catch-up for the overlay page).
+/// What the layer is waiting for, said on its rock plate; `None` (no
+/// plate) while it is gated (not a mining ship, not over the game).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OverlayMiningPhase {
+    /// No scan panel seen: scan the rock.
+    Look,
+    /// The panel is read, nothing to take yet; `agreed` reads of the same
+    /// reading so far (an unplaced reading needs two).
+    Reading { agreed: u8 },
+    /// The panel is seen, but [`UNREADABLE_AFTER`] reads in a row gave
+    /// nothing to take.
+    Unreadable,
+    /// The rock is shown; `at` when it was read, ms since the epoch.
+    Shown { at: f64 },
+}
+
+/// The arc, its live reading and the phase now (catch-up for the overlay
+/// page).
 #[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
 pub struct OverlayMiningHud {
     pub arc: Option<OverlayMiningArc>,
     pub live: Option<OverlayMiningLive>,
+    pub phase: Option<OverlayMiningPhase>,
 }
 
 /// A rock the layer read and solved, for the Mining page's Overlay tab.
@@ -274,9 +300,7 @@ fn note_rock(app: &AppHandle, view: &OverlayMiningView) {
     if view.report.is_none() {
         return;
     }
-    let at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_millis() as f64);
+    let at = now_ms();
     {
         let mut s = STATUS.lock().unwrap();
         match s
@@ -312,6 +336,7 @@ static SHOWN: Mutex<Option<OverlayMiningView>> = Mutex::new(None);
 static HUD: Mutex<OverlayMiningHud> = Mutex::new(OverlayMiningHud {
     arc: None,
     live: None,
+    phase: None,
 });
 
 /// Start or stop the worker with the overlay's switch and this layer's.
@@ -333,6 +358,7 @@ pub(crate) fn sync(app: &AppHandle) {
             drop(worker);
             show(app, None);
             show_arc(app, None);
+            show_phase(app, None);
         }
         _ => {}
     }
@@ -390,6 +416,23 @@ fn show_arc(app: &AppHandle, arc: Option<OverlayMiningArc>) {
     drop(hud);
     let _ = app.emit(OVERLAY_ARC_EVENT, arc);
     let _ = app.emit(OVERLAY_LIVE_EVENT, None::<OverlayMiningLive>);
+}
+
+fn show_phase(app: &AppHandle, phase: Option<OverlayMiningPhase>) {
+    let mut hud = HUD.lock().unwrap();
+    if hud.phase == phase {
+        return;
+    }
+    tracing::debug!(?phase, "overlay mining: phase");
+    hud.phase = phase;
+    drop(hud);
+    let _ = app.emit(OVERLAY_PHASE_EVENT, phase);
+}
+
+fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
 }
 
 fn show_live(app: &AppHandle, live: OverlayMiningLive) {
@@ -1047,10 +1090,15 @@ async fn run(app: AppHandle) {
     let (mut tick, mut misses) = (0u32, 0u32);
     let mut acquire = Acquire::default();
     let mut last: Option<String> = None;
-    // A reading shown only once a second frame read the same: the reader
-    // reacts to where exactly it lands on the panel, so one frame can
-    // misread a name or a digit the next gets right.
+    // A reading the model check didn't place is shown only once a second
+    // frame read the same: the reader reacts to where exactly it lands on
+    // the panel, so one frame can misread a name or a digit the next gets
+    // right. A placed one (its values agree with the rock model) at once.
     let mut pending: Option<String> = None;
+    // Scan reads in a row that found the panel but nothing to take.
+    let mut failing = 0u32;
+    // When the rock shown (`last`) was read.
+    let mut shown_at = 0.0f64;
     // The key of the unconfirmed reading kept last.
     let mut kept: Option<String> = None;
     let mut recorder = crate::overlay_record::Recorder::from_env();
@@ -1077,6 +1125,7 @@ async fn run(app: AppHandle) {
             },
         };
         if gated {
+            show_phase(&app, None);
             // The gate opening (seated in a mining ship) searches soon.
             acquire = Acquire::default();
             // No capture kept open while nothing reads it.
@@ -1093,6 +1142,14 @@ async fn run(app: AppHandle) {
                 }
             }
             continue;
+        }
+        // Over the game again (or for the first time): the phase as it was.
+        if HUD.lock().unwrap().phase.is_none() {
+            let phase = match last {
+                Some(_) => OverlayMiningPhase::Shown { at: shown_at },
+                None => OverlayMiningPhase::Look,
+            };
+            show_phase(&app, Some(phase));
         }
         let search = scan_tick
             .then(|| match hint {
@@ -1177,14 +1234,33 @@ async fn run(app: AppHandle) {
                         rows = reading.rows.len(),
                         "overlay mining: reading not taken"
                     );
+                    failing += 1;
+                    if last.is_none() {
+                        show_phase(
+                            &app,
+                            Some(if failing >= UNREADABLE_AFTER {
+                                OverlayMiningPhase::Unreadable
+                            } else {
+                                // a reading waiting for its second still is
+                                OverlayMiningPhase::Reading {
+                                    agreed: u8::from(pending.is_some()),
+                                }
+                            }),
+                        );
+                    }
                     continue;
                 }
+                failing = 0;
                 let k = key(&reading);
                 if last.as_ref() == Some(&k) {
                     continue;
                 }
-                if pending.as_ref() != Some(&k) {
+                let placed = reading.basis.is_some();
+                if !placed && pending.as_ref() != Some(&k) {
                     pending = Some(k);
+                    if last.is_none() {
+                        show_phase(&app, Some(OverlayMiningPhase::Reading { agreed: 1 }));
+                    }
                     continue;
                 }
                 pending = None;
@@ -1194,6 +1270,8 @@ async fn run(app: AppHandle) {
                 };
                 let view = solve(r, reading).await;
                 show(&app, Some(view));
+                shown_at = now_ms();
+                show_phase(&app, Some(OverlayMiningPhase::Shown { at: shown_at }));
             }
             None => {
                 if search == Some(Search::Upright) {
@@ -1209,6 +1287,10 @@ async fn run(app: AppHandle) {
                 if misses == CLEAR_AFTER {
                     last = None;
                     show(&app, None);
+                }
+                if last.is_none() {
+                    failing = 0;
+                    show_phase(&app, Some(OverlayMiningPhase::Look));
                 }
             }
         }

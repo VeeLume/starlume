@@ -6,6 +6,7 @@ import {
   commands,
   type OverlayMiningArc,
   type OverlayMiningLive,
+  type OverlayMiningPhase,
   type OverlayMiningReads,
   type OverlayMiningStatus,
   type OverlayMiningView,
@@ -15,6 +16,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 let _mining = $state<OverlayMiningView | null>(null);
 let _arc = $state<OverlayMiningArc | null>(null);
 let _live = $state<OverlayMiningLive | null>(null);
+let _phase = $state<OverlayMiningPhase | null>(null);
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -28,6 +30,10 @@ export const overlayStore = {
   /** The arc's reading now: charge, throttle, sway (8 times a second). */
   get live() {
     return _live;
+  },
+  /** What the layer waits for; `null` while it is gated (no plates). */
+  get phase() {
+    return _phase;
   },
 };
 
@@ -74,10 +80,14 @@ export async function followMining(): Promise<UnlistenFn> {
     listen<OverlayMiningLive | null>("overlay:mining-live", (e) => {
       _live = e.payload;
     }),
+    listen<OverlayMiningPhase | null>("overlay:mining-phase", (e) => {
+      _phase = e.payload;
+    }),
   ]);
   const [view, hud] = await Promise.all([commands.overlayMiningState(), commands.overlayMiningHud()]);
   _mining = view;
   _arc = hud.arc;
   _live = hud.live;
+  _phase = hud.phase;
   return () => stops.forEach((f) => f());
 }

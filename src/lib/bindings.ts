@@ -3752,9 +3752,10 @@ readout: [number, number, number, number];
  */
 scale: number }
 /**
- * The arc and its live reading now (catch-up for the overlay page).
+ * The arc, its live reading and the phase now (catch-up for the overlay
+ * page).
  */
-export type OverlayMiningHud = { arc: OverlayMiningArc | null; live: OverlayMiningLive | null }
+export type OverlayMiningHud = { arc: OverlayMiningArc | null; live: OverlayMiningLive | null; phase: OverlayMiningPhase | null }
 /**
  * One tick's reading of the arc and the throttle.
  */
@@ -3771,6 +3772,29 @@ throttle: number | null;
  * The HUD's sway against the traced arc, px.
  */
 shift: [number, number] }
+/**
+ * What the layer is waiting for, said on its rock plate; `None` (no
+ * plate) while it is gated (not a mining ship, not over the game).
+ */
+export type OverlayMiningPhase = 
+/**
+ * No scan panel seen: scan the rock.
+ */
+{ kind: "look" } | 
+/**
+ * The panel is read, nothing to take yet; `agreed` reads of the same
+ * reading so far (an unplaced reading needs two).
+ */
+{ kind: "reading"; agreed: number } | 
+/**
+ * The panel is seen, but [`UNREADABLE_AFTER`] reads in a row gave
+ * nothing to take.
+ */
+{ kind: "unreadable" } | 
+/**
+ * The rock is shown; `at` when it was read, ms since the epoch.
+ */
+{ kind: "shown"; at: number }
 /**
  * How the layer's reading goes (pushed on every scan read that found the
  * panel: once a second while mining).

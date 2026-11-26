@@ -1,106 +1,365 @@
 <script lang="ts">
-  // The mining layer at the game's HUD (decision 01a20dd2, board
-  // OverlayArc4): marks beside the CHARGE LEVEL arc where the throttle
-  // changes next, and the instruction stacked on the LASER readout. Nothing
-  // else: the game draws its window, overcharge and bar.
+  // The mining layer over the game (decision 01a21715, board
+  // Overlay2Panels): two plates at fixed spots on the screen, never moving
+  // with the HUD (the laser shakes it: following it was jumpy, 2026-11-25).
+  // The rock plate right of the game's SCAN RESULTS: what the layer waits
+  // for, the rock, its verdict and figures, the steps. The live plate under
+  // the game's LASER readout, where the eye is while breaking: what to do
+  // now, the charge it reads, the steps as a thin bar, what changes next.
   //
-  // Placed in the game's own pixels (overlay_mining.rs sends the arc in the
-  // overlay window's physical px), so CSS px are those over the device
-  // pixel ratio; sizes are the board's, in px of the reference HUD (arc
-  // 557 px tall at 2560x1440) times the HUD's scale.
-  import type { GuideView, OverlayMiningArc, OverlayMiningLive } from "$lib/bindings";
-  import { steps as stepsOf } from "./format";
-  import { instruction, marks as marksOf } from "./overlayHud";
+  // Spots and sizes are the board's, in px of a 2560x1440 screen, scaled by
+  // the screen's height and centred as the game's HUD is (overlay.rs keeps
+  // the same area clear of other windows: LAYER_AREA_REF).
+  import type {
+    OverlayMiningArc,
+    OverlayMiningLive,
+    OverlayMiningPhase,
+    OverlayMiningView,
+  } from "$lib/bindings";
+  import { difficulty, int, oreName, secs, steps as stepsOf, TONE_HUE } from "./format";
+  import { type Instruction, instruction, nextChange, overchargeAt, stepRows } from "./overlayHud";
 
   let {
+    phase,
+    view,
     arc,
     live,
-    guide,
-  }: { arc: OverlayMiningArc; live: OverlayMiningLive | null; guide: GuideView } = $props();
+  }: {
+    phase: OverlayMiningPhase;
+    view: OverlayMiningView | null;
+    arc: OverlayMiningArc | null;
+    live: OverlayMiningLive | null;
+  } = $props();
 
-  // Measured on the board against the traced arc (2026-11-24 laranite frame).
-  const MARK_DX = 34;
-  const CENTRE_DX = 8;
-  const UP_TOP = -60;
-  const HOLD_TOP = -64;
-  const DOWN_TOP = -7;
-  /** The down instruction's height: value, gap, triangle. */
-  const DOWN_H = 54;
+  /** The board's spots (left, top, width) at 2560x1440. */
+  const ROCK = { x: 2160, y: 470, w: 340 };
+  const LIVE = { x: 1712, y: 990, w: 196 };
+  const REF_W = 2560;
+  const REF_H = 1440;
 
-  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  const u = $derived(arc.scale / dpr);
-  const shift = $derived(live?.shift ?? [0, 0]);
-  const steps = $derived(stepsOf(guide));
-  // The readout and the instruction above or below it, top to bottom: a
-  // mark there goes to the arc's inner side instead.
-  const busy = $derived([
-    (arc.readout[1] + shift[1]) / dpr + (HOLD_TOP - 4) * u,
-    (arc.readout[3] + shift[1]) / dpr + (DOWN_TOP + DOWN_H) * u,
-  ]);
-  const marks = $derived(
-    marksOf(steps, guide).map((m) => {
-      const p = arc.points[Math.min(100, Math.max(0, Math.round(m.at * 100)))];
-      const y = (p[1] + shift[1]) / dpr;
-      const inner = y > busy[0] && y < busy[1];
-      const x = (p[0] + shift[0]) / dpr + (inner ? -MARK_DX : MARK_DX) * u;
-      return { ...m, x, y, inner };
-    }),
-  );
-  const todo = $derived(live ? instruction(steps, guide, live.charge, live.throttle) : null);
-  const at = $derived.by(() => {
-    const [l, t, r, b] = arc.readout;
-    const x = ((l + r) / 2 + shift[0]) / dpr + CENTRE_DX * u;
-    const top = (v: number) => (v + shift[1]) / dpr;
-    if (!todo) return null;
-    if (todo.dir === "up") return { x, y: top(t) + UP_TOP * u };
-    if (todo.dir === "hold") return { x, y: top(t) + HOLD_TOP * u };
-    return { x, y: top(b) + DOWN_TOP * u };
+  let width = $state(REF_W);
+  let height = $state(REF_H);
+  const s = $derived(height / REF_H);
+  const left = (x: number) => width / 2 + (x - REF_W / 2) * s;
+
+  const shown = $derived(phase.kind === "shown" ? view : null);
+  const report = $derived(shown?.report ?? null);
+  const yours = $derived(report?.yours ?? null);
+  const guide = $derived(yours?.guide ?? null);
+  const verdict = $derived(yours ? difficulty(yours.eval, guide) : { word: "No laser", tone: "faint" as const });
+  const breaks = $derived(!!guide && guide.balance !== null && !!yours?.eval.difficulty);
+
+  const steps = $derived(guide ? stepsOf(guide) : []);
+  const rows = $derived(guide ? stepRows(steps, guide) : []);
+  const over = $derived(overchargeAt(steps));
+
+  /** "COPPER (ORE)" as the app writes ores: "Copper". */
+  const ore = $derived.by(() => {
+    const n = oreName(shown?.reading.rockName ?? "");
+    return n ? n.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "Unknown rock";
   });
+  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  const lost = $derived(!arc || !live);
+  const nowTodo = $derived(live && guide ? instruction(steps, guide, live.charge, live.throttle) : null);
+  // The arc lost (glare): the last instruction stays, dimmed.
+  let lastTodo = $state<Instruction | null>(null);
+  $effect(() => {
+    if (nowTodo) lastTodo = nowTodo;
+  });
+  $effect(() => {
+    // a new rock starts without one
+    void shown;
+    lastTodo = null;
+  });
+  const todo = $derived(nowTodo ?? lastTodo);
+  const charge = $derived(live?.charge ?? null);
+  const next = $derived(charge === null ? null : nextChange(rows, over, charge));
+  const pct = (v: number) => Math.round(v * 100);
+  const row = (r: { from: number; to: number }) => `${pct(r.from)} – ${pct(r.to)}`;
+  const nowRow = $derived(charge === null ? -1 : rows.findIndex((r) => charge < r.to));
 </script>
 
-{#snippet tx(t: string)}
-  <span class="tx"><span class="gl">{t}</span><span class="tu">{t}</span><span class="fi">{t}</span></span>
-{/snippet}
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<div class="hud" style:--u={u}>
-  {#each marks as m (m.at)}
-    <div class="mark h-{m.hue}" class:inner={m.inner} style:left="{m.x}px" style:top="{m.y}px">
-      {#if m.inner}
-        {@render tx(m.label)}
-        <svg viewBox="0 0 10 13" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 10 6.5 0 13z" /></svg>
+<div class="hud" style:--s={s}>
+  <section class="plate rock" style:left="{left(ROCK.x)}px" style:top="{ROCK.y * s}px" style:width="{ROCK.w * s}px">
+    <div class="status">
+      {#if phase.kind === "look"}
+        <span class="dot wait" aria-hidden="true"></span>Scan the rock
+      {:else if phase.kind === "reading"}
+        <span class="dot wait" aria-hidden="true"></span>Reading{#if phase.agreed > 0}<em>1 of 2</em>{/if}
+      {:else if phase.kind === "unreadable"}
+        <span class="dot warn" aria-hidden="true"></span>Can't read the scan
       {:else}
-        <svg viewBox="0 0 10 13" preserveAspectRatio="none" aria-hidden="true"><path d="M10 0 0 6.5 10 13z" /></svg>
-        {@render tx(m.label)}
+        <span class="dot" aria-hidden="true"></span>Checked<em>{time(phase.at)}</em>
       {/if}
     </div>
-  {/each}
-  {#if todo && at}
-    <div class="do h-{todo.hue}" style:left="{at.x}px" style:top="{at.y}px">
-      {#if todo.dir === "up"}
-        <svg viewBox="0 0 20 14" aria-hidden="true"><path d="M10 0 20 14H0z" /></svg>
+    {#if shown}
+      <div class="name">
+        <b>{ore}</b>
+        <span>{int(shown.reading.mass ?? 0)} t</span>
+        <span class="chip" style:--hue={TONE_HUE[verdict.tone]}>{verdict.word}</span>
+      </div>
+      {#if report && yours}
+        {@const e = yours.eval}
+        {@const d = e.difficulty}
+        <div class="tiles">
+          {#if d && breaks}
+            <div class="tile"><b>{Math.round(d.controlled * 100)}</b><span>of 100 crack</span></div>
+            <div class="tile"><b>{secs(d.medianTimeS)}</b><span>time</span></div>
+            <div class="tile"><b>{report.rock.scu.toFixed(1)}</b><span>SCU</span></div>
+          {:else}
+            <div class="tile"><b>{int(Math.max(0, e.need - e.power))}</b><span>power short</span></div>
+          {/if}
+          <div class="tile"><b>{int(e.margin * report.rock.mass)} t</b><span>heaviest you break</span></div>
+        </div>
+        {#if rows.length}
+          <div class="steps">
+            <div class="step head"><span></span><span>charge</span><span>laser</span></div>
+            {#each rows as r, i (r.from)}
+              <div class="step t-{r.tone}" class:now={i === nowRow}>
+                <i></i><small>{row(r)}</small><span>{r.value}{#if r.word}&nbsp;{r.word}{/if}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {:else if shown.error}
+        <p class="why">{shown.error}</p>
       {/if}
-      <b>{@render tx(todo.value)}</b>
-      {#if todo.word}<span class="word">{@render tx(todo.word)}</span>{/if}
-      {#if todo.dir === "down"}
-        <svg viewBox="0 0 20 14" aria-hidden="true"><path d="M10 14 0 0h20z" /></svg>
+    {/if}
+  </section>
+
+  {#if shown && breaks && todo}
+    <section
+      class="plate live"
+      class:lost
+      style:left="{left(LIVE.x)}px"
+      style:top="{LIVE.y * s}px"
+      style:width="{LIVE.w * s}px"
+    >
+      <div class="now">
+        <span class="do h-{todo.hue}">
+          {#if todo.dir === "up"}<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M9 0 18 14H0z" /></svg>{/if}
+          {todo.value}
+          {#if todo.dir === "down"}<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M9 14 0 0h18z" /></svg>{/if}
+          {#if todo.word}<small>{todo.word}</small>{/if}
+        </span>
+        <span class="charge"><b>{charge === null ? "–" : pct(charge)}</b><span>charge</span></span>
+      </div>
+      {#if !lost}
+        <div class="bar">
+          {#each rows as r (r.from)}
+            <i class="t-{r.tone}" style:left="{r.from * 100}%" style:width="{(r.to - r.from) * 100}%"></i>
+          {/each}
+          {#if over < 1}<i class="t-bad" style:left="{over * 100}%" style:width="{(1 - over) * 100}%"></i>{/if}
+          {#if charge !== null}<span class="ptr" style:left="{charge * 100}%"></span>{/if}
+        </div>
       {/if}
-    </div>
+      <div class="next">
+        {#if lost}
+          charge not read
+        {:else if next && "overcharge" in next}
+          overcharge at charge <b>{pct(next.overcharge)}</b>
+        {:else if next}
+          next <b>{next.value}</b> at charge <b>{pct(next.at)}</b>
+        {/if}
+      </div>
+    </section>
   {/if}
 </div>
 
 <style>
-  /* --u: CSS px per reference px. The board's sizes (at its HUD scale
-     0.946) over that scale. */
+  /* --s: CSS px per px of the board's 2560x1440 screen. */
   .hud {
     position: fixed;
     inset: 0;
     pointer-events: none;
+  }
+  .plate {
+    position: absolute;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+    border-radius: calc(var(--s) * 9px);
+    color: var(--text);
+    font-family: var(--font-body);
+  }
+  .rock {
+    padding: calc(var(--s) * 14px) calc(var(--s) * 16px);
+    gap: calc(var(--s) * 12px);
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 8px);
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 14px);
+    color: var(--text-dim);
+  }
+  .status em {
+    font-style: normal;
+    margin-left: auto;
+  }
+  .dot {
+    width: calc(var(--s) * 8px);
+    height: calc(var(--s) * 8px);
+    border-radius: 50%;
+    background: var(--good);
+    box-shadow: 0 0 calc(var(--s) * 6px) var(--good);
+  }
+  .dot.wait {
+    background: var(--text-dim);
+    box-shadow: none;
+  }
+  .dot.warn {
+    background: var(--warn);
+    box-shadow: 0 0 calc(var(--s) * 6px) var(--warn);
+  }
+  .name {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--s) * 10px);
+  }
+  .name b {
     font-family: var(--font-display);
     font-weight: 700;
+    font-size: calc(var(--s) * 24px);
+    color: var(--text-strong);
+  }
+  .name span {
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 16px);
+    color: var(--text-dim);
+  }
+  .name .chip {
+    margin-left: auto;
+    font-size: calc(var(--s) * 14px);
+    font-weight: 500;
+    padding: calc(var(--s) * 3px) calc(var(--s) * 10px);
+    border-radius: 999px;
+    color: var(--hue);
+    background: color-mix(in srgb, var(--hue) 16%, transparent);
+    white-space: nowrap;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: calc(var(--s) * 8px);
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 2px);
+    padding: calc(var(--s) * 6px) calc(var(--s) * 10px);
+    border-radius: calc(var(--s) * 7px);
+    background: color-mix(in srgb, var(--bg-sunk) 80%, transparent);
+  }
+  .tile b {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: calc(var(--s) * 19px);
+    color: var(--text-strong);
+  }
+  .tile span {
+    font-size: calc(var(--s) * 13px);
+    color: var(--text-dim);
+  }
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 4px);
+  }
+  .step {
+    display: grid;
+    grid-template-columns: calc(var(--s) * 12px) calc(var(--s) * 84px) 1fr;
+    align-items: center;
+    gap: calc(var(--s) * 8px);
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 15px);
+    border-radius: calc(var(--s) * 4px);
+  }
+  .step.head {
+    font-size: calc(var(--s) * 12px);
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .step i {
+    width: calc(var(--s) * 12px);
+    height: calc(var(--s) * 12px);
+    border-radius: calc(var(--s) * 3px);
+  }
+  .step small {
+    font-size: calc(var(--s) * 13px);
+    color: var(--text-dim);
+  }
+  .step.now {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .step.t-good span {
+    color: var(--good);
+  }
+  .why {
+    margin: 0;
+    font-size: calc(var(--s) * 13px);
+    color: var(--text-dim);
+  }
+  /* the steps' tones, as the Calculator's charge bar draws them */
+  .t-climb {
+    --tone: color-mix(in srgb, var(--text) 22%, transparent);
+  }
+  .t-good {
+    --tone: color-mix(in srgb, var(--good) 75%, transparent);
+  }
+  .t-warn1 {
+    --tone: color-mix(in srgb, var(--bad) 40%, transparent);
+  }
+  .t-warn2 {
+    --tone: color-mix(in srgb, var(--bad) 70%, transparent);
+  }
+  .t-bad {
+    --tone: color-mix(in srgb, var(--bad) 90%, transparent);
+  }
+  .step i,
+  .bar i {
+    background: var(--tone);
+  }
+
+  .live {
+    padding: calc(var(--s) * 10px) calc(var(--s) * 12px);
+    gap: calc(var(--s) * 6px);
+  }
+  .live.lost {
+    opacity: 0.55;
+  }
+  .now {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 10px);
+  }
+  .do {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 8px);
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: calc(var(--s) * 34px);
     line-height: 1;
+    color: var(--h);
+  }
+  .do small {
+    font-size: calc(var(--s) * 16px);
+  }
+  .do svg {
+    width: calc(var(--s) * 18px);
+    height: calc(var(--s) * 14px);
+    fill: currentColor;
   }
   .h-up {
-    --h: color-mix(in srgb, var(--text) 88%, var(--warn) 12%);
+    --h: color-mix(in srgb, var(--text-strong) 90%, var(--warn) 10%);
   }
   .h-good {
     --h: var(--good);
@@ -108,76 +367,49 @@
   .h-warn {
     --h: color-mix(in srgb, var(--bad) 60%, var(--hue-apricot));
   }
-  .mark,
-  .do {
-    position: absolute;
-    white-space: nowrap;
-    /* the HUD sways a few px a tick: follow it smoothly */
-    transition:
-      left 0.12s linear,
-      top 0.12s linear;
-  }
-  .mark {
-    display: flex;
-    align-items: baseline;
-    gap: calc(var(--u) * 6.3px);
-    transform: translateY(-50%);
-    font-size: calc(var(--u) * 22px);
-  }
-  /* left of the arc: its right edge at the point */
-  .mark.inner {
-    transform: translate(-100%, -50%);
-  }
-  .mark svg {
-    width: 0.5em;
-    height: 0.66em;
-    flex: none;
-  }
-  .do {
+  .charge {
+    margin-left: auto;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: calc(var(--u) * 5.3px);
-    transform: translateX(-50%);
+    align-items: flex-end;
+    font-family: var(--font-mono);
+    line-height: 1.1;
   }
-  .do b {
-    font-size: calc(var(--u) * 32px);
-    font-weight: 700;
+  .charge b {
+    font-size: calc(var(--s) * 18px);
+    font-weight: 500;
+    color: var(--text-strong);
   }
-  .do .word {
-    font-size: calc(var(--u) * 18px);
+  .charge span {
+    font-size: calc(var(--s) * 11px);
+    color: var(--text-dim);
   }
-  .do svg {
-    width: calc(var(--u) * 21px);
-    height: calc(var(--u) * 15px);
-  }
-  svg {
-    fill: currentColor;
-    color: var(--h);
-    filter: drop-shadow(0 0 calc(var(--u) * 4.2px) var(--h)) blur(calc(var(--u) * 0.53px));
-  }
-  /* A filament in a glass tube: a wide glow of the hue, the bold letter as
-     the tube, the bold letter again as the hot filament. */
-  .tx {
+  .bar {
     position: relative;
-    display: inline-block;
+    height: calc(var(--s) * 8px);
+    margin-top: calc(var(--s) * 3px);
   }
-  .tx .gl,
-  .tx .fi {
+  .bar i {
     position: absolute;
-    left: 0;
     top: 0;
+    height: 100%;
+    box-shadow: inset calc(var(--s) * -1px) 0 0 color-mix(in srgb, var(--bg) 84%, transparent);
   }
-  .tx .gl {
-    color: var(--h);
-    filter: blur(calc(var(--u) * 6.3px));
+  .bar .ptr {
+    position: absolute;
+    top: calc(var(--s) * -3px);
+    width: calc(var(--s) * 2px);
+    height: calc(var(--s) * 14px);
+    background: var(--text-strong);
+    box-shadow: 0 0 calc(var(--s) * 4px) var(--text-strong);
   }
-  .tx .tu {
-    color: var(--h);
-    filter: blur(calc(var(--u) * 3.7px));
+  .next {
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 13px);
+    color: var(--text-dim);
   }
-  .tx .fi {
-    color: color-mix(in srgb, var(--h) 75%, var(--text-strong));
-    filter: blur(calc(var(--u) * 0.53px));
+  .next b {
+    font-weight: 500;
+    color: var(--text);
   }
 </style>

@@ -1,8 +1,8 @@
-// What the overlay's mining layer draws at the game's mining HUD (decision
-// 01a20dd2, board OverlayArc4): marks beside the CHARGE LEVEL arc where the
-// throttle changes next, and the instruction at the LASER readout. Pure
-// functions over the solve's steps (format.ts `steps`), the live charge and
-// the live throttle (overlay_mining.rs).
+// What the overlay's mining layer draws (decision 01a21715, board
+// Overlay2Panels): the steps as rows on the rock plate, and on the live
+// plate the instruction, the next change and the steps as a thin bar.
+// Pure functions over the solve's steps (format.ts `steps`), the live
+// charge and the live throttle (overlay_mining.rs).
 
 import type { GuideView } from "$lib/bindings";
 import type { Step, StepTone } from "./format";
@@ -30,32 +30,59 @@ const HUE: Record<StepTone, Hue> = {
   bad: "warn",
 };
 
-export interface Mark {
-  /** Charge share where it sits (the step's start). */
-  at: number;
-  label: string;
-  hue: Hue;
+/** One row of the rock plate's steps: from what charge to what charge,
+ *  which setting (shares of the charge, 0..1). */
+export interface StepRow {
+  from: number;
+  to: number;
+  /** "100%", "min", "off". */
+  value: string;
+  /** "hold" for the window's setting. */
+  word: string;
+  tone: StepTone;
 }
 
-function label(s: Setting): string {
-  return s.kind === "pct" ? String(s.pct) : s.kind;
+function valueOf(s: Setting): string {
+  return s.kind === "pct" ? `${s.pct}%` : s.kind;
 }
 
-/** A mark at each charge where the setting changes: not at the start, not
- *  between the window's two halves (one step on the bar), not at the
- *  overcharge (the game draws it). */
-export function marks(steps: Step[], g: GuideView): Mark[] {
+/** The steps as the plate lists them, up to the overcharge (the game draws
+ *  that): a setting per row, the window's two halves one row when both are
+ *  a percent (59 and 61: one setting to keep, the first). */
+export function stepRows(steps: Step[], g: GuideView): StepRow[] {
   if (g.balance === null) return [];
-  const out: Mark[] = [];
-  let prev: string | null = null;
+  const out: StepRow[] = [];
   for (const s of steps) {
+    if (s.tone === "bad") break;
     const set = settingOf(s.act);
-    const l = set ? label(set) : null;
-    if (s.from > 0 && s.half !== "high" && s.tone !== "bad" && l !== null && l !== prev)
-      out.push({ at: s.from, label: l, hue: HUE[s.tone] });
-    if (l !== null) prev = l;
+    if (!set) continue;
+    const prev = out.at(-1);
+    const value = valueOf(set);
+    if (prev && (prev.value === value || (s.half === "high" && set.kind === "pct" && prev.value.endsWith("%") && prev.tone === "good"))) {
+      prev.to = s.to;
+      continue;
+    }
+    out.push({ from: s.from, to: s.to, value, word: /^keep/i.test(s.act) ? "hold" : "", tone: s.tone });
   }
   return out;
+}
+
+/** The overcharge's start (1 when the guide finds none). */
+export function overchargeAt(steps: Step[]): number {
+  return steps.find((s) => s.tone === "bad")?.from ?? 1;
+}
+
+/** What changes next at `charge`: the next row's setting and where it
+ *  starts, or the overcharge on the last row; `null` past it. */
+export function nextChange(
+  rows: StepRow[],
+  over: number,
+  charge: number,
+): { value: string; at: number } | { overcharge: number } | null {
+  const i = rows.findIndex((r) => charge < r.to);
+  if (i < 0) return null;
+  const next = rows[i + 1];
+  return next ? { value: next.value, at: next.from } : { overcharge: over };
 }
 
 export interface Instruction {
