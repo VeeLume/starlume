@@ -143,7 +143,8 @@ fn beside(game: isize, front: isize) -> bool {
     let area = client.map(layer_area);
     let up = matches!((area, rect), (Some(area), Some(rect)) if !area.overlaps(&rect));
     if !up {
-        tracing::info!(?client, ?area, front = ?rect, "overlay hidden: a window covers the layers");
+        let class = platform::class_name(front);
+        tracing::info!(?client, ?area, front = ?rect, class, "overlay hidden: a window covers the layers");
     }
     up
 }
@@ -337,6 +338,9 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
                 }
                 true
             }
+            // Passing through Windows' switcher: nothing changes until a
+            // real window is in front.
+            None if platform::is_switcher(hwnd) => return,
             None => {
                 // Another window in front: up while the game stays visible
                 // where the layers draw, checked again as it moves.
@@ -599,13 +603,30 @@ mod platform {
     }
 
     /// The desktop or a taskbar: in front, it covers nothing.
-    pub fn is_shell(hwnd: isize) -> bool {
+    pub fn class_name(hwnd: isize) -> String {
         let mut buf = [0u16; 64];
         let len = unsafe { GetClassNameW(hwnd as HWND, buf.as_mut_ptr(), buf.len() as i32) };
-        let class = String::from_utf16_lossy(&buf[..len.max(0) as usize]);
+        String::from_utf16_lossy(&buf[..len.max(0) as usize])
+    }
+
+    pub fn is_shell(hwnd: isize) -> bool {
         matches!(
-            class.as_str(),
+            class_name(hwnd).as_str(),
             "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    }
+
+    /// Windows' own switching windows: the Alt+Tab view (Windows 11's
+    /// covers the monitor's work area and takes the foreground even on a
+    /// quick tab, 2026-11-28), Task View, and the staging window a
+    /// foreground change passes through.
+    pub fn is_switcher(hwnd: isize) -> bool {
+        matches!(
+            class_name(hwnd).as_str(),
+            "XamlExplorerHostIslandWindow"
+                | "MultitaskingViewFrame"
+                | "TaskSwitcherWnd"
+                | "ForegroundStaging"
         )
     }
 
@@ -788,6 +809,12 @@ mod platform {
     }
     pub fn is_shell(_: isize) -> bool {
         false
+    }
+    pub fn is_switcher(_: isize) -> bool {
+        false
+    }
+    pub fn class_name(_: isize) -> String {
+        String::new()
     }
     pub fn window_rect(_: isize) -> Option<Rect> {
         None
