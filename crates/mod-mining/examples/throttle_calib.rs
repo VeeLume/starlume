@@ -1,6 +1,7 @@
 //! Calibrate how the throttle readout's text is rendered: sweep the
-//! game's Audimat Mono faces, em sizes, glow blur and width stretch over
-//! frames of a recording, scored by the mean best match and by agreement
+//! game's Audimat Mono faces, em sizes, glow blur, width stretch and
+//! letter spacing (em; the HUD's layout data gives LetterSpacing 2 at
+//! 36 x 0.96 px, ~0.058 em) over frames of a recording, scored by the mean best match and by agreement
 //! with a reference series (the prototype's series2.csv).
 //!
 //! ```bash
@@ -69,9 +70,24 @@ fn main() {
     let scale = arc.as_ref().unwrap().scale();
     println!("{} frames, arc scale {scale:.3}", frames.len());
     let mut results = Vec::new();
-    for (fi, face) in faces.iter().enumerate() {
-        for px in [30u32, 31, 32, 33, 34] {
-            for blur in [0.6f32, 0.7, 0.85] {
+    // (face, spacing) pairs: each face as is and letter-spaced.
+    let spaced: Vec<(usize, f32, svc_capture::gfxfont::Font)> = faces
+        .iter()
+        .enumerate()
+        .flat_map(|(fi, f)| {
+            [0.0f32, 0.04, 0.058, 0.07].map(|t| {
+                let mut g = f.clone();
+                for gl in g.glyphs.values_mut() {
+                    gl.advance += t * 20480.0;
+                }
+                (fi, t, g)
+            })
+        })
+        .collect();
+    for (fi, track, face) in &spaced {
+        let (fi, track) = (*fi, *track);
+        for px in [28u32, 29, 30, 31, 32, 33] {
+            for blur in [0.7f32] {
                 for stretch in [1.0f32, 1.05, 1.1, 1.15] {
                     let look = ThrottleLook {
                         px: px as f32 * scale,
@@ -88,16 +104,16 @@ fn main() {
                             ok += (t.value as i32 == *want) as i32;
                         }
                     }
-                    results.push((ok, sum / frames.len() as f32, fi, px, blur, stretch));
+                    results.push((ok, sum / frames.len() as f32, fi, px, blur, stretch, track));
                 }
             }
         }
     }
     results.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
-    for r in results.iter().take(12) {
+    for r in results.iter().take(16) {
         println!(
-            "agree {:3}  mean score {:.3}  face {} px {} blur {} stretch {}",
-            r.0, r.1, r.2, r.3, r.4, r.5
+            "agree {:3}  mean score {:.3}  face {} px {} blur {} stretch {} spacing {}",
+            r.0, r.1, r.2, r.3, r.4, r.5, r.6
         );
     }
 }

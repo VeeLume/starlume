@@ -29,8 +29,8 @@ pub use guide::{Category, ClimbStep, JumpRow, ThrottleGuide, category, throttle_
 pub use hud::{
     Arc, Basis, Charge, NameKind, NameSet, PanelSpot, Phases, ScanReading, ScanRow, Search,
     THROTTLE_REF_PX, Throttle, ThrottleLook, ThrottleReader, load_scan_data, locate_panel,
-    panel_crop, probe_name_bands, read_scan, read_scan_in, read_scan_timed, readout_font,
-    scan_data_loaded,
+    panel_crop, probe_bands, probe_name_bands, read_scan, read_scan_in, read_scan_timed,
+    readout_font, scan_data_loaded,
 };
 pub use solve::{
     BackOff, BandSegment, Blast, CrewRow, CrewShip, Effect, EntryInput, Eval, GadgetRow, KitRow,

@@ -211,6 +211,17 @@ pub fn probe_name_bands(frame: &Frame, names: &NameSet) -> Vec<ProbedBand> {
         .collect()
 }
 
+/// Dev probe (examples/label_check): the brightness ink of `bands`
+/// (reference px from the MASS label's top-left), as the reader samples
+/// them; empty without a panel.
+#[doc(hidden)]
+pub fn probe_bands(frame: &Frame, bands: &[(f32, f32, f32, f32)]) -> Vec<Gray> {
+    let Some(Found { f, spot, .. }) = find(frame, false, &mut Phases::default()) else {
+        return Vec::new();
+    };
+    bands.iter().map(|&b| patch(&f.ink, &spot, b)).collect()
+}
+
 /// The first composition row's text top (reference px from the MASS
 /// label), from the ink row profile of the percent column under the bar.
 fn first_row(ink: &Gray, spot: &PanelSpot) -> Option<f32> {
