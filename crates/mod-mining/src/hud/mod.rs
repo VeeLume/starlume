@@ -569,7 +569,7 @@ fn read_scan_with(
     }
 
     // The rock is named after an ore it holds: its name line is matched
-    // letter-spaced, as the HUD sets it, and leans to the rows' ores.
+    // at its own (larger) size, as the HUD sets it, and leans to the rows' ores.
     let t = Instant::now();
     let held: Vec<String> = out.rows.iter().filter_map(|r| r.element.clone()).collect();
     out.rock_name = names

@@ -18,6 +18,10 @@ use svc_capture::gfxfont::Font;
 use svc_capture::vision::{Gray, Scorer, Template};
 use svc_data::{DataService, InstallRef};
 
+/// A rendering to try: its label size, kerning, and the (em size, extra
+/// spacing in em) pairs each ore is drawn at.
+type Rendering = (f32, bool, Vec<(f32, f32)>);
+
 /// Font units per em in the game's fonts.
 const EM: f32 = 20480.0;
 
@@ -78,17 +82,35 @@ fn main() {
     eprintln!("{} shots with a panel, {} ores", shots.len(), ores.len());
 
     let mut rows = Vec::new();
-    // A rendering is a set of spacings; an ore scores its best over them.
-    let mut grid: Vec<(f32, bool, Vec<f32>)> = Vec::new();
+    // A rendering is a set of (em size, spacing) pairs; an ore scores its
+    // best over them.
+    let mut grid: Vec<Rendering> = Vec::new();
     for px in [16.5f32, 17.0, 17.5] {
         for kern in [true, false] {
             for t in [0.030f32, 0.035, 0.040, 0.045, 0.050] {
-                grid.push((px, kern, vec![t]));
+                grid.push((px, kern, vec![(px, t)]));
             }
-            grid.push((px, kern, vec![0.035, 0.040, 0.045]));
-            grid.push((px, kern, vec![0.030, 0.035, 0.040, 0.045, 0.050]));
+            grid.push((px, kern, [0.035, 0.040, 0.045].map(|t| (px, t)).to_vec()));
+            grid.push((
+                px,
+                kern,
+                [0.030, 0.035, 0.040, 0.045, 0.050]
+                    .map(|t| (px, t))
+                    .to_vec(),
+            ));
         }
     }
+    // The data's size instead (21 px x the panel's ~0.875), untracked.
+    for px in [18.0f32, 18.2, 18.4, 18.6, 18.8] {
+        grid.push((px, false, vec![(px, 0.0)]));
+    }
+    // ... and a few sizes around it, as the tracked set absorbs scale error.
+    grid.push((18.4, false, [18.2, 18.4, 18.6].map(|p| (p, 0.0)).to_vec()));
+    grid.push((
+        18.4,
+        false,
+        [18.0, 18.2, 18.4, 18.6, 18.8].map(|p| (p, 0.0)).to_vec(),
+    ));
     for (px, kern, tracks) in grid {
         {
             {
@@ -98,7 +120,7 @@ fn main() {
                     .map(|o| {
                         tracks
                             .iter()
-                            .map(|&t| render(&font, o, px, kern, t))
+                            .map(|&(p, t)| render(&font, o, p, kern, t))
                             .collect()
                     })
                     .collect();
