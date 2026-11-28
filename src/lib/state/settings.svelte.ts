@@ -2,6 +2,7 @@
 // (enabled modules), the settings page, and onboarding never drift apart.
 
 import { commands, type AppSettings, type AppError } from "$lib/bindings";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 let _current = $state<AppSettings | null>(null);
 
@@ -12,6 +13,14 @@ export const settingsStore = {
 };
 
 /** Load the snapshot once (idempotent — later calls refresh it). */
+/** Follow changes made in another window (the overlay window follows the
+ *  Overlay page): update_settings pushes `settings:changed`. */
+export async function followSettings(): Promise<UnlistenFn> {
+  return listen<AppSettings>("settings:changed", (e) => {
+    _current = e.payload;
+  });
+}
+
 export async function loadSettings(): Promise<AppSettings> {
   _current = await commands.getSettings();
   return _current;

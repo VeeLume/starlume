@@ -8,11 +8,6 @@ export const commands = {
 async getSettings() : Promise<AppSettings> {
     return await TAURI_INVOKE("get_settings");
 },
-/**
- * Replace the settings snapshot: persist to disk, sync side effects
- * (autostart registration, the telemetry reader, the Game.log watcher), swap the in-memory copy. Returns the new
- * snapshot so the frontend stays consistent without a second call.
- */
 async updateSettings(settings: AppSettings) : Promise<Result<AppSettings, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_settings", { settings }) };
@@ -1934,10 +1929,20 @@ session_capture_budget_mb?: number;
 presence: PresenceSettings; 
 /**
  * The overlay over the game (`overlay.rs`, decision 01a20c94): one
- * click-through window shown while Star Citizen is in the foreground,
- * closed when the game ends. Default OFF. Unreleased: no layer yet.
+ * click-through window shown while Star Citizen can be seen, closed
+ * when the game ends. Default OFF. Its page is the sidebar's Overlay.
  */
 overlay_enabled: boolean; 
+/**
+ * Keep the overlay up while another window is in front beside the
+ * game (another screen, beside it). Off hides it whenever the game
+ * isn't in front. Default ON.
+ */
+overlay_keep_beside: boolean; 
+/**
+ * The mining layer's plates and what they show.
+ */
+overlay_mining: OverlayMiningSettings; 
 /**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
@@ -3817,6 +3822,34 @@ rocks: number;
  * Scans that didn't confirm, kept to label (this run).
  */
 kept: number }
+/**
+ * The mining layer's plates and what they show ([`AppSettings::overlay_mining`]).
+ * Facts are ids the overlay page lists; one it doesn't know is ignored.
+ */
+export type OverlayMiningSettings = { 
+/**
+ * The rock plate, right of SCAN RESULTS. Default ON.
+ */
+rock: boolean; 
+/**
+ * What the rock plate shows besides its status line: `verdict`,
+ * `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+ */
+rock_facts: string[]; 
+/**
+ * The live plate, under the LASER readout. Default ON.
+ */
+live: boolean; 
+/**
+ * What the live plate shows besides the instruction: `charge`, `bar`,
+ * `next`.
+ */
+live_facts: string[]; 
+/**
+ * Read only while seated in a ship that carries a mining laser (needs
+ * the telemetry stream; without it every vehicle reads). Default ON.
+ */
+ships_only: boolean }
 /**
  * The layer's state for the Overlay tab.
  */

@@ -132,7 +132,7 @@
           <span>
             <b>{layerOn ? "Overlay on, mining layer on" : !settings?.overlay_enabled ? "Overlay off" : "Mining layer off"}</b>
           </span>
-          <button class="btn" class:primary={!layerOn} onclick={() => goto("/settings/overlay")}>Settings</button>
+          <button class="btn" class:primary={!layerOn} onclick={() => goto("/overlay")}>Overlay settings</button>
         </div>
         {#if settings?.telemetry_enabled}
           <div class="c">

@@ -1,64 +1,357 @@
 <script lang="ts">
-  // The overlay window's page (overlay.rs, decision 01a20c94): transparent,
-  // click-through, over the game. The root layout renders it bare — no
-  // shell, no startup hydration. Layers draw here: the mining layer's two
-  // plates. A dev build's debug mode adds a stand-in card.
+  // The Overlay page (decision 01a21715, board OverlayPage on the Starlume
+  // Design canvas): the overlay over the game as a feature of its own, like
+  // Discord. Its switch and how it behaves beside other windows; a tab per
+  // layer, each with a preview of the game and its parts: the mining layer's
+  // two plates, each on or off, with the facts the player picks. Everything
+  // is AppSettings (overlay_*); the overlay window follows a change at once
+  // (settings:changed). The window itself is the /hud route.
+  import { Segmented, Settings, Switch } from "@veelume/ui";
+  import { goto } from "$app/navigation";
+  import type { OverlayDebugMode, OverlayMiningSettings } from "$lib/bindings";
+  import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
+  import { miningUi } from "$lib/state/mining.svelte";
+  import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
+  import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
   import { onMount } from "svelte";
-  import OverlayHud from "$lib/modules/mining/OverlayHud.svelte";
-  import { followMining, overlayStore } from "$lib/state/overlay.svelte";
-  import { settingsStore, loadSettings } from "$lib/state/settings.svelte";
 
-  onMount(() => {
-    document.documentElement.classList.add("overlay-window");
-    void loadSettings();
-    const stop = followMining();
-    return () => void stop.then((f) => f());
+  const settings = $derived(settingsStore.current);
+  const mining = $derived(settings?.overlay_mining);
+  let error = $state("");
+  let exeInput = $state("");
+
+  // Page-local UI state (frontend rule 1): the open layer and the zoom.
+  let layer = $state<"mining" | "nav" | "qt">("mining");
+  let zoom = $state<"whole" | "close">("whole");
+
+  onMount(async () => {
+    await loadSettings();
+    exeInput = settingsStore.current?.overlay_debug.exe ?? "";
   });
 
-  const debug = $derived(
-    import.meta.env.DEV ? settingsStore.current?.overlay_debug : undefined,
-  );
+  async function apply(patch: Parameters<typeof applySettings>[0]) {
+    error = "";
+    const err = await applySettings(patch);
+    if (err) error = err.message;
+  }
+  function applyMining(patch: Partial<OverlayMiningSettings>) {
+    if (!mining) return;
+    void apply({ overlay_mining: { ...mining, ...patch } });
+  }
+  function toggleFact(list: "rock_facts" | "live_facts", id: string) {
+    if (!mining) return;
+    const now = mining[list];
+    applyMining({ [list]: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] });
+  }
+  function toggleLayer(id: string, on: boolean) {
+    if (!settings) return;
+    const rest = (settings.overlay_layers ?? []).filter((l) => l !== id);
+    void apply({ overlay_layers: on ? [...rest, id] : rest });
+  }
+
+  const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
+  const shown = $derived(!!settings?.overlay_enabled && miningOn);
+
+  const BESIDE = [
+    { value: "keep", label: "Keep it up" },
+    { value: "hide", label: "Hide it" },
+  ];
+  const ZOOMS = [
+    { value: "whole", label: "Whole screen" },
+    { value: "close", label: "Close up" },
+  ];
+  const MODES: { value: OverlayDebugMode; label: string }[] = [
+    { value: "off", label: "Over the game" },
+    { value: "always", label: "Always" },
+    { value: "follow", label: "Over a program" },
+  ];
+  const LAYERS: { id: "mining" | "nav" | "qt"; label: string; later: boolean }[] = [
+    { id: "mining", label: "Mining", later: false },
+    { id: "nav", label: "Navigation", later: true },
+    { id: "qt", label: "Quantum exits", later: true },
+  ];
 </script>
 
-{#if overlayStore.phase}
-  <OverlayHud
-    phase={overlayStore.phase}
-    view={overlayStore.mining}
-    arc={overlayStore.arc}
-    live={overlayStore.live}
-  />
-{/if}
+<div class="ov-page">
+  <header class="ov-head">
+    <h1>Overlay</h1>
+    {#if settings}
+      <span class="ov-mark" class:on={settings.overlay_enabled}><i></i>{settings.overlay_enabled ? "Shows over the game" : "Off"}</span>
+    {/if}
+  </header>
 
-{#if debug && debug.mode !== "off"}
-  <div class="debug-card">
-    <span class="debug-title">Overlay</span>
-    <span class="debug-mode">
-      {debug.mode === "always" ? "debug: always shown" : `debug: over ${debug.exe}`}
-    </span>
-  </div>
-{/if}
+  {#if settings && mining}
+    <Settings.Section>
+      <Settings.Row
+        label="Show over the game"
+        hint="A click-through layer over Star Citizen while you can see the game. It closes when the game ends."
+      >
+        <Switch label="Show over the game" checked={settings.overlay_enabled} onchange={(v) => apply({ overlay_enabled: v })} />
+      </Settings.Row>
+      <Settings.Row
+        label="When another window is in front"
+        hint="On your other screen or beside the game. A window over the plates always hides them, and so does the game minimised."
+      >
+        <Segmented
+          options={BESIDE}
+          value={settings.overlay_keep_beside ? "keep" : "hide"}
+          onchange={(v) => apply({ overlay_keep_beside: v === "keep" })}
+        />
+      </Settings.Row>
+    </Settings.Section>
+
+    <div class="tabs" role="tablist" aria-label="Layers">
+      {#each LAYERS as l (l.id)}
+        <button role="tab" class="tab" class:active={layer === l.id} aria-selected={layer === l.id} onclick={() => (layer = l.id)}>
+          <i class="dot" class:on={l.id === "mining" && shown}></i>{l.label}{#if l.later}<span class="later">later</span>{/if}
+        </button>
+      {/each}
+    </div>
+
+    {#if layer === "mining"}
+      <div class="layer-head">
+        <span class="txt">
+          <b>Mining</b>
+          <span>Reads the game's scan panel and the charge, and solves the rock with your Calculator loadout.</span>
+        </span>
+        <button
+          class="btn"
+          onclick={() => {
+            miningUi.view = "calc";
+            void goto("/mining");
+          }}>Open the Calculator</button
+        >
+        <Switch label="Mining layer" checked={miningOn} onchange={(v) => toggleLayer("mining", v)} />
+      </div>
+
+      <div class="prev-bar">
+        <span class="label">Preview, a Golem on a 13,481 t copper rock</span>
+        <Segmented options={ZOOMS} value={zoom} onchange={(v) => (zoom = v as "whole" | "close")} />
+      </div>
+      <OverlayPreview settings={mining} on={shown} {zoom} />
+
+      <div class="parts">
+        <section class="part">
+          <div class="part-head">
+            <span class="txt"><b>Rock plate</b><span>Right of SCAN RESULTS. Changes once a scan.</span></span>
+            <Switch label="Rock plate" checked={mining.rock} onchange={(v) => applyMining({ rock: v })} />
+          </div>
+          <div class="facts">
+            <span class="fact on fixed">Status</span>
+            {#each ROCK_FACTS as f (f.id)}
+              <button class="fact" class:on={mining.rock_facts.includes(f.id)} aria-pressed={mining.rock_facts.includes(f.id)} onclick={() => toggleFact("rock_facts", f.id)}>{f.label}</button>
+            {/each}
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt"><b>Live plate</b><span>Under the LASER readout, where you look while breaking.</span></span>
+            <Switch label="Live plate" checked={mining.live} onchange={(v) => applyMining({ live: v })} />
+          </div>
+          <div class="facts">
+            <span class="fact on fixed">What to do now</span>
+            {#each LIVE_FACTS as f (f.id)}
+              <button class="fact" class:on={mining.live_facts.includes(f.id)} aria-pressed={mining.live_facts.includes(f.id)} onclick={() => toggleFact("live_facts", f.id)}>{f.label}</button>
+            {/each}
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt"><b>Where the plates sit</b><span>Beside the game's scan panel and laser readout, scaled to your screen.</span></span>
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>Only in mining ships</b>
+              <span>
+                {#if settings.telemetry_enabled}
+                  The game's telemetry tells it which ship you sit in.
+                {:else}
+                  Needs the game's telemetry, which is off: it reads in every vehicle.
+                {/if}
+              </span>
+            </span>
+            {#if settings.telemetry_enabled}
+              <Switch label="Only in mining ships" checked={mining.ships_only} onchange={(v) => applyMining({ ships_only: v })} />
+            {:else}
+              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+            {/if}
+          </div>
+        </section>
+      </div>
+    {:else}
+      <div class="soon">
+        <b>{layer === "nav" ? "Navigation" : "Quantum exits"}</b>
+        <span>Its own preview and parts come with the layer.</span>
+      </div>
+    {/if}
+
+    {#if import.meta.env.DEV}
+      <Settings.Section title="Debug (dev builds)">
+        <Settings.Row label="Show it" hint="Where the overlay shows instead of over the game.">
+          <Segmented
+            options={MODES}
+            value={settings.overlay_debug.mode}
+            onchange={(v) => apply({ overlay_debug: { ...settings.overlay_debug, mode: v as OverlayDebugMode } })}
+          />
+        </Settings.Row>
+        {#if settings.overlay_debug.mode === "follow"}
+          <Settings.Row label="Program" hint="Shown while this program's window is in front.">
+            <input
+              class="input"
+              placeholder="notepad.exe"
+              bind:value={exeInput}
+              onchange={() => apply({ overlay_debug: { ...settings.overlay_debug, exe: exeInput.trim() } })}
+            />
+          </Settings.Row>
+        {/if}
+      </Settings.Section>
+    {/if}
+
+    {#if error}<p class="error">{error}</p>{/if}
+  {/if}
+</div>
 
 <style>
-  .debug-card {
-    position: fixed;
-    top: 220px;
-    left: 40px;
+  .ov-page {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    gap: 14px;
+    max-width: 1040px;
   }
-  .debug-title {
-    font-family: var(--font-display);
-    font-weight: 700;
+  .ov-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 26px;
+  }
+  .ov-head h1 {
+    margin: 0;
+    line-height: 1;
+    letter-spacing: 0.02em;
+  }
+  .ov-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-small);
+    color: var(--text-dim);
+  }
+  .ov-mark i,
+  .tab .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-faint);
+  }
+  .ov-mark.on i,
+  .tab .dot.on {
+    background: var(--good);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .later {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    padding: 0 7px;
+  }
+  .layer-head,
+  .part-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .txt b {
+    font-weight: 500;
     color: var(--text-strong);
   }
-  .debug-mode {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
+  .txt span {
+    font-size: var(--text-small);
     color: var(--text-dim);
+  }
+  .prev-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .prev-bar .label {
+    flex: 1;
+    margin: 0;
+  }
+  .parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .part {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .fact {
+    all: unset;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    font-size: var(--text-small);
+    color: var(--text-dim);
+  }
+  .fact.on {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    background: var(--accent-fill-faint);
+    color: var(--text-strong);
+  }
+  .fact.fixed {
+    cursor: default;
+    opacity: 0.8;
+  }
+  .fact:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .soon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 280px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text-dim);
+  }
+  .soon b {
+    font-family: var(--font-display);
+    color: var(--text-strong);
+  }
+  .error {
+    color: var(--bad);
   }
 </style>

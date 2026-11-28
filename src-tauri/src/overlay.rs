@@ -305,6 +305,12 @@ fn sync_main(app: &AppHandle) {
 
 /// A window came to the foreground (the hook, on the main thread).
 fn on_foreground(app: &AppHandle, hwnd: isize) {
+    let keep_beside = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .unwrap()
+        .overlay_keep_beside;
     // Never the overlay itself (it can't be activated); should it come
     // through anyway, hiding it here would only flicker it.
     if app
@@ -345,7 +351,7 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
                 // Another window in front: up while the game stays visible
                 // where the layers draw, checked again as it moves.
                 let game = if live.pid.is_some() { live.window } else { 0 };
-                live.wanted = beside(game, hwnd);
+                live.wanted = keep_beside && beside(game, hwnd);
                 live.front = hwnd;
                 platform::unhook(std::mem::take(&mut live.moves));
                 if game != 0
@@ -368,7 +374,13 @@ fn on_moved(app: &AppHandle, hwnd: isize) {
         if live.front == 0 || live.front != hwnd {
             return;
         }
-        let up = live.pid.is_some() && beside(live.window, hwnd);
+        let keep_beside = app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .unwrap()
+            .overlay_keep_beside;
+        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd);
         if up == live.wanted {
             return;
         }
@@ -463,7 +475,7 @@ fn show_quietly(window: &tauri::WebviewWindow) {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("overlay".into()))
+    let window = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("hud".into()))
         .title("Starlume overlay")
         .visible(false)
         .decorations(false)

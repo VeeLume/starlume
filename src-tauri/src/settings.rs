@@ -4,6 +4,7 @@
 //! page edits.
 
 use tauri::AppHandle;
+use tauri::Emitter;
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::AppState;
@@ -136,9 +137,15 @@ pub struct AppSettings {
     /// needs `online_enabled`. Off by default.
     pub presence: PresenceSettings,
     /// The overlay over the game (`overlay.rs`, decision 01a20c94): one
-    /// click-through window shown while Star Citizen is in the foreground,
-    /// closed when the game ends. Default OFF. Unreleased: no layer yet.
+    /// click-through window shown while Star Citizen can be seen, closed
+    /// when the game ends. Default OFF. Its page is the sidebar's Overlay.
     pub overlay_enabled: bool,
+    /// Keep the overlay up while another window is in front beside the
+    /// game (another screen, beside it). Off hides it whenever the game
+    /// isn't in front. Default ON.
+    pub overlay_keep_beside: bool,
+    /// The mining layer's plates and what they show.
+    pub overlay_mining: crate::overlay_mining::OverlayMiningSettings,
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
@@ -242,6 +249,8 @@ impl Default for AppSettings {
             session_capture_budget_mb: default_capture_budget(),
             presence: PresenceSettings::default(),
             overlay_enabled: false,
+            overlay_keep_beside: true,
+            overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
             overlay_debug: crate::overlay::OverlayDebug::default(),
             overlay_layers: default_overlay_layers(),
         }
@@ -368,6 +377,9 @@ pub(crate) fn get_settings(state: tauri::State<'_, AppState>) -> AppSettings {
 /// Replace the settings snapshot: persist to disk, sync side effects
 /// (autostart registration, the telemetry reader, the Game.log watcher), swap the in-memory copy. Returns the new
 /// snapshot so the frontend stays consistent without a second call.
+/// Pushed to every window after a change ([`update_settings`]).
+pub(crate) const SETTINGS_EVENT: &str = "settings:changed";
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn update_settings(
@@ -397,6 +409,8 @@ pub(crate) fn update_settings(
     }
     settings.save()?;
     *state.settings.lock().unwrap() = settings.clone();
+    // Other windows (the overlay's) follow the change.
+    let _ = app.emit(SETTINGS_EVENT, &settings);
     // The change may have opened the dev tracker's gate or enabled it.
     crate::devtracker::nudge();
     crate::patchnotes::nudge();

@@ -104,6 +104,39 @@ const THROTTLE_QUORUM: usize = 3;
 /// (the recordings read 0.84 on average).
 const THROTTLE_SCORE: f32 = 0.6;
 
+/// The mining layer's plates and what they show ([`AppSettings::overlay_mining`]).
+/// Facts are ids the overlay page lists; one it doesn't know is ignored.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(default)]
+pub struct OverlayMiningSettings {
+    /// The rock plate, right of SCAN RESULTS. Default ON.
+    pub rock: bool,
+    /// What the rock plate shows besides its status line: `verdict`,
+    /// `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+    pub rock_facts: Vec<String>,
+    /// The live plate, under the LASER readout. Default ON.
+    pub live: bool,
+    /// What the live plate shows besides the instruction: `charge`, `bar`,
+    /// `next`.
+    pub live_facts: Vec<String>,
+    /// Read only while seated in a ship that carries a mining laser (needs
+    /// the telemetry stream; without it every vehicle reads). Default ON.
+    pub ships_only: bool,
+}
+
+impl Default for OverlayMiningSettings {
+    fn default() -> Self {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        Self {
+            rock: true,
+            rock_facts: ids(&["verdict", "mass", "time", "scu", "heaviest", "steps"]),
+            live: true,
+            live_facts: ids(&["charge", "bar", "next"]),
+            ships_only: true,
+        }
+    }
+}
+
 /// What the mining layer shows: the panel as read and how to crack it.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -1002,6 +1035,15 @@ fn step(
     out
 }
 
+fn ships_only(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .settings
+        .lock()
+        .unwrap()
+        .overlay_mining
+        .ships_only
+}
+
 /// Where the scan panel was last seen, kept across sessions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SavedSpot {
@@ -1168,6 +1210,7 @@ async fn run(app: AppHandle) {
             Showing::Debug => false,
             // By the stream: not seated in a vehicle, or in one without a
             // mining laser. No stream: nothing is ruled out.
+            Showing::Game if !ships_only(&app) => false,
             Showing::Game => match crate::telemetry::seat() {
                 None => false,
                 Some(None) => true,
@@ -1559,5 +1602,17 @@ mod tests {
         let old: crate::settings::AppSettings =
             serde_json::from_str(r#"{"online_enabled": false}"#).unwrap();
         assert_eq!(old.overlay_layers, vec![LAYER.to_string()]);
+    }
+
+    #[test]
+    fn old_settings_get_both_plates_and_keep_the_overlay_beside() {
+        let old: crate::settings::AppSettings =
+            serde_json::from_str(r#"{"overlay_enabled": true}"#).unwrap();
+        assert!(old.overlay_keep_beside);
+        let m = old.overlay_mining;
+        assert!(m.rock && m.live && m.ships_only);
+        assert!(m.rock_facts.iter().any(|f| f == "steps"));
+        assert!(!m.rock_facts.iter().any(|f| f == "composition"));
+        assert_eq!(m.live_facts, vec!["charge", "bar", "next"]);
     }
 }
