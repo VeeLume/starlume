@@ -9,6 +9,14 @@
 //! from the user's own `fonts_en.gfx`. Each candidate is rendered once at
 //! the reference scale and slid over the name band; the best match names
 //! it, and the runner-up stays for the cross-checks.
+//!
+//! The rock's own name (above MASS) is the same font and size but set
+//! wider than the rows: unkerned, with extra letter spacing that also
+//! varies a little with the panel's fitted scale. Rendered like a row it
+//! matched no ore better than ~0.4 and the read wandered between ores of
+//! the same shape; each ore therefore also gets a few letter-spaced
+//! renderings for that band (fitted on 72 labelled shots: copper,
+//! laranite, ice, torite).
 
 use svc_capture::gfxfont::Font;
 use svc_capture::vision::{Gray, Scorer, Template};
@@ -20,6 +28,15 @@ use crate::catalog::Catalog;
 /// glow blur, calibrated on normal captures.
 const PX: f32 = 17.0;
 const BLUR: f32 = 0.6;
+/// The rock name's extra letter spacing, in em: the fitted spacing (0.04)
+/// and its neighbours, which absorb the panel scale's fit error. Each ore
+/// scores its best of them.
+const ROCK_TRACKS: [f32; 5] = [0.030, 0.035, 0.040, 0.045, 0.050];
+/// Font units per em in the game's DefineFont3 fonts (1024 x 20 twips).
+const FONT_EM: f32 = 20480.0;
+/// Among rock names within this score of the best, an ore the composition
+/// rows list wins (the rock is named after an ore it holds).
+const ROCK_PREFER: f32 = 0.05;
 
 /// The localisation keys of the panel's fixed words.
 const INERT_KEY: &str = "hud_mining_empty_elements";
@@ -47,6 +64,9 @@ pub struct NameEntry {
     /// `t` prepared for each name band's size (cropped to the band, as a
     /// slide over it compares): `None` where nothing of it has shape.
     prepared: Vec<((usize, usize), Option<Template>)>,
+    /// Ores only: the rock-name renderings (one per [`ROCK_TRACKS`]),
+    /// prepared for the rock band.
+    rock: Vec<Option<Template>>,
 }
 
 impl NameEntry {
@@ -89,6 +109,18 @@ impl NameSet {
     /// key, through `locale`), the inert row and the difficulty labels.
     pub fn build(font: &Font, catalog: &Catalog, locale: &LocaleMap) -> Self {
         let mut entries = Vec::new();
+        let spaced: Vec<Font> = ROCK_TRACKS
+            .iter()
+            .map(|&track| {
+                let mut f = font.clone();
+                f.kerning.clear();
+                for g in f.glyphs.values_mut() {
+                    g.advance += track * FONT_EM;
+                }
+                f
+            })
+            .collect();
+        let (rw, rh) = super::rock_band_size();
         let mut push = |kind: NameKind, text: String| {
             let up = text.trim().to_uppercase();
             if up.is_empty() {
@@ -99,11 +131,20 @@ impl NameSet {
                 .into_iter()
                 .map(|(w, h)| ((w, h), prepare(&t, w, h)))
                 .collect();
+            let rock = if matches!(kind, NameKind::Element(_)) {
+                spaced
+                    .iter()
+                    .map(|f| prepare(&f.render(&up, PX, 1.0).blur(BLUR).padded(1), rw, rh))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             entries.push(NameEntry {
                 kind,
                 text: up,
                 t,
                 prepared,
+                rock,
             });
         };
         for (id, key) in &catalog.element_keys {
@@ -148,6 +189,80 @@ impl NameSet {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// The rock's name on the rock band: the best letter-spaced ore, except
+    /// that an ore in `held` (the composition rows' ores) within
+    /// [`ROCK_PREFER`] of it wins.
+    pub fn best_rock(&self, band: &Gray, held: &[String]) -> Option<NameMatch> {
+        let mut scored = self.rock_scored(band);
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let top = scored.first()?.1;
+        let is_held = |i: usize| match &self.entries[i].kind {
+            NameKind::Element(id) => held.contains(id),
+            _ => false,
+        };
+        let pick = scored
+            .iter()
+            .position(|&(i, s)| is_held(i) && top - s <= ROCK_PREFER)
+            .unwrap_or(0);
+        let (best, score) = scored[pick];
+        let alt = scored
+            .iter()
+            .enumerate()
+            .find(|(k, _)| *k != pick)
+            .map(|(_, a)| *a);
+        Some(NameMatch {
+            best,
+            score,
+            alt: alt.map(|a| a.0),
+            margin: alt.map_or(1.0, |a| score - a.1),
+        })
+    }
+
+    /// Each ore's best letter-spaced score on the rock band.
+    fn rock_scored(&self, band: &Gray) -> Vec<(usize, f32)> {
+        let scorer = Scorer::new(band);
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.rock.is_empty())
+            .map(|(i, e)| {
+                let s = e
+                    .rock
+                    .iter()
+                    .map(|t| slide(&scorer, t.clone()))
+                    .fold(0.0f32, f32::max);
+                (i, s)
+            })
+            .collect()
+    }
+
+    /// Every ore's letter-spaced score on the rock band, best first (dev
+    /// probe).
+    #[doc(hidden)]
+    pub fn rock_scores(&self, band: &Gray) -> Vec<(String, f32)> {
+        let mut s: Vec<(String, f32)> = self
+            .rock_scored(band)
+            .into_iter()
+            .map(|(i, v)| (self.entries[i].text.clone(), v))
+            .collect();
+        s.sort_by(|a, b| b.1.total_cmp(&a.1));
+        s
+    }
+
+    /// Every ore's score on a band, best first (dev probe).
+    #[doc(hidden)]
+    pub fn scores(&self, band: &Gray) -> Vec<(String, f32)> {
+        let scorer = Scorer::new(band);
+        let mut s: Vec<(String, f32)> = self
+            .entries
+            .iter()
+            .filter(|e| matches!(e.kind, NameKind::Element(_)))
+            .map(|e| (e.text.clone(), slide(&scorer, e.template(band.w, band.h))))
+            .collect();
+        s.sort_by(|a, b| b.1.total_cmp(&a.1));
+        s
     }
 
     /// The best candidate (of those `want` accepts) for a name band

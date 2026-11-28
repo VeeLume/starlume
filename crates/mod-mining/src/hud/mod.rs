@@ -133,6 +133,10 @@ const NAME_BANDS: [Band; 3] = [ROCK_NAME, DIFFICULTY, ROW_NAME];
 pub(crate) fn name_band_sizes() -> [(usize, usize); 3] {
     NAME_BANDS.map(|(l, t, r, b)| ((r - l) as usize, (b - t) as usize))
 }
+pub(crate) fn rock_band_size() -> (usize, usize) {
+    let (l, t, r, b) = ROCK_NAME;
+    ((r - l) as usize, (b - t) as usize)
+}
 const ROW_QUAL: Band = (205.0, 0.0, 262.0, 20.0);
 /// Head-tracking tilts tried when the upright frame has no panel.
 const TILTS: [f32; 4] = [-8.0, 8.0, -16.0, 16.0];
@@ -177,6 +181,34 @@ pub fn panel_crop(frame: &Frame, spot: &PanelSpot) -> Frame {
         let tilted = rotate_frame(frame, spot.angle);
         tilted.crop(frame_rect(spot, band, &tilted))
     }
+}
+
+/// A probed name band: its label, the band, every ore's score.
+#[doc(hidden)]
+pub type ProbedBand = (&'static str, Gray, Vec<(String, f32)>);
+
+/// Dev probe (examples/name_probe): for a frame, the rock-name band and the
+/// first composition row's name band as the reader samples them, each with
+/// every ore candidate's score, best first.
+#[doc(hidden)]
+pub fn probe_name_bands(frame: &Frame, names: &NameSet) -> Vec<ProbedBand> {
+    let Some(Found { f, spot, .. }) = find(frame, false, &mut Phases::default()) else {
+        return Vec::new();
+    };
+    let row0 = first_row(&f.ink, &spot).unwrap_or(ROW0) - 6.0;
+    let row = (ROW_NAME.0, ROW_NAME.1 + row0, ROW_NAME.2, ROW_NAME.3 + row0);
+    [("rock", ROCK_NAME), ("row1", row)]
+        .into_iter()
+        .map(|(label, band)| {
+            let p = patch(&f.ink, &spot, band);
+            let scores = if label == "rock" {
+                names.rock_scores(&p)
+            } else {
+                names.scores(&p)
+            };
+            (label, p, scores)
+        })
+        .collect()
 }
 
 /// The first composition row's text top (reference px from the MASS
@@ -446,15 +478,8 @@ fn read_scan_with(
     out.mass = mass.as_ref().and_then(Number::value);
     out.resistance = resist.as_ref().and_then(Number::value);
     out.instability = instab.as_ref().and_then(Number::value);
-    // The rock is named after its main ore; the difficulty is one of the
-    // forecast labels.
+    // The difficulty is one of the forecast labels.
     let t = Instant::now();
-    out.rock_name = names
-        .best(&patch(&f.ink, &spot, ROCK_NAME), |k| {
-            matches!(k, NameKind::Element(_))
-        })
-        .filter(|m| m.score >= NAME_MIN)
-        .map(|m| names.get(m.best).text.clone());
     out.difficulty = names
         .best(&patch(&f.ink, &spot, DIFFICULTY), |k| {
             *k == NameKind::Difficulty
@@ -542,6 +567,16 @@ fn read_scan_with(
     if out.rows.is_empty() {
         out.notes.push("no composition rows read".into());
     }
+
+    // The rock is named after an ore it holds: its name line is matched
+    // letter-spaced, as the HUD sets it, and leans to the rows' ores.
+    let t = Instant::now();
+    let held: Vec<String> = out.rows.iter().filter_map(|r| r.element.clone()).collect();
+    out.rock_name = names
+        .best_rock(&patch(&f.ink, &spot, ROCK_NAME), &held)
+        .filter(|m| m.score >= NAME_MIN)
+        .map(|m| names.get(m.best).text.clone());
+    ph.names_ms += ms(t);
 
     // Check 1: the composition adds up.
     let fix = check::composition(
