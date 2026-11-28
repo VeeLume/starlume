@@ -22,7 +22,8 @@ const EM: f32 = 20480.0;
 
 /// The labels, and their bands (reference px from the MASS label's
 /// top-left; generous, the template slides).
-const LABELS: [(&str, (f32, f32, f32, f32)); 3] = [
+type Band = (f32, f32, f32, f32);
+const LABELS: [(&str, Band); 3] = [
     ("MASS:", (-6.0, -6.0, 110.0, 24.0)),
     ("RESIST.:", (-6.0, 22.0, 125.0, 52.0)),
     ("INSTAB.:", (-6.0, 50.0, 125.0, 80.0)),
@@ -58,7 +59,7 @@ fn main() {
         faces.push(("Blender Pro Bold".into(), f.clone()));
     }
     mod_mining::load_scan_data(Path::new("no-own-scan.bin")).expect("scan.bin");
-    let bands: Vec<(f32, f32, f32, f32)> = LABELS.iter().map(|l| l.1).collect();
+    let bands: Vec<Band> = LABELS.iter().map(|l| l.1).collect();
     let mut shots: Vec<Vec<Gray>> = Vec::new();
     for shot in std::env::args().skip(1) {
         let b = probe_bands(&Frame::open(Path::new(&shot)).expect("image"), &bands);
@@ -100,9 +101,7 @@ fn main() {
             per[0], per[1], per[2]
         );
     }
-    for want in ["Blender Pro Bold"] {
-        if let Some((m, _, name, px, track)) = rows.iter().find(|r| r.2 == want) {
-            println!("best {name}: {m:.3} at px {px} spacing {track}");
-        }
+    if let Some((m, _, name, px, track)) = rows.iter().find(|r| r.2 == "Blender Pro Bold") {
+        println!("best {name}: {m:.3} at px {px} spacing {track}");
     }
 }
