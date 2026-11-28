@@ -133,15 +133,19 @@ impl Rect {
 /// desktop and the taskbar never count).
 fn beside(game: isize, front: isize) -> bool {
     if game == 0 || platform::minimized(game) {
+        tracing::info!(game, "overlay hidden: the game is minimised or gone");
         return false;
     }
     if platform::is_shell(front) {
         return true;
     }
-    match (platform::client_rect(game), platform::window_rect(front)) {
-        (Some(client), Some(rect)) => !layer_area(client).overlaps(&rect),
-        _ => false,
+    let (client, rect) = (platform::client_rect(game), platform::window_rect(front));
+    let area = client.map(layer_area);
+    let up = matches!((area, rect), (Some(area), Some(rect)) if !area.overlaps(&rect));
+    if !up {
+        tracing::info!(?client, ?area, front = ?rect, "overlay hidden: a window covers the layers");
     }
+    up
 }
 
 /// A monitor's rectangle in physical pixels.
@@ -265,9 +269,18 @@ fn sync_main(app: &AppHandle) {
         live.target = target.clone();
         live.pid = None;
         live.wanted = false;
-        live.loaded = false;
+        if target == Target::Off {
+            live.loaded = false;
+        }
     }
-    close(app);
+    // Off closes it; another target keeps the window (hidden) and its
+    // loaded page: a close here is async, and the show below found the
+    // dying window, so switching to Always showed nothing (2026-11-28).
+    if target == Target::Off {
+        close(app);
+    } else {
+        apply(app, false);
+    }
     match target {
         Target::Off => {}
         Target::Always => {

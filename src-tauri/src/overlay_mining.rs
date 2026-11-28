@@ -1002,6 +1002,53 @@ fn step(
     out
 }
 
+/// Where the scan panel was last seen, kept across sessions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct SavedSpot {
+    x: f32,
+    y: f32,
+    scale: f32,
+    angle: f32,
+}
+
+fn spot_path() -> std::path::PathBuf {
+    app_kit::app_data_root()
+        .join("mining")
+        .join("overlay-panel.json")
+}
+
+fn load_spot() -> Option<PanelSpot> {
+    let s: Option<SavedSpot> = app_kit::load_json(&spot_path());
+    s.filter(|s| s.scale > 0.0).map(|s| PanelSpot {
+        x: s.x,
+        y: s.y,
+        scale: s.scale,
+        score: 0.0,
+        parts: 0,
+        angle: s.angle,
+    })
+}
+
+fn save_spot(spot: &PanelSpot) {
+    let s = SavedSpot {
+        x: spot.x,
+        y: spot.y,
+        scale: spot.scale,
+        angle: spot.angle,
+    };
+    if let Err(e) = app_kit::save_json(&spot_path(), &Some(s)) {
+        tracing::debug!("overlay mining: the panel's spot not kept: {e}");
+    }
+}
+
+/// Moved enough to write the kept spot again (the HUD sways a few px).
+fn moved_far(a: &PanelSpot, b: &PanelSpot) -> bool {
+    (a.x - b.x).abs() > 24.0
+        || (a.y - b.y).abs() > 24.0
+        || (a.scale - b.scale).abs() > 0.02
+        || a.angle != b.angle
+}
+
 /// The last arc traced, and the panel spot it was traced from: the arc keeps
 /// its place and size against the panel within a session, so a retrace that
 /// fails (the separator washes out to white against a sunlit background,
@@ -1086,7 +1133,10 @@ async fn run(app: AppHandle) {
     // there on every scan read (about 20 ms), as it comes back in the same
     // place; the whole frame only as the backed-off fallback (a scan waited
     // over 10 s for it, 2026-11-25).
-    let mut last_seen: Option<PanelSpot> = None;
+    // Kept across sessions: the first scan after a flight found it only
+    // through the backed-off whole-frame search (up to a minute,
+    // 2026-11-28); the HUD keeps its place between sessions.
+    let mut last_seen: Option<PanelSpot> = (!has_recorded).then(load_spot).flatten();
     let (mut tick, mut misses) = (0u32, 0u32);
     let mut acquire = Acquire::default();
     let mut last: Option<String> = None;
@@ -1113,7 +1163,9 @@ async fn run(app: AppHandle) {
         let debug = showing == Showing::Debug && has_recorded;
         let gated = match showing {
             Showing::Off | Showing::Waiting => true,
-            Showing::Debug => !debug,
+            // A stand-in reads its recording, or the game when it runs
+            // (debug Always with no recording: the plates over the game).
+            Showing::Debug => false,
             // By the stream: not seated in a vehicle, or in one without a
             // mining laser. No stream: nothing is ruled out.
             Showing::Game => match crate::telemetry::seat() {
@@ -1217,6 +1269,9 @@ async fn run(app: AppHandle) {
         match reading.panel {
             Some(spot) => {
                 hint = Some(spot);
+                if !has_recorded && last_seen.is_none_or(|l| moved_far(&l, &spot)) {
+                    save_spot(&spot);
+                }
                 last_seen = Some(spot);
                 acquire = Acquire::default();
                 misses = 0;
