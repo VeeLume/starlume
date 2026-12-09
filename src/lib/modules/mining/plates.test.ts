@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLE, statusOf, titleOre } from "./plates";
+import { EXAMPLE, fadeTile, statusOf, titleOre } from "./plates";
 
 describe("the mining plates", () => {
   it("say what the layer waits for", () => {
@@ -10,6 +10,13 @@ describe("the mining plates", () => {
     // the game's own scan came back all inert: say so, not "can't read"
     expect(statusOf({ kind: "incomplete" }).text).toContain("scan again");
     expect(statusOf({ kind: "shown", at: 0 }).text).toBe("Checked");
+  });
+
+  it("say where the power fades only for a rock the lasers are too strong for", () => {
+    const range = { fullM: 40, zeroM: 45, powerShare: 1, backOff: null };
+    expect(fadeTile(range, true)).toEqual({ value: "40–45 m", label: "back off, power fades" });
+    expect(fadeTile(range, false)).toBeNull();
+    expect(fadeTile(null, true)).toBeNull();
   });
 
   it("write an ore as a name", () => {

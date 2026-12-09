@@ -4,7 +4,7 @@
 // (OverlayHud) and the Overlay page's preview (OverlayPreview) draw the
 // same parts from it.
 
-import type { OverlayMiningPhase, OverlayMiningView } from "$lib/bindings";
+import type { OverlayMiningPhase, OverlayMiningView, RangeAdviceView } from "$lib/bindings";
 import { difficulty, int, oreName, secs, steps as stepsOf, TONE_HUE } from "./format";
 import { type Instruction, nextChange, overchargeAt, type StepRow, stepRows } from "./overlayHud";
 
@@ -97,6 +97,16 @@ export function breaks(view: OverlayMiningView): boolean {
   return !!y && y.guide.balance !== null && !!y.eval.difficulty;
 }
 
+/** Where the lasers lose their power, for a rock they are too strong for:
+ *  backing off is how such a rock is cracked without an overcharge, and the
+ *  throttle alone doesn't say it (playtest 2026-12-09). The band is the
+ *  game's (full power up to its start, none from its end), not a distance
+ *  the model picked. */
+export function fadeTile(range: RangeAdviceView | null, tooMuchPower: boolean): { value: string; label: string } | null {
+  if (!range || !tooMuchPower || range.zeroM <= range.fullM) return null;
+  return { value: `${int(range.fullM)}–${int(range.zeroM)} m`, label: "back off, power fades" };
+}
+
 /** What the rock plate shows of `view`, the facts in `facts` only. */
 export function rockFacts(view: OverlayMiningView, facts: ReadonlySet<string>): RockFacts {
   const r = view.reading;
@@ -110,6 +120,8 @@ export function rockFacts(view: OverlayMiningView, facts: ReadonlySet<string>): 
   if (e && report) {
     if (!can) tiles.push({ value: int(Math.max(0, e.need - e.power)), label: "power short" });
     if (can && d && facts.has("time")) tiles.push({ value: secs(d.medianTimeS), label: "to crack" });
+    const fade = can && y ? fadeTile(y.range, y.guide.tooMuchPower) : null;
+    if (fade) tiles.push(fade);
     if (facts.has("scu")) tiles.push({ value: report.rock.scu.toFixed(1), label: "SCU" });
     if (facts.has("heaviest") || !can) tiles.push({ value: `${int(e.margin * report.rock.mass)} t`, label: "heaviest you break" });
   }

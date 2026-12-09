@@ -109,6 +109,16 @@ const ARC_SIZE_SLACK: f32 = 0.15;
 /// them must have read.
 const THROTTLE_RUN: usize = 5;
 const THROTTLE_QUORUM: usize = 3;
+/// A charge read as nothing right after one of at least [`CHARGE_HELD_FROM`]
+/// is glare on the arc (the laser's flare, a bright rock behind it), not
+/// the charge: a real one drains, it doesn't vanish between two reads. The
+/// last charge stands for this long; a crack or the beam cut shows that
+/// much late. On a 1,831 t rock 3 of 4 reads were such zeros, 24 flips in
+/// 42 s, each putting the plan's first step on the plate (playtest
+/// 2026-12-09).
+const CHARGE_HOLD: Duration = Duration::from_secs(2);
+const CHARGE_HELD_FROM: f32 = 0.10;
+const CHARGE_GONE: f32 = 0.01;
 /// A throttle reading matching the rendered value this well is taken
 /// (the recordings read 0.84 on average).
 const THROTTLE_SCORE: f32 = 0.6;
@@ -799,6 +809,31 @@ struct Live {
     last_throttle: Option<mod_mining::Throttle>,
     /// The last throttle readings, newest last.
     recent: VecDeque<Option<u8>>,
+    charge: SteadyCharge,
+}
+
+/// The charge as shown: the read one, but for a fall to nothing no charge
+/// makes ([`CHARGE_HOLD`]).
+#[derive(Default)]
+struct SteadyCharge {
+    last: f32,
+    /// Since when a vanished charge is held.
+    held: Option<std::time::Instant>,
+}
+
+impl SteadyCharge {
+    fn take(&mut self, read: f32, now: std::time::Instant) -> f32 {
+        if read >= CHARGE_GONE {
+            self.held = None;
+        } else if self.last >= CHARGE_HELD_FROM {
+            let since = *self.held.get_or_insert(now);
+            if now.duration_since(since) < CHARGE_HOLD {
+                return self.last;
+            }
+        }
+        self.last = read;
+        read
+    }
 }
 
 impl Live {
@@ -813,6 +848,7 @@ impl Live {
             throttle,
             last_throttle: None,
             recent: VecDeque::new(),
+            charge: SteadyCharge::default(),
         }
     }
 
@@ -852,7 +888,7 @@ impl Live {
         }
         self.recent.push_back(t);
         OverlayMiningLive {
-            charge: c.share,
+            charge: self.charge.take(c.share, std::time::Instant::now()),
             throttle: median(&self.recent),
             shift: [c.shift.0, c.shift.1],
         }
@@ -1743,6 +1779,26 @@ mod tests {
             *p += 1.77;
         }
         assert!(another_rock(&card, &next));
+    }
+
+    #[test]
+    fn a_charge_that_vanishes_is_held_then_let_go() {
+        let t0 = std::time::Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut c = SteadyCharge::default();
+        assert_eq!(c.take(0.0, at(0)), 0.0);
+        assert_eq!(c.take(0.62, at(125)), 0.62);
+        // glare: zeros between real reads keep the last charge
+        assert_eq!(c.take(0.0, at(250)), 0.62);
+        assert_eq!(c.take(0.0, at(1500)), 0.62);
+        assert_eq!(c.take(0.64, at(1625)), 0.64);
+        // the rock cracked: nothing for two seconds is nothing
+        assert_eq!(c.take(0.0, at(2000)), 0.64);
+        assert_eq!(c.take(0.0, at(4100)), 0.0);
+        assert_eq!(c.take(0.0, at(4200)), 0.0);
+        // a small charge may drain to nothing between reads
+        assert_eq!(c.take(0.06, at(5000)), 0.06);
+        assert_eq!(c.take(0.0, at(5125)), 0.0);
     }
 
     #[test]
