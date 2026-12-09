@@ -9,7 +9,9 @@
 //! looks at the screen only while there is something to read:
 //! - with the telemetry stream read, only while you sit in a ship whose
 //!   stock loadout carries a mining laser (`telemetry::seat`; a vehicle
-//!   the data doesn't list isn't ruled out); without the stream, always;
+//!   the data doesn't list isn't ruled out). The stream opted into but not
+//!   served (the main menu, a loading screen) is nobody seated; with the
+//!   opt-in off, always;
 //! - once a second ([`SCAN_EVERY`]) the SCAN RESULTS panel: a panel found
 //!   once is looked for again only around where it was
 //!   (`mod_mining::Search::Near`, about 0.07 s); with none known, the whole
@@ -32,7 +34,9 @@
 //! ([`OVERLAY_ARC_EVENT`]), and each tick's charge and throttle
 //! ([`OVERLAY_LIVE_EVENT`]). [`overlay_mining_state`] and
 //! [`overlay_mining_hud`] are the catch-up for a page that mounts later.
-//! The panel gone for [`CLEAR_AFTER`] seconds clears it all.
+//! The panel gone for [`CLEAR_AFTER`] seconds clears it all, and so does
+//! the panel showing another rock, or none, for [`OTHER_AFTER`] reads that
+//! weren't taken: a card never stays beside a rock it isn't of.
 //!
 //! **Memory.** The worker keeps the mining catalog, the HUD names and the
 //! throttle's rendered digits (a few MB), not the cooked game data: that
@@ -80,8 +84,13 @@ const ACQUIRE_EVERY: u32 = 5;
 const ACQUIRE_MAX: u32 = 60;
 /// Scan reads without the panel before it is searched for anew.
 const LOSE_AFTER: u32 = 3;
-/// Scan reads without the panel before the card and the arc go.
-const CLEAR_AFTER: u32 = 6;
+/// Scan reads without the panel before the card and the arc go (6 kept the
+/// last rock's card beside the next rock's scan, playtest 2026-12-09).
+const CLEAR_AFTER: u32 = 3;
+/// Scan reads in a row, none of them taken, that show another rock than the
+/// card's (or an empty panel) before the card goes. One frame can misread a
+/// row; three in a row don't.
+const OTHER_AFTER: u32 = 3;
 /// Scan reads in a row that found the panel but no reading to take before
 /// the layer says it can't read the scan (glare on the panel).
 const UNREADABLE_AFTER: u32 = 5;
@@ -1035,13 +1044,40 @@ fn step(
     out
 }
 
-fn ships_only(app: &AppHandle) -> bool {
-    app.state::<AppState>()
-        .settings
-        .lock()
-        .unwrap()
-        .overlay_mining
-        .ships_only
+/// The seat gate's settings: read only in mining ships, and whether the
+/// telemetry stream is opted into.
+fn gate_settings(app: &AppHandle) -> (bool, bool) {
+    let state = app.state::<AppState>();
+    let s = state.settings.lock().unwrap();
+    (s.overlay_mining.ships_only, s.telemetry_enabled)
+}
+
+/// Whether the seat rules reading out. `seat` as `telemetry::seat` gives
+/// it. No stream while it is opted into is the main menu or a loading
+/// screen (the game serves it from the loading screen on): nobody is
+/// seated, and the plate said "Scan the rock" over the menu (playtest
+/// 2026-12-09). With the opt-in off nothing can be ruled out.
+fn seat_gates(
+    seat: Option<Option<&str>>,
+    stream_on: bool,
+    rules_out: impl Fn(&str) -> bool,
+) -> bool {
+    match seat {
+        None => stream_on,
+        Some(None) => true,
+        Some(Some(class)) => rules_out(class),
+    }
+}
+
+/// Whether a reading that wasn't taken shows another rock than the card's,
+/// or none: a different number of rows (an empty panel has none, one still
+/// filling in has fewer) or a row's percentage that differs. The mass and
+/// the names are left out: they are what misreads.
+fn another_rock(shown: &ScanReading, now: &ScanReading) -> bool {
+    now.rows.len() != shown.rows.len()
+        || now.rows.iter().zip(&shown.rows).any(
+            |(a, b)| matches!((a.percent, b.percent), (Some(x), Some(y)) if (x - y).abs() > 0.005),
+        )
 }
 
 /// Where the scan panel was last seen, kept across sessions.
@@ -1182,6 +1218,10 @@ async fn run(app: AppHandle) {
     let (mut tick, mut misses) = (0u32, 0u32);
     let mut acquire = Acquire::default();
     let mut last: Option<String> = None;
+    // The reading the card is of, and the reads in a row since that showed
+    // another rock.
+    let mut shown: Option<ScanReading> = None;
+    let mut other = 0u32;
     // A reading the model check didn't place is shown only once a second
     // frame read the same: the reader reacts to where exactly it lands on
     // the panel, so one frame can misread a name or a digit the next gets
@@ -1209,14 +1249,17 @@ async fn run(app: AppHandle) {
             // (debug Always with no recording: the plates over the game).
             Showing::Debug => false,
             // By the stream: not seated in a vehicle, or in one without a
-            // mining laser. No stream: nothing is ruled out.
-            Showing::Game if !ships_only(&app) => false,
-            Showing::Game => match crate::telemetry::seat() {
-                None => false,
-                Some(None) => true,
-                Some(Some(class)) => reader_built
-                    .as_ref()
-                    .is_some_and(|r| r.ships.rules_out(&class)),
+            // mining laser.
+            Showing::Game => match gate_settings(&app) {
+                (false, _) => false,
+                (true, stream_on) => {
+                    let seat = crate::telemetry::seat();
+                    seat_gates(seat.as_ref().map(|s| s.as_deref()), stream_on, |class| {
+                        reader_built
+                            .as_ref()
+                            .is_some_and(|r| r.ships.rules_out(class))
+                    })
+                }
             },
         };
         if gated {
@@ -1231,6 +1274,7 @@ async fn run(app: AppHandle) {
                 misses += 1;
                 if misses == CLEAR_AFTER {
                     last = None;
+                    shown = None;
                     live = None;
                     show(&app, None);
                     show_arc(&app, None);
@@ -1333,6 +1377,16 @@ async fn run(app: AppHandle) {
                         "overlay mining: reading not taken"
                     );
                     failing += 1;
+                    // The card's rock is no longer the one on the panel.
+                    match shown.as_ref() {
+                        Some(s) if another_rock(s, &reading) => other += 1,
+                        _ => other = 0,
+                    }
+                    if other >= OTHER_AFTER {
+                        (last, shown, pending) = (None, None, None);
+                        (other, failing) = (0, 1);
+                        show(&app, None);
+                    }
                     if last.is_none() {
                         show_phase(
                             &app,
@@ -1348,7 +1402,7 @@ async fn run(app: AppHandle) {
                     }
                     continue;
                 }
-                failing = 0;
+                (failing, other) = (0, 0);
                 let k = key(&reading);
                 if last.as_ref() == Some(&k) {
                     continue;
@@ -1363,6 +1417,7 @@ async fn run(app: AppHandle) {
                 }
                 pending = None;
                 last = Some(k);
+                shown = Some(reading.clone());
                 let Some(r) = reader_built.as_ref() else {
                     continue;
                 };
@@ -1384,6 +1439,7 @@ async fn run(app: AppHandle) {
                 }
                 if misses == CLEAR_AFTER {
                     last = None;
+                    shown = None;
                     show(&app, None);
                 }
                 if last.is_none() {
@@ -1584,6 +1640,41 @@ mod tests {
         assert!(ships.rules_out("ANVL_Arrow"));
         // A vehicle the data doesn't list isn't ruled out.
         assert!(!ships.rules_out("XNAA_SanTokYai_Unknown"));
+    }
+
+    #[test]
+    fn no_stream_gates_only_while_the_stream_is_opted_into() {
+        let never = |_: &str| false;
+        // the main menu: opted in, nothing served yet
+        assert!(seat_gates(None, true, never));
+        // telemetry off: nothing can be ruled out
+        assert!(!seat_gates(None, false, never));
+        // on foot
+        assert!(seat_gates(Some(None), true, never));
+        assert!(!seat_gates(Some(Some("MISC_Prospector")), true, never));
+        assert!(seat_gates(Some(Some("ANVL_Arrow")), true, |c| c == "ANVL_Arrow"));
+    }
+
+    #[test]
+    fn another_rock_is_told_by_its_rows_not_its_mass() {
+        let card = reading();
+        // the same rock with its mass misread
+        let mut misread = reading();
+        misread.mass = misread.mass.map(|m| m + 60.0);
+        assert!(!another_rock(&card, &misread));
+        // an empty panel, and one still filling in
+        let mut empty = reading();
+        empty.rows.clear();
+        assert!(another_rock(&card, &empty));
+        let mut filling = reading();
+        filling.rows.pop();
+        assert!(another_rock(&card, &filling));
+        // the next rock: the same ores, other shares
+        let mut next = reading();
+        if let Some(p) = next.rows[0].percent.as_mut() {
+            *p += 1.77;
+        }
+        assert!(another_rock(&card, &next));
     }
 
     #[test]
