@@ -663,6 +663,11 @@ fn rock_input(mass: f32, rows: &[ScanRow]) -> Option<RockInput> {
     })
 }
 
+/// Whether a correction changes the mass and the instability together.
+fn joint_fix(read: (Option<f32>, Option<f32>), fix: (f32, f32)) -> bool {
+    read.0.is_some_and(|m| m != fix.0) && read.1.is_some_and(|i| i != fix.1)
+}
+
 fn model_check(
     out: &mut ScanReading,
     catalog: &Catalog,
@@ -766,6 +771,14 @@ fn model_check(
                     if cm + cr + ci > check::MAX_FIX {
                         continue;
                     }
+                    // The model ties the instability to the mass: with both
+                    // swapped, one of the mass's runner-ups nearly always has
+                    // an instability runner-up that fits, so the pair proves
+                    // nothing (a right 10393 t at 24.87 became 10333 t at
+                    // 24.67 and showed as checked, playtest 2026-12-09).
+                    if joint_fix((out.mass, out.instability), (m, i)) {
+                        continue;
+                    }
                     if let Some(basis) = check::agrees((r, i), &v) {
                         let same = |b: &(f32, f32, f32, f32, Basis, Vec<String>)| {
                             b.1 == m && b.2 == r && b.3 == i && b.5 == *fill
@@ -859,5 +872,21 @@ fn model_check(
             out.unsure
                 .extend(["mass", "resistance", "instability"].map(String::from));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::joint_fix;
+
+    #[test]
+    fn a_fix_never_changes_mass_and_instability_together() {
+        // playtest 2026-12-09: read right, "corrected" to 10333 t at 24.67
+        assert!(joint_fix((Some(10393.0), Some(24.87)), (10333.0, 24.67)));
+        // one of the two swapped is a fix the other value vouches for
+        assert!(!joint_fix((Some(10383.0), Some(24.87)), (10393.0, 24.87)));
+        assert!(!joint_fix((Some(10393.0), Some(24.67)), (10393.0, 24.87)));
+        // a value that didn't read is filled, not overruled
+        assert!(!joint_fix((None, Some(24.67)), (10393.0, 24.87)));
     }
 }

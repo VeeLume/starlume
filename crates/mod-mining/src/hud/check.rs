@@ -9,7 +9,8 @@
 //!    mass and the composition (the model matches the panel to two
 //!    decimals), bare or with the beam on. If the read values match
 //!    neither, alternative readings of mass, resistance and instability are
-//!    tried the same way.
+//!    tried the same way, never the mass and the instability together (the
+//!    model ties one to the other, so a pair of swaps fits by chance).
 //!
 //! A fix is noted; what still disagrees is flagged unsure, never guessed.
 
