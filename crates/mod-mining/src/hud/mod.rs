@@ -53,7 +53,7 @@ pub use throttle::{
 };
 
 use crate::catalog::Catalog;
-use crate::solve::{EntryInput, LoadoutInput, RockInput, scanner_values};
+use crate::solve::{EntryInput, LoadoutInput, RockInput, ScannerValues, scanner_values};
 
 /// What the panel showed. Percentages are 0..100.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -663,6 +663,66 @@ fn rock_input(mass: f32, rows: &[ScanRow]) -> Option<RockInput> {
     })
 }
 
+/// How near the model must be before the digits the panel hides are worth
+/// working out (the widest reach seen is 0.2).
+const SPAN_WORTH: f32 = 0.5;
+
+/// Whether (resistance, instability) as read agree with the model for this
+/// mass and these rows: to the last digit, or within what the hidden
+/// digits allow ([`check::Span`]; one model run more per ore row, so only
+/// for a near miss).
+fn agrees_with_model(
+    catalog: &Catalog,
+    loadout: Option<&LoadoutInput>,
+    mass: f32,
+    rows: &[ScanRow],
+    read: (f32, f32),
+    v: &ScannerValues,
+) -> Option<Basis> {
+    if let Some(basis) = check::agrees(read, v) {
+        return Some(basis);
+    }
+    let near = |m: f32| (read.1 - m).abs() <= SPAN_WORTH;
+    if !near(v.bare_instability) && !v.beam_instability.is_some_and(near) {
+        return None;
+    }
+    let at = |mass: f32, rows: &[ScanRow]| {
+        scanner_values(catalog, loadout, &rock_input(mass, rows)?).ok()
+    };
+    let shown: f32 = rows.iter().filter_map(|r| r.percent).sum();
+    let rest = (100.0 - shown).max(0.0);
+    let tonne = at(mass + 1.0, rows)?;
+    // What a hidden hundredth of each row's share adds (inert: nothing,
+    // the model takes it as the remainder).
+    let mut bare = Vec::with_capacity(rows.len());
+    let mut beam = Vec::with_capacity(rows.len());
+    for i in 0..rows.len() {
+        if rows[i].inert {
+            bare.push(0.0);
+            beam.push(0.0);
+            continue;
+        }
+        let mut more = rows.to_vec();
+        more[i].percent = more[i].percent.map(|p| p + 0.01);
+        let w = at(mass, &more)?;
+        bare.push(w.bare_instability - v.bare_instability);
+        beam.push(w.beam_instability.unwrap_or(0.0) - v.beam_instability.unwrap_or(0.0));
+    }
+    let span = check::Span {
+        bare: check::reach(
+            v.bare_instability,
+            &bare,
+            tonne.bare_instability - v.bare_instability,
+            rest,
+        ),
+        beam: v
+            .beam_instability
+            .zip(tonne.beam_instability)
+            .map(|(b, t)| check::reach(b, &beam, t - b, rest)),
+    };
+    check::agrees_within(read, v, &span)
+}
+
 /// Whether a correction changes the mass and the instability together.
 fn joint_fix(read: (Option<f32>, Option<f32>), fix: (f32, f32)) -> bool {
     read.0.is_some_and(|m| m != fix.0) && read.1.is_some_and(|i| i != fix.1)
@@ -738,7 +798,7 @@ fn model_check(
         && let (Some(m), Some(r), Some(i)) = (out.mass, out.resistance, out.instability)
         && let Some(rock) = rock_input(m, &out.rows)
         && let Ok(v) = scanner_values(catalog, loadout, &rock)
-        && let Some(basis) = check::agrees((r, i), &v)
+        && let Some(basis) = agrees_with_model(catalog, loadout, m, &out.rows, (r, i), &v)
     {
         out.basis = Some(basis);
         out.verified.push(match basis {
@@ -779,7 +839,7 @@ fn model_check(
                     if joint_fix((out.mass, out.instability), (m, i)) {
                         continue;
                     }
-                    if let Some(basis) = check::agrees((r, i), &v) {
+                    if let Some(basis) = agrees_with_model(catalog, loadout, m, &rows, (r, i), &v) {
                         let same = |b: &(f32, f32, f32, f32, Basis, Vec<String>)| {
                             b.1 == m && b.2 == r && b.3 == i && b.5 == *fill
                         };
@@ -877,7 +937,83 @@ fn model_check(
 
 #[cfg(test)]
 mod tests {
-    use super::joint_fix;
+    use super::{ScanRow, agrees_with_model, joint_fix};
+    use crate::{Basis, Catalog, scanner_values};
+
+    const AGRICIUM: &str = "d61d6c33-e428-4014-9326-0b06034de16a";
+    const ASLARITE: &str = "9bd0e34c-2b34-42a3-b41d-381088ff6fed";
+    const TITANIUM: &str = "7b9055e5-6d62-44dd-a725-a31d838301eb";
+
+    fn rows(ores: &[(&str, f32, u16)], inert: f32) -> Vec<ScanRow> {
+        let mut rows: Vec<ScanRow> = ores
+            .iter()
+            .map(|&(e, p, q)| ScanRow {
+                percent: Some(p),
+                element: Some(e.into()),
+                quality: Some(q),
+                ..Default::default()
+            })
+            .collect();
+        rows.push(ScanRow {
+            percent: Some(inert),
+            inert: true,
+            ..Default::default()
+        });
+        rows
+    }
+
+    /// The two titanium rocks of the 2026-12-09 playtest, read right and
+    /// refused: the digits the panel cuts off move their instability by
+    /// more than its last digit.
+    /// ```text
+    /// STARLUME_REAL_P4K="C:\Games\StarCitizen\LIVE\Data.p4k"     ///   cargo test -p mod-mining --lib hidden_digits -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
+    fn hidden_digits_explain_the_titanium_rocks() {
+        let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
+        let install = svc_data::InstallRef {
+            channel_key: "real-test".into(),
+            p4k_path: p4k.into(),
+            build_id: "real-test-build".into(),
+            version: "real-test".into(),
+        };
+        let service =
+            svc_data::DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
+        let cooked = service.load(&install, |_| {}).expect("load real install");
+        let catalog = Catalog::build(&cooked.mining, &cooked.locale).expect("ship ruleset");
+        let agrees = |mass: f32, rows: &[ScanRow], read: (f32, f32)| {
+            let v =
+                scanner_values(&catalog, None, &super::rock_input(mass, rows).unwrap()).unwrap();
+            eprintln!("{mass} t: model {} against {}", v.bare_instability, read.1);
+            agrees_with_model(&catalog, None, mass, rows, read, &v)
+        };
+        let a = rows(
+            &[
+                (AGRICIUM, 2.26, 588),
+                (ASLARITE, 3.56, 575),
+                (TITANIUM, 11.19, 516),
+                (TITANIUM, 40.31, 516),
+            ],
+            42.66,
+        );
+        assert_eq!(agrees(8811.0, &a, (18.0, 18.92)), Some(Basis::Bare));
+        let b = rows(
+            &[
+                (AGRICIUM, 4.13, 588),
+                (ASLARITE, 3.37, 575),
+                (TITANIUM, 10.36, 622),
+                (TITANIUM, 41.39, 295),
+            ],
+            40.72,
+        );
+        assert_eq!(agrees(10393.0, &b, (20.0, 24.87)), Some(Basis::Bare));
+        // the misreads that used to pass as checked stay out
+        assert_eq!(agrees(10333.0, &b, (20.0, 24.87)), None);
+        assert_eq!(agrees(10383.0, &b, (20.0, 24.87)), None);
+        assert_eq!(agrees(8511.0, &a, (18.0, 18.92)), None);
+        assert_eq!(agrees(10393.0, &b, (20.0, 24.67)), None);
+    }
 
     #[test]
     fn a_fix_never_changes_mass_and_instability_together() {
