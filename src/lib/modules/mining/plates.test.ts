@@ -7,6 +7,8 @@ describe("the mining plates", () => {
     expect(statusOf({ kind: "reading", agreed: 1 }).aside).toBe("1 of 2");
     expect(statusOf({ kind: "reading", agreed: 0 }).aside).toBe("");
     expect(statusOf({ kind: "unreadable" }).tone).toBe("warn");
+    // the game's own scan came back all inert: say so, not "can't read"
+    expect(statusOf({ kind: "incomplete" }).text).toContain("scan again");
     expect(statusOf({ kind: "shown", at: 0 }).text).toBe("Checked");
   });
 

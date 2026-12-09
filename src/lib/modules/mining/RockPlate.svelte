@@ -14,11 +14,16 @@
   <span class="dot {status.tone}" aria-hidden="true"></span>{status.text}{#if status.aside}<em>{status.aside}</em>{/if}
 </div>
 {#if rock}
-  <div class="name">
-    <b>{rock.name}</b>
-    {#if rock.mass}<span>{rock.mass}</span>{/if}
-    {#if rock.verdict}<span class="chip" style:--hue={rock.verdict.hue}>{rock.verdict.word}</span>{/if}
-  </div>
+  <!-- Keyed on the rock: a result that changes (a corrected read, the next
+       rock) redraws the line with a short tint, so it never swaps numbers
+       unseen (playtest 2026-12-09). The tint is a background: no shift. -->
+  {#key `${rock.name} ${rock.mass}`}
+    <div class="name changed">
+      <b>{rock.name}</b>
+      {#if rock.mass}<span>{rock.mass}</span>{/if}
+      {#if rock.verdict}<span class="chip" style:--hue={rock.verdict.hue}>{rock.verdict.word}</span>{/if}
+    </div>
+  {/key}
   {#if rock.tiles.length}
     <div class="tiles">
       {#each rock.tiles as t (t.label)}
@@ -97,6 +102,25 @@
     display: flex;
     align-items: baseline;
     gap: calc(var(--s) * 10px);
+  }
+  .changed {
+    border-radius: calc(var(--s) * 5px);
+    animation: changed 1.6s ease-out;
+  }
+  @keyframes changed {
+    from {
+      background: color-mix(in srgb, var(--accent) 34%, transparent);
+      box-shadow: 0 0 0 calc(var(--s) * 5px) color-mix(in srgb, var(--accent) 34%, transparent);
+    }
+    to {
+      background: transparent;
+      box-shadow: 0 0 0 calc(var(--s) * 5px) transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .changed {
+      animation: none;
+    }
   }
   .name b {
     font-family: var(--font-display);

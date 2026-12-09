@@ -3797,6 +3797,11 @@ export type OverlayMiningPhase =
  */
 { kind: "unreadable" } | 
 /**
+ * The game's own scan is incomplete (all inert, under server lag):
+ * scan the rock again.
+ */
+{ kind: "incomplete" } | 
+/**
  * The rock is shown; `at` when it was read, ms since the epoch.
  */
 { kind: "shown"; at: number }

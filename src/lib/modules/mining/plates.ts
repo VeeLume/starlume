@@ -75,6 +75,8 @@ export function statusOf(phase: OverlayMiningPhase): Status {
       return { tone: "wait", text: "Reading", aside: phase.agreed > 0 ? "1 of 2" : "" };
     case "unreadable":
       return { tone: "warn", text: "Can't read the scan", aside: "" };
+    case "incomplete":
+      return { tone: "warn", text: "Game's scan incomplete, scan again", aside: "" };
     case "shown":
       return { tone: "good", text: "Checked", aside: time(phase.at) };
   }

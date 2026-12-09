@@ -197,6 +197,9 @@ pub enum OverlayMiningPhase {
     /// The panel is seen, but [`UNREADABLE_AFTER`] reads in a row gave
     /// nothing to take.
     Unreadable,
+    /// The game's own scan is incomplete (all inert, under server lag):
+    /// scan the rock again.
+    Incomplete,
     /// The rock is shown; `at` when it was read, ms since the epoch.
     Shown { at: f64 },
 }
@@ -1069,6 +1072,39 @@ fn seat_gates(
     }
 }
 
+/// What a panel that gave no reading to take holds, by its rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Panel {
+    /// No rows: nothing is scanned (the panel's labels over zeros).
+    Empty,
+    /// Inert material only: the game's scan came back incomplete. Under
+    /// server lag it shows 100 % inert and a wrong mass (2947 t for a rock
+    /// of 8811 t, playtest 2026-12-09); scanning again fills it.
+    Incomplete,
+    /// Rows that add up to well under 100 %: the scan is still filling in.
+    Filling,
+    /// A whole scan the checks didn't confirm.
+    Full,
+}
+
+/// A misread digit moves the rows' sum by a few percent at most; a scan
+/// still filling in lacks whole rows.
+const FILLING_BELOW: f32 = 90.0;
+
+fn panel_state(r: &ScanReading) -> Panel {
+    if r.rows.is_empty() {
+        Panel::Empty
+    } else if r.rows.iter().all(|w| w.inert) {
+        Panel::Incomplete
+    } else if r.rows.iter().all(|w| w.percent.is_some())
+        && r.rows.iter().filter_map(|w| w.percent).sum::<f32>() < FILLING_BELOW
+    {
+        Panel::Filling
+    } else {
+        Panel::Full
+    }
+}
+
 /// Whether a reading that wasn't taken shows another rock than the card's,
 /// or none: a different number of rows (an empty panel has none, one still
 /// filling in has fewer) or a row's percentage that differs. The mass and
@@ -1376,7 +1412,13 @@ async fn run(app: AppHandle) {
                         rows = reading.rows.len(),
                         "overlay mining: reading not taken"
                     );
-                    failing += 1;
+                    // Only a whole scan that doesn't confirm counts towards
+                    // "can't read": an empty panel, a scan still filling in
+                    // and the game's own incomplete scan aren't the reader
+                    // failing (the plate said so of each, playtest
+                    // 2026-12-09).
+                    let state = panel_state(&reading);
+                    failing = if state == Panel::Full { failing + 1 } else { 0 };
                     // The card's rock is no longer the one on the panel.
                     match shown.as_ref() {
                         Some(s) if another_rock(s, &reading) => other += 1,
@@ -1384,19 +1426,23 @@ async fn run(app: AppHandle) {
                     }
                     if other >= OTHER_AFTER {
                         (last, shown, pending) = (None, None, None);
-                        (other, failing) = (0, 1);
+                        other = 0;
+                        failing = u32::from(state == Panel::Full);
                         show(&app, None);
                     }
                     if last.is_none() {
                         show_phase(
                             &app,
-                            Some(if failing >= UNREADABLE_AFTER {
-                                OverlayMiningPhase::Unreadable
-                            } else {
-                                // a reading waiting for its second still is
-                                OverlayMiningPhase::Reading {
-                                    agreed: u8::from(pending.is_some()),
+                            Some(match state {
+                                Panel::Empty => OverlayMiningPhase::Look,
+                                Panel::Incomplete => OverlayMiningPhase::Incomplete,
+                                Panel::Full if failing >= UNREADABLE_AFTER => {
+                                    OverlayMiningPhase::Unreadable
                                 }
+                                // a reading waiting for its second still is
+                                _ => OverlayMiningPhase::Reading {
+                                    agreed: u8::from(pending.is_some()),
+                                },
                             }),
                         );
                     }
@@ -1653,6 +1699,28 @@ mod tests {
         assert!(seat_gates(Some(None), true, never));
         assert!(!seat_gates(Some(Some("MISC_Prospector")), true, never));
         assert!(seat_gates(Some(Some("ANVL_Arrow")), true, |c| c == "ANVL_Arrow"));
+    }
+
+    #[test]
+    fn a_panel_without_a_reading_says_what_it_holds() {
+        let full = reading();
+        assert_eq!(panel_state(&full), Panel::Full);
+        let mut empty = reading();
+        empty.rows.clear();
+        assert_eq!(panel_state(&empty), Panel::Empty);
+        // 19:53 on 2026-12-09: titanium by name, 100.00 % inert
+        let mut inert = reading();
+        inert.rows.remove(0);
+        assert_eq!(panel_state(&inert), Panel::Incomplete);
+        // two of three rows there yet: 13.62 + 2.68
+        let mut filling = reading();
+        filling.rows[0].percent = Some(13.62);
+        filling.rows[1].percent = Some(2.68);
+        assert_eq!(panel_state(&filling), Panel::Filling);
+        // a misread digit is still a whole scan
+        let mut misread = reading();
+        misread.rows[0].percent = Some(91.67);
+        assert_eq!(panel_state(&misread), Panel::Full);
     }
 
     #[test]
