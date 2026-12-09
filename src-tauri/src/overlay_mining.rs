@@ -57,7 +57,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mod_mining::{
-    Arc as ChargeArc, Catalog, NameSet, PanelSpot, ScanReading, Search, ThrottleReader,
+    Arc as ChargeArc, Catalog, HudMode, NameSet, PanelSpot, ScanReading, Search, ThrottleReader,
 };
 use svc_capture::gfxfont::Font;
 use svc_capture::{Frame, Rect};
@@ -119,6 +119,9 @@ const THROTTLE_QUORUM: usize = 3;
 const CHARGE_HOLD: Duration = Duration::from_secs(2);
 const CHARGE_HELD_FROM: f32 = 0.10;
 const CHARGE_GONE: f32 = 0.01;
+/// The share of the traced curve's top part that must lie on the arc's
+/// line for its charge to count (`mod_mining::Charge::fit`).
+const ARC_FIT: f32 = 0.5;
 /// A throttle reading matching the rendered value this well is taken
 /// (the recordings read 0.84 on average).
 const THROTTLE_SCORE: f32 = 0.6;
@@ -192,6 +195,9 @@ pub struct OverlayMiningLive {
     pub throttle: Option<u8>,
     /// The HUD's sway against the traced arc, px.
     pub shift: [i32; 2],
+    /// The HUD is in extraction mode: the arc is the cargo gauge and the
+    /// readout a rate, so there is no charge and nothing to set.
+    pub extraction: bool,
 }
 
 /// What the layer is waiting for, said on its rock plate; `None` (no
@@ -810,6 +816,9 @@ struct Live {
     /// The last throttle readings, newest last.
     recent: VecDeque<Option<u8>>,
     charge: SteadyCharge,
+    /// The mode the readout's label named last (glare hides the label for
+    /// a few reads; the mode doesn't change then).
+    mode: HudMode,
 }
 
 /// The charge as shown: the read one, but for a fall to nothing no charge
@@ -849,6 +858,7 @@ impl Live {
             last_throttle: None,
             recent: VecDeque::new(),
             charge: SteadyCharge::default(),
+            mode: HudMode::Fracture,
         }
     }
 
@@ -875,22 +885,40 @@ impl Live {
     /// Read the charge and the throttle off the arc's rectangle.
     fn read(&mut self, part: &Frame) -> OverlayMiningLive {
         let c = self.local.charge(part);
-        self.last_throttle = self
+        let hud = self
             .throttle
             .as_ref()
-            .and_then(|r| r.read(part, self.local.readout(c.shift)));
+            .map(|r| r.read_hud(part, &self.local, c.shift));
+        self.last_throttle = hud.and_then(|h| h.throttle);
+        if let Some(h) = hud.filter(|h| h.mode != HudMode::Unknown) {
+            self.mode = h.mode;
+        }
+        // Extraction mode shows the cargo gauge where the charge arc was:
+        // read as a charge it put laser steps on the plate while the player
+        // was collecting fragments (playtest 2026-12-09).
+        let extraction = self.mode.is_extraction();
         let t = self
             .last_throttle
-            .filter(|t| t.score >= THROTTLE_SCORE)
+            .filter(|t| !extraction && t.score >= THROTTLE_SCORE)
             .map(|t| t.value);
+        let charge = if extraction {
+            self.charge = SteadyCharge::default();
+            0.0
+        } else {
+            // The curve not on the arc (the HUD moved past the reach) reads
+            // as nothing: taken like glare, the last charge stands.
+            let read = if c.fit < ARC_FIT { 0.0 } else { c.share };
+            self.charge.take(read, std::time::Instant::now())
+        };
         if self.recent.len() == THROTTLE_RUN {
             self.recent.pop_front();
         }
         self.recent.push_back(t);
         OverlayMiningLive {
-            charge: self.charge.take(c.share, std::time::Instant::now()),
+            charge,
             throttle: median(&self.recent),
             shift: [c.shift.0, c.shift.1],
+            extraction,
         }
     }
 }
@@ -1576,6 +1604,7 @@ fn record_tick(
             "shift": view.shift,
             "throttle_raw": raw,
             "throttle_shown": view.throttle,
+            "extraction": view.extraction,
             "capture_ms": out.capture_ms,
             "live_ms": out.live_ms,
         });

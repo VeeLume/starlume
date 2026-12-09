@@ -107,23 +107,26 @@ export function fadeTile(range: RangeAdviceView | null, tooMuchPower: boolean): 
   return { value: `${int(range.fullM)}–${int(range.zeroM)} m`, label: "back off, power fades" };
 }
 
-/** What the rock plate shows of `view`, the facts in `facts` only. */
-export function rockFacts(view: OverlayMiningView, facts: ReadonlySet<string>): RockFacts {
+/** What the rock plate shows of `view`, the facts in `facts` only. In the
+ *  HUD's extraction mode the piece is collected, not cracked: its name,
+ *  mass and SCU, no verdict on breaking it and no laser steps (a fragment
+ *  got "Too much power" and a plan, playtest 2026-12-09). */
+export function rockFacts(view: OverlayMiningView, facts: ReadonlySet<string>, extraction = false): RockFacts {
   const r = view.reading;
   const report = view.report;
   const y = report?.yours ?? null;
   const e = y?.eval ?? null;
   const d = e?.difficulty ?? null;
-  const can = breaks(view);
-  const v = y ? difficulty(y.eval, y.guide) : { word: "No laser", tone: "faint" as const };
+  const can = breaks(view) && !extraction;
+  const v = extraction ? { word: "Extract", tone: "good" as const } : y ? difficulty(y.eval, y.guide) : { word: "No laser", tone: "faint" as const };
   const tiles: RockFacts["tiles"] = [];
   if (e && report) {
-    if (!can) tiles.push({ value: int(Math.max(0, e.need - e.power)), label: "power short" });
+    if (!can && !extraction) tiles.push({ value: int(Math.max(0, e.need - e.power)), label: "power short" });
     if (can && d && facts.has("time")) tiles.push({ value: secs(d.medianTimeS), label: "to crack" });
     const fade = can && y ? fadeTile(y.range, y.guide.tooMuchPower) : null;
     if (fade) tiles.push(fade);
     if (facts.has("scu")) tiles.push({ value: report.rock.scu.toFixed(1), label: "SCU" });
-    if (facts.has("heaviest") || !can) tiles.push({ value: `${int(e.margin * report.rock.mass)} t`, label: "heaviest you break" });
+    if (!extraction && (facts.has("heaviest") || !can)) tiles.push({ value: `${int(e.margin * report.rock.mass)} t`, label: "heaviest you break" });
   }
   const share = (x: number) => (d ? Math.round(x * d.runs) : 0);
   return {

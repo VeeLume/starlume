@@ -41,8 +41,10 @@
 
   const shown = $derived(phase.kind === "shown" ? view : null);
   const facts = $derived(new Set(settings.rock_facts));
-  const rock = $derived(shown ? rockFacts(shown, facts) : null);
-  const parts = $derived(shown ? liveParts(shown) : null);
+  // Extraction mode: the arc is the cargo gauge, nothing is being cracked.
+  const extraction = $derived(live?.extraction ?? false);
+  const rock = $derived(shown ? rockFacts(shown, facts, extraction) : null);
+  const parts = $derived(shown && !extraction ? liveParts(shown) : null);
   const guide = $derived(shown?.report?.yours?.guide ?? null);
 
   const lost = $derived(!arc || !live);
@@ -81,7 +83,7 @@
 <div class="hud" style:--s={s}>
   {#if settings.rock}
     <Plate kind="rock" left={left(SPOTS.rock.x)} top={SPOTS.rock.y * s} width={SPOTS.rock.w * s}>
-      <RockPlate status={statusOf(phase)} {rock} charge={live?.charge ?? null} />
+      <RockPlate status={statusOf(phase)} {rock} charge={extraction ? null : (live?.charge ?? null)} />
     </Plate>
   {/if}
   {#if settings.live && liveData}

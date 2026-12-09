@@ -4,9 +4,10 @@
 //! overcharge zone), a slim separator line (red over the overcharge, yellow
 //! over the window, cream below), the charge track, and the laser power
 //! bar. The HUD is projected into the scene, so its shape differs with the
-//! head's position; within a session it only sways (a ±5 px hover bob, up
-//! to ±10 px of shake while the laser fires: measured on the 2026-10-17
-//! recordings), which a shift follows.
+//! head's position; within a session it sways (a ±5 px hover bob, up to
+//! ±10 px of shake while the laser fires: measured on the 2026-10-17
+//! recordings) and drifts a few tens of px between two traces (the
+//! 2026-12-09 playtest), which a shift follows.
 //!
 //! So the arc is traced once, on a frame before the laser fires (the track
 //! empty, the separator clean), as a curve x(y); each later frame is
@@ -43,8 +44,17 @@ const DIM_BLUE: f32 = 0.42;
 const GAP: i32 = 20;
 const LONG_GAP: i32 = 60;
 const SHORT: f32 = 0.8;
-/// How far a frame's shift is searched ([`Arc::register`]): the sway.
+/// How far a frame's shift is searched first ([`Arc::register`]): the sway.
 const SWAY: (i32, i32) = (14, 8);
+/// How far it is searched when the line isn't inside the sway. Between two
+/// traces the HUD drifts further than it sways: on the 2026-12-09 playtest
+/// the arc sat beyond the sway on 207 of 579 whole frames (up to 49 px
+/// sideways, 29 px up or down), and every read in between was taken beside
+/// the arc. The overlay traces anew once the panel is 40 px off.
+const REACH: (i32, i32) = (40, 30);
+/// The share of the curve's top part with the line under it, below which a
+/// shift inside the sway isn't taken for the arc.
+const FIT: f32 = 0.5;
 
 /// A warm line pixel's weight (red, low blue: the HUD's orange and its
 /// separator), else 0.
@@ -93,6 +103,10 @@ pub struct Charge {
     pub at: Option<(f32, f32)>,
     /// This frame's shift against the traced arc.
     pub shift: (i32, i32),
+    /// How much of the curve's top part has the line under it at that
+    /// shift, 0..1: near 0 the arc isn't there (the HUD is off, or further
+    /// away than the shift is searched) and the reading means nothing.
+    pub fit: f32,
 }
 
 impl Arc {
@@ -237,38 +251,81 @@ impl Arc {
         *self.along.last().unwrap_or(&1.0)
     }
 
-    /// The frame's shift against the traced arc: the (dx, dy) that puts the
-    /// most warm line pixels under the curve's top part (over the overcharge
-    /// zone, never filled).
-    pub fn register(&self, frame: &Frame) -> (i32, i32) {
+    /// The curve's top part (over the overcharge zone, never filled): what
+    /// a frame is registered on.
+    fn top_part(&self) -> Vec<(i32, i32)> {
         let top = self.top as f32;
-        let part: Vec<(f32, f32)> = self
-            .ys
+        self.ys
             .iter()
             .zip(&self.xs)
             .filter(|(y, _)| **y >= top + 6.0 && **y <= top + 140.0)
-            .map(|(y, x)| (*x, *y))
-            .collect();
-        let mut best = (-1i64, 0, 0);
-        for dy in -SWAY.1..=SWAY.1 {
-            for dx in -SWAY.0..=SWAY.0 {
-                let v: i64 = part
-                    .iter()
-                    .map(|(x, y)| warm_at(frame, x.round() as i32 + dx, *y as i32 + dy) as i64)
-                    .sum();
-                if v > best.0 {
-                    best = (v, dx, dy);
+            .map(|(y, x)| (x.round() as i32, *y as i32))
+            .collect()
+    }
+
+    /// The frame's shift against the traced arc: the (dx, dy) that puts the
+    /// most warm line pixels under the curve's top part.
+    pub fn register(&self, frame: &Frame) -> (i32, i32) {
+        self.register_fit(frame).0
+    }
+
+    /// [`Arc::register`], and how much of the curve's top part has the line
+    /// under it there (0..1). The sway is searched first; a best shift on
+    /// its edge (the line is further out) or without the line under it
+    /// sends the search out to [`REACH`], every other pixel and then around
+    /// the best.
+    pub fn register_fit(&self, frame: &Frame) -> ((i32, i32), f32) {
+        let part = self.top_part();
+        let sum = |dx: i32, dy: i32| -> i64 {
+            part.iter()
+                .map(|&(x, y)| warm_at(frame, x + dx, y + dy) as i64)
+                .sum()
+        };
+        let fit = |(dx, dy): (i32, i32)| {
+            let under = part
+                .iter()
+                .filter(|&&(x, y)| warm_at(frame, x + dx, y + dy) > 0)
+                .count();
+            under as f32 / part.len().max(1) as f32
+        };
+        // the first best in row order, as the prototype's series were read
+        let best = |xs: (i32, i32), ys: (i32, i32), step: usize| {
+            let mut best = (-1i64, 0, 0);
+            for dy in (ys.0..=ys.1).step_by(step) {
+                for dx in (xs.0..=xs.1).step_by(step) {
+                    let v = sum(dx, dy);
+                    if v > best.0 {
+                        best = (v, dx, dy);
+                    }
                 }
             }
+            (best.1, best.2)
+        };
+        let near = best((-SWAY.0, SWAY.0), (-SWAY.1, SWAY.1), 1);
+        let inside = near.0.abs() < SWAY.0 && near.1.abs() < SWAY.1;
+        let near_fit = fit(near);
+        if inside && near_fit >= FIT {
+            return (near, near_fit);
         }
-        (best.1, best.2)
+        let (cx, cy) = best((-REACH.0, REACH.0), (-REACH.1, REACH.1), 2);
+        let far = best(
+            ((cx - 1).max(-REACH.0), (cx + 1).min(REACH.0)),
+            ((cy - 1).max(-REACH.1), (cy + 1).min(REACH.1)),
+            1,
+        );
+        // the sway's own best stands unless the line is clearer further out
+        if sum(far.0, far.1) > sum(near.0, near.1) {
+            (far, fit(far))
+        } else {
+            (near, near_fit)
+        }
     }
 
     /// The charge in `frame`: climbing the track from the bottom end, the
     /// last row with at least 3 lit pixels 3..20 px right of the separator,
     /// bridging gaps up to 20 px of arc (where window edges cross the bar).
     pub fn charge(&self, frame: &Frame) -> Charge {
-        let shift = self.register(frame);
+        let (shift, fit) = self.register_fit(frame);
         let (dx, dy) = shift;
         let mut last: Option<usize> = None;
         for i in 0..self.ys.len() {
@@ -290,11 +347,13 @@ impl Arc {
                 share: 0.0,
                 at: None,
                 shift,
+                fit,
             },
             Some(i) => Charge {
                 share: self.along[i] / self.total(),
                 at: Some((self.xs[i] + dx as f32, self.ys[i] + dy as f32)),
                 shift,
+                fit,
             },
         }
     }
@@ -314,19 +373,32 @@ impl Arc {
         (bx + l * k, by + t * k, bx + r * k, by + b * k)
     }
 
+    /// The separator's x on row `y` of a frame with `shift`; `None` above
+    /// the arc's top or below its bottom end.
+    pub(super) fn x_at(&self, y: i32, shift: (i32, i32)) -> Option<f32> {
+        let i = usize::try_from(self.bottom + shift.1 - y).ok()?;
+        self.xs.get(i).map(|x| x + shift.0 as f32)
+    }
+
     /// Every pixel a frame's reading looks at (the arc and its fill, the
-    /// throttle readout, under any shift the sway allows): all a live
+    /// throttle readout, under any shift the search allows): all a live
     /// capture needs to copy.
     pub fn bounds(&self) -> Rect {
+        self.bounds_within(REACH)
+    }
+
+    /// [`Arc::bounds`] for shifts up to `reach`: the rectangle a recording
+    /// made with another reach holds ((14, 8) before 2026-12-09).
+    pub fn bounds_within(&self, reach: (i32, i32)) -> Rect {
         let (l, t, r, b) = self.readout((0, 0));
         let (lo, hi) = self
             .xs
             .iter()
             .fold((f32::MAX, f32::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
-        let x0 = (lo.min(l - 6.0).floor() as i32 - SWAY.0 - 2).max(0);
-        let x1 = (hi + 20.0).max(r + 6.0).ceil() as i32 + SWAY.0 + 2;
-        let y0 = (self.top.min(t.floor() as i32 - 4) - SWAY.1 - 2).max(0);
-        let y1 = self.bottom.max(b.ceil() as i32 + 4) + SWAY.1 + 2;
+        let x0 = (lo.min(l - 6.0).floor() as i32 - reach.0 - 2).max(0);
+        let x1 = (hi + 20.0).max(r + 6.0).ceil() as i32 + reach.0 + 2;
+        let y0 = (self.top.min(t.floor() as i32 - 4) - reach.1 - 2).max(0);
+        let y1 = self.bottom.max(b.ceil() as i32 + 4) + reach.1 + 2;
         Rect {
             x: x0 as u32,
             y: y0 as u32,
@@ -475,6 +547,36 @@ mod tests {
             let (a, b) = (arc.readout(whole.shift), local.readout(part.shift));
             assert!((a.0 - r.x as f32 - b.0).abs() < 1e-3 && (a.1 - r.y as f32 - b.1).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn follows_the_arc_beyond_the_sway() {
+        let (clean, _) = drawn(0.0, (0, 0));
+        let arc = Arc::trace(&clean, 600, 1560, 1700).expect("traced");
+        for (share, shift) in [(0.62, (27, -19)), (0.3, (-36, 22))] {
+            let (f, _) = drawn(share, shift);
+            let c = arc.charge(&f);
+            assert!(
+                (c.share - share).abs() < 0.015,
+                "{} vs {share} at {shift:?}, read at {:?}",
+                c.share,
+                c.shift
+            );
+            assert!(c.fit > 0.9, "fit {} at {shift:?}", c.fit);
+            // and from the rectangle a capture copies
+            let r = arc.bounds();
+            let local = arc.translated(-(r.x as i32), -(r.y as i32));
+            assert_eq!(local.charge(&f.crop(r)).share, c.share);
+        }
+    }
+
+    #[test]
+    fn no_arc_fits_nothing() {
+        let (clean, _) = drawn(0.0, (0, 0));
+        let arc = Arc::trace(&clean, 600, 1560, 1700).expect("traced");
+        let blank = image::RgbaImage::from_pixel(2560, 1440, image::Rgba([90, 95, 100, 255]));
+        let c = arc.charge(&Frame(blank));
+        assert_eq!((c.fit, c.at), (0.0, None));
     }
 
     #[test]

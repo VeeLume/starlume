@@ -49,7 +49,8 @@ pub use data::{load as load_scan_data, loaded as scan_data_loaded};
 use digits::{Format, Number};
 pub use names::{NameKind, NameSet};
 pub use throttle::{
-    Look as ThrottleLook, REF_PX as THROTTLE_REF_PX, Throttle, ThrottleReader, readout_font,
+    HudMode, Look as ThrottleLook, REF_PX as THROTTLE_REF_PX, Readout, Throttle, ThrottleReader,
+    readout_font,
 };
 
 use crate::catalog::Catalog;

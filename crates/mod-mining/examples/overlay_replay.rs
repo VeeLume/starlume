@@ -175,8 +175,11 @@ fn main() {
                     .map(|v| v as i32)
                     .collect();
                 let at = |a: &Arc| {
-                    let b = a.bounds();
-                    [b.x as i32, b.y as i32, b.w as i32, b.h as i32] == r[..4]
+                    // recordings up to 2026-12-09 hold the narrower rectangle
+                    // of the sway alone
+                    [a.bounds(), a.bounds_within((14, 8))]
+                        .iter()
+                        .any(|b| [b.x as i32, b.y as i32, b.w as i32, b.h as i32] == r[..4])
                 };
                 let Some((a, throttle)) =
                     traced.iter().rev().find(|(a, _)| at(a)).or(traced.last())
@@ -188,7 +191,7 @@ fn main() {
                 let c = local.charge(&frame);
                 let th = throttle
                     .as_ref()
-                    .and_then(|tr| tr.read(&frame, local.readout(c.shift)));
+                    .and_then(|tr| tr.read_hud(&frame, &local, c.shift).throttle);
                 times.add("arc read", t.elapsed().as_secs_f32() * 1000.0);
                 let value = th.map(|t| t.value);
                 let same = (c.share - rec["charge"].as_f64().unwrap_or(-1.0) as f32).abs() < 1e-4

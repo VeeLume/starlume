@@ -3776,7 +3776,12 @@ throttle: number | null;
 /**
  * The HUD's sway against the traced arc, px.
  */
-shift: [number, number] }
+shift: [number, number]; 
+/**
+ * The HUD is in extraction mode: the arc is the cargo gauge and the
+ * readout a rate, so there is no charge and nothing to set.
+ */
+extraction: boolean }
 /**
  * What the layer is waiting for, said on its rock plate; `None` (no
  * plate) while it is gated (not a mining ship, not over the game).
