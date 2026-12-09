@@ -14,7 +14,9 @@ import { type Instruction, nextChange, overchargeAt, type StepRow, stepRows } fr
 export const REF = { w: 2560, h: 1440 };
 export const SPOTS = {
   rock: { x: 2160, y: 470, w: 340 },
-  live: { x: 1712, y: 990, w: 196 },
+  // Left of the cargo list's ore names (they start at 1885) and under the
+  // arc's foot: at 1712 the plate covered the names (playtest 2026-12-09).
+  live: { x: 1682, y: 1004, w: 196 },
 };
 
 /** The facts a player can put on each plate, in plate order. */
