@@ -41,7 +41,17 @@
 //! **Memory.** The worker keeps the mining catalog, the HUD names and the
 //! throttle's rendered digits (a few MB), not the cooked game data: that
 //! is evicted again after the catalog is built while the main window is
-//! hidden ("cooked data is evictable", CLAUDE.md).
+//! hidden ("cooked data is evictable", CLAUDE.md). With sc-screenscan
+//! reading the scan panel (`overlay_screen`), also the HUD layout, the
+//! game's HUD fonts and the session's rendered templates, on the session's
+//! thread; they go with the worker.
+//!
+//! **Which reader.** The scan panel is read by the old reader
+//! (`mod_mining::read_scan_in`) or by sc-screenscan's session, which votes
+//! every value over the frames and takes it once settled
+//! (`STARLUME_SCAN_READER`, [`overlay_screen::wanted`]). The charge arc and
+//! the throttle are read by Starlume's own readers either way, traced from
+//! the panel spot the reading gives.
 //!
 //! **Debug.** Over a dev build's stand-in (`overlay_debug`), frames come
 //! from `STARLUME_OVERLAY_FRAMES`: a recording (played at 8 frames a
@@ -67,6 +77,7 @@ use crate::AppState;
 use crate::mining::MiningReportView;
 use crate::mining_capture::ScanReadingView;
 use crate::overlay::Showing;
+use crate::overlay_screen::{self, ScreenReader};
 
 pub(crate) const LAYER: &str = "mining";
 pub(crate) const OVERLAY_MINING_EVENT: &str = "overlay:mining";
@@ -514,6 +525,12 @@ struct Reader {
     /// give it (the charge still reads).
     font: Option<Arc<Font>>,
     ships: Ships,
+    /// sc-screenscan's session, when it reads the scan panel
+    /// ([`overlay_screen::wanted`]) and the build's HUD layout is there.
+    screen: Option<Arc<ScreenReader>>,
+    /// What a session is built for once its layout lands.
+    install: svc_data::InstallRef,
+    index: PathBuf,
 }
 
 /// The player vehicles by class name (lower case), and those whose stock
@@ -584,12 +601,17 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
     let index = app.state::<AppState>().data.asset_index_file(&install);
     let catalog = Arc::new(catalog);
     let for_names = catalog.clone();
-    let (names, font) = tauri::async_runtime::spawn_blocking(move || {
+    let (for_install, for_index, for_app) = (install.clone(), index.clone(), app.clone());
+    let (names, font, screen) = tauri::async_runtime::spawn_blocking(move || {
+        let (install, index) = (for_install, for_index);
         let names = crate::mining_capture::name_set(&install, &index, &for_names)?;
         let font = svc_data::read_p4k_file(&install.p4k_path, Some(&index), svc_data::HUD_FONTS)
             .ok()
             .and_then(|movie| mod_mining::readout_font(&movie));
-        Ok::<_, crate::error::AppError>((names, font))
+        let screen = overlay_screen::wanted()
+            .then(|| overlay_screen::reader_for(&for_app, &install, &index, for_names))
+            .flatten();
+        Ok::<_, crate::error::AppError>((names, font, screen))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -610,7 +632,31 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
         names,
         font: font.map(Arc::new),
         ships,
+        screen: screen.map(Arc::new),
+        install,
+        index,
     })
+}
+
+/// The session built once its HUD layout has cooked (the worker started
+/// before it had).
+async fn screen_after_cook(app: &AppHandle, r: &mut Reader) {
+    if r.screen.is_some() || !overlay_screen::wanted() || !overlay_screen::cooked() {
+        return;
+    }
+    let (app, install, index, catalog) = (
+        app.clone(),
+        r.install.clone(),
+        r.index.clone(),
+        r.catalog.clone(),
+    );
+    r.screen = tauri::async_runtime::spawn_blocking(move || {
+        overlay_screen::reader_for(&app, &install, &index, catalog)
+    })
+    .await
+    .ok()
+    .flatten()
+    .map(Arc::new);
 }
 
 /// Debug frames: a folder of screenshots or a recording.
@@ -973,6 +1019,9 @@ fn median(recent: &VecDeque<Option<u8>>) -> Option<u8> {
 struct Outcome {
     /// The scan panel as read, on a scan tick that had a frame.
     reading: Option<ScanReading>,
+    /// The session's rock ended with this frame: another rock is on the
+    /// panel, or none.
+    rock_ended: bool,
     /// How long that read took, ms.
     read_ms: Option<f32>,
     /// A reading that didn't confirm, new since the last one kept: its key
@@ -1002,6 +1051,59 @@ struct ScanJob {
     /// Hand back the frame of a reading that doesn't confirm, unless it
     /// reads as this (the key of the one kept last).
     keep_unless: Option<Option<String>>,
+    /// Read with sc-screenscan's session instead of the old reader.
+    screen: Option<Arc<ScreenReader>>,
+    /// The search looks where the panel was last seen, not where it is
+    /// tracked.
+    probe: bool,
+}
+
+/// The scan panel read from `whole` by the job's reader: the reading, its
+/// time and parts, and whether the session's rock ended with this frame.
+/// The session takes the frame and hands it back.
+fn read_panel(
+    job: &ScanJob,
+    whole: &mut Option<Frame>,
+) -> Option<(ScanReading, mod_mining::Phases, bool)> {
+    let Some(screen) = &job.screen else {
+        let (reading, phases) = mod_mining::read_scan_timed(
+            whole.as_ref()?,
+            &job.catalog,
+            &job.names,
+            Some(&job.loadout),
+            job.search,
+        );
+        return Some((reading, phases, false));
+    };
+    // Searching the whole frame costs the session a few hundred ms: where
+    // the panel was last seen (not tracked now), the old reader's locator
+    // (about 20 ms) says first whether it is back.
+    if let Search::Near(spot) = job.search
+        && job.probe
+        && mod_mining::locate_panel(whole.as_ref()?, Search::Near(spot)).is_none()
+    {
+        return Some((
+            ScanReading::default(),
+            mod_mining::Phases {
+                path: "probe",
+                ..Default::default()
+            },
+            false,
+        ));
+    }
+    let (frame, read) = screen.read(whole.take()?, job.loadout.clone());
+    *whole = frame;
+    let read = read?;
+    let phases = mod_mining::Phases {
+        path: match (read.read, read.cold) {
+            (false, _) => "screenscan skipped",
+            (true, true) => "screenscan cold",
+            (true, false) => "screenscan",
+        },
+        total_ms: read.ms,
+        ..Default::default()
+    };
+    Some((read.reading, phases, read.ended))
 }
 
 /// One tick's screen work: the scan read and the arc's (re)trace when it
@@ -1019,14 +1121,13 @@ fn step(
     out.capture_ms = grabbed.elapsed().as_secs_f32() * 1000.0;
     let mut keep: Option<String> = None;
     let scanned = job.is_some() && grab.whole.is_some();
-    if let (Some(job), Some(whole)) = (job, grab.whole.as_ref()) {
-        let (reading, phases) = mod_mining::read_scan_timed(
-            whole,
-            &job.catalog,
-            &job.names,
-            Some(&job.loadout),
-            job.search,
-        );
+    let read = job
+        .as_ref()
+        .and_then(|job| read_panel(job, &mut grab.whole));
+    if let (Some(job), Some(whole), Some((reading, phases, ended))) =
+        (job, grab.whole.as_ref(), read)
+    {
+        out.rock_ended = ended;
         out.read_ms = Some(phases.total_ms);
         out.phases = Some(phases);
         // The arc is traced on an upright frame (head tracking tilts the
@@ -1414,6 +1515,11 @@ async fn run(app: AppHandle) {
                 }
             }
         }
+        if search.is_some()
+            && let Some(r) = reader_built.as_mut()
+        {
+            screen_after_cook(&app, r).await;
+        }
         let job = match (search, reader_built.as_ref()) {
             (Some(search), Some(r)) => Some(ScanJob {
                 search,
@@ -1421,8 +1527,12 @@ async fn run(app: AppHandle) {
                 names: r.names.clone(),
                 font: r.font.clone(),
                 loadout: crate::mining::load_state().current,
-                // The game's frames only (a recording is already kept).
-                keep_unless: (!debug).then(|| kept.clone()),
+                // The game's frames only (a recording is already kept). The
+                // session's readings are unsure until they settle: every
+                // rock's first frames would be kept.
+                keep_unless: (!debug && r.screen.is_none()).then(|| kept.clone()),
+                screen: r.screen.clone(),
+                probe: hint.is_none(),
             }),
             _ => None,
         };
@@ -1453,6 +1563,13 @@ async fn run(app: AppHandle) {
         let Some(reading) = out.reading else {
             continue;
         };
+        // The session tells another rock (or none) from a misread itself: the
+        // card goes at once instead of after OTHER_AFTER reads.
+        if out.rock_ended && shown.is_some() {
+            (last, shown, pending) = (None, None, None);
+            other = 0;
+            show(&app, None);
+        }
         match reading.panel {
             Some(spot) => {
                 hint = Some(spot);

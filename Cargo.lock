@@ -2904,6 +2904,7 @@ dependencies = [
  "image",
  "rayon",
  "sc-nav-glyph",
+ "sc-screenscan",
  "serde",
  "serde_json",
  "svc-capture",
@@ -4711,6 +4712,7 @@ dependencies = [
  "sc-resources",
  "sc-tags",
  "sc-travel",
+ "sc-ui",
  "sc-vehicles",
  "sc-weapons",
  "serde",
@@ -4940,6 +4942,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-screenscan"
+version = "0.1.0"
+source = "git+https://github.com/VeeLume/sc-screenscan?rev=d7a22a8#d7a22a8307a567c5d96efbc5d0420a504e4e6536"
+dependencies = [
+ "sc-holotable",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "sc-tags"
 version = "0.0.0"
 source = "git+https://github.com/VeeLume/sc-holotable.git?tag=sc-holotable%2Fv0.64.0#61f87a95888d7fa11315ae9bd0c24b22e3e6448b"
@@ -4957,6 +4970,16 @@ dependencies = [
  "sc-extract",
  "sc-locations",
  "sc-vehicles",
+ "serde",
+ "tracing",
+]
+
+[[package]]
+name = "sc-ui"
+version = "0.0.0"
+source = "git+https://github.com/VeeLume/sc-holotable.git?tag=sc-holotable%2Fv0.64.0#61f87a95888d7fa11315ae9bd0c24b22e3e6448b"
+dependencies = [
+ "sc-extract",
  "serde",
  "tracing",
 ]
@@ -6019,6 +6042,7 @@ dependencies = [
  "app-kit",
  "chrono",
  "sc-holotable",
+ "sc-screenscan",
  "serde",
  "serde_json",
  "tempfile",

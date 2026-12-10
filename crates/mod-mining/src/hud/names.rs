@@ -88,6 +88,39 @@ fn prepare(t: &Gray, w: usize, h: usize) -> Option<Template> {
     Template::new(&c)
 }
 
+/// Every ore the ship ruleset offers, by catalog id, as the game's active
+/// localisation names it (the catalog's own name where it has none).
+pub(crate) fn ore_names(catalog: &Catalog, locale: &LocaleMap) -> Vec<(String, String)> {
+    catalog
+        .element_keys
+        .iter()
+        .filter_map(|(id, key)| {
+            let shown = key
+                .as_deref()
+                .and_then(|k| locale.resolve_name(k))
+                .filter(|t| !t.starts_with('@'))
+                .map(str::to_string)
+                .or_else(|| {
+                    catalog
+                        .element_names
+                        .iter()
+                        .find(|e| &e.id == id)
+                        .map(|e| e.name.clone())
+                })?;
+            Some((id.clone(), shown))
+        })
+        .collect()
+}
+
+/// The composition's row that is no ore, as the active localisation names
+/// it.
+pub(crate) fn inert_name(locale: &LocaleMap) -> String {
+    locale
+        .resolve_name(INERT_KEY)
+        .unwrap_or("Inert Materials")
+        .to_string()
+}
+
 /// The names the panel can show, rendered.
 pub struct NameSet {
     entries: Vec<NameEntry>,
@@ -137,30 +170,10 @@ impl NameSet {
                 rock,
             });
         };
-        for (id, key) in &catalog.element_keys {
-            let shown = key
-                .as_deref()
-                .and_then(|k| locale.resolve_name(k))
-                .filter(|t| !t.starts_with('@'))
-                .map(str::to_string)
-                .or_else(|| {
-                    catalog
-                        .element_names
-                        .iter()
-                        .find(|e| &e.id == id)
-                        .map(|e| e.name.clone())
-                });
-            if let Some(text) = shown {
-                push(NameKind::Element(id.clone()), text);
-            }
+        for (id, text) in ore_names(catalog, locale) {
+            push(NameKind::Element(id), text);
         }
-        push(
-            NameKind::Inert,
-            locale
-                .resolve_name(INERT_KEY)
-                .unwrap_or("Inert Materials")
-                .to_string(),
-        );
+        push(NameKind::Inert, inert_name(locale));
         for key in DIFFICULTY_KEYS {
             if let Some(t) = locale.resolve_name(key) {
                 push(NameKind::Difficulty, t.to_string());

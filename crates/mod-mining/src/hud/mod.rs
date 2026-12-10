@@ -34,6 +34,7 @@ mod data;
 mod digits;
 mod locate;
 mod names;
+pub mod screen;
 mod throttle;
 
 use std::time::Instant;

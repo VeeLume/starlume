@@ -108,6 +108,11 @@ sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a022
 sc-nav-vision = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
 sc-nav-font = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
 sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b", default-features = false }
+# The mining HUD read from the game's own layout data: the scan panel
+# located, read and voted over frames. Pinned by commit until it tags a
+# release; built on the same sc-holotable tag as the root pin, so the two
+# share one sc-holotable.
+sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "d7a22a8" }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }

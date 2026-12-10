@@ -905,6 +905,7 @@ async fn startup_warm(app: &AppHandle) -> Result<(), AppError> {
     };
     let status = app.state::<AppState>().data.status(&install);
     if status.loaded {
+        crate::overlay_screen::warm(app, &install);
         return Ok(());
     }
     // Only a slow-tier warm (new patch / first run) is worth announcing;
@@ -918,6 +919,9 @@ async fn startup_warm(app: &AppHandle) -> Result<(), AppError> {
         "startup game-data warm"
     );
     load_with_progress(app, &install).await?;
+    // The mining HUD's layout, when the overlay reads with it: its own
+    // parse, after this build's.
+    crate::overlay_screen::warm(app, &install);
 
     let hidden = app
         .get_webview_window("main")
