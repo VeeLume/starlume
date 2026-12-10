@@ -13,19 +13,26 @@
 //! trace and the recorder.
 //!
 //! **The layout.** svc-data keeps the Golem HUD's layout per build
-//! ([`svc_data::DataService::mining_hud`], never a parse). When the build
-//! has none, its cook (a DataCore parse of its own, a minute or two) starts
-//! in the background, once per run, as a data-load activity: after the
-//! startup warm when the mining layer is on ([`warm`], so a new build
-//! cooks it before play, not over the game), else when the layer first
-//! reads. Until it lands the old reader reads.
+//! ([`svc_data::DataService::mining_hud`], never a parse). The data load
+//! cooks it from its own parse; a build whose snapshot was there before
+//! has none, and gets it from a one-off parse through svc-data
+//! ([`svc_data::DataService::cook_mining_hud`], a minute or two) started in
+//! the background, once per run, as a data-load activity, and only while
+//! the game isn't running: after the startup warm when the mining layer is
+//! on ([`warm`]), else when the layer first reads. Until it lands the old
+//! reader reads.
+//!
+//! **The view.** The HUD is placed at the 65° stand-in by default;
+//! `STARLUME_SCAN_VIEW=player` places it at the player's own view (the FOV
+//! from the install's profile, the ship's measured eye correction), a
+//! debug switch while that is measured.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use mod_mining::Catalog;
-use mod_mining::hud::screen::{Inputs, SHIP, Screen, ScreenRead};
+use mod_mining::hud::screen::{Inputs, SHIP, ScanView, Screen, ScreenRead};
 use svc_capture::Frame;
 use svc_data::InstallRef;
 use tauri::{AppHandle, Manager};
@@ -119,7 +126,8 @@ impl ScreenReader {
     }
 }
 
-/// A layout cook already started this run (it is tried once).
+/// A layout cook already started this run (it is tried once, unless the
+/// game held it back).
 static COOKING: AtomicBool = AtomicBool::new(false);
 /// A cook landed: the worker builds the reader on its next try.
 static COOKED: AtomicBool = AtomicBool::new(false);
@@ -153,17 +161,36 @@ pub(crate) fn reader_for(
             return None;
         }
     };
-    let inputs = Inputs::new(hud, &movie, config.ok().as_deref(), &locale, &catalog)
+    let mut inputs = Inputs::new(hud, &movie, config.ok().as_deref(), &locale, &catalog)
         .inspect_err(|e| tracing::warn!("overlay mining: the scan reader: {e}"))
         .ok()?;
-    tracing::info!(build = %inputs.hud().build, "overlay mining: reading scans with sc-screenscan");
+    if ScanView::player_wanted() {
+        match svc_data::hud::player_fov(install).map_err(|e| format!("{e:#}")) {
+            Ok(fov) => {
+                if let Err(e) = inputs.use_player_view(fov) {
+                    tracing::warn!(
+                        "overlay mining: no player view, the stand-in places the HUD: {e}"
+                    );
+                }
+            }
+            Err(e) => {
+                tracing::warn!("overlay mining: no player FOV, the stand-in places the HUD: {e}")
+            }
+        }
+    }
+    tracing::info!(
+        build = %inputs.hud().build,
+        view = ?inputs.scan_view(),
+        "overlay mining: reading scans with sc-screenscan"
+    );
     ScreenReader::start(inputs, catalog)
 }
 
 /// Cook the layout for the default install's build when the mining layer
-/// will read with the session and the build has none (the startup warm:
-/// the layout's parse waits on the build's parse lock, so it never runs
-/// beside the waterfall's).
+/// will read with the session and the build has none: its snapshot was
+/// there before the load cooked layouts (the startup warm: the layout's
+/// parse waits on the build's parse lock, so it never runs beside the
+/// waterfall's).
 pub(crate) fn warm(app: &AppHandle, install: &InstallRef) {
     let layer = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
@@ -185,12 +212,26 @@ pub(crate) fn warm(app: &AppHandle, install: &InstallRef) {
     }
 }
 
+/// How old a game-running answer may be for the cook's start: the shared
+/// check, so a recent scan by the log watcher or the telemetry worker
+/// answers.
+const RUNNING_MAX_AGE: Duration = Duration::from_secs(10);
+
+/// Starts the layout's own parse, unless one has started this run or the
+/// game is running: several GB and a minute or two of every core are not
+/// taken from the game. A skipped start is tried again the next time the
+/// layer's worker starts, or at the next startup.
 fn start_cook(app: &AppHandle, install: &InstallRef) {
     if COOKING.swap(true, Ordering::Relaxed) {
         return;
     }
     let (app, install) = (app.clone(), install.clone());
     tauri::async_runtime::spawn_blocking(move || {
+        if svc_discovery::process::game_running_recent(RUNNING_MAX_AGE) {
+            tracing::info!("overlay mining: the HUD layout's parse waits until the game is closed");
+            COOKING.store(false, Ordering::Relaxed);
+            return;
+        }
         let _activity = Activity::start(
             &app,
             ActivityKind::DataLoad,

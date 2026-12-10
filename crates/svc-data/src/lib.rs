@@ -31,6 +31,9 @@
 //! 3. **Live parse** — open `Data.p4k`, extract, parse, cook. Persists both
 //!    snapshots. The cold path (~30s).
 //!
+//! Tiers 2 and 3 also cook the mining HUD's layout ([`hud`]) from their
+//! parse, into its own file; its failure never fails the load.
+//!
 //! Snapshot failures are non-fatal and fall through (see [`cache`]); only a
 //! live-parse failure propagates.
 //!
@@ -746,6 +749,10 @@ fn load_blocking(
         let assets = AssetSource::open(&install.p4k_path)
             .inspect_err(|e| tracing::warn!("opening the p4k for the rock meshes: {e:#}"))
             .ok();
+        progress(Stage::Cooking);
+        if let Some(assets) = &assets {
+            hud::cook_in_load(dir, install, assets, &datacore);
+        }
         let (cooked, visuals, blueprints, loot) =
             cook(datacore, asset_data, assets.as_ref(), progress);
         progress(Stage::Saving);
@@ -783,6 +790,8 @@ fn load_blocking(
     cache::save_extract(dir, install, &assets);
 
     // The p4k stays open through the cook for the rock meshes.
+    progress(Stage::Cooking);
+    hud::cook_in_load(dir, install, &assets, &datacore);
     let (cooked, visuals, blueprints, loot) = cook(datacore, asset_data, Some(&assets), progress);
     progress(Stage::Saving);
     cache::save_asset_index(dir, &assets, &visuals);

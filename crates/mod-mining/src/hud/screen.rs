@@ -24,10 +24,10 @@ use sc_screenscan::check::{
 };
 use sc_screenscan::read::font::Fonts;
 use sc_screenscan::read::image::Frame as ScreenFrame;
-use sc_screenscan::read::register::Registration;
+use sc_screenscan::read::register::{Registration, texts_in};
 use sc_screenscan::read::scan::{self, Names, ScanRead, ScanReader, keys};
 use sc_screenscan::session::{Event, Panel, Session};
-use sc_screenscan::{Body, EyeFrom, Hud, Mining, OnScreen, View};
+use sc_screenscan::{Body, EyeFrom, Hud, Mining, OnScreen, View, eye_correction};
 use svc_data::LocaleMap;
 
 use super::check::Basis;
@@ -36,15 +36,52 @@ use super::{PanelSpot, ScanReading, ScanRow};
 use crate::catalog::Catalog;
 use crate::solve::{EntryInput, LoadoutInput, RockInput, scanner_values};
 
-/// The ship whose HUD is read: the Golem's is the one measured.
-pub const SHIP: &str = "DRAK_Golem";
+/// The ship whose HUD is read: the Golem's is the one measured, and the
+/// one whose layout svc-data cooks.
+pub const SHIP: &str = svc_data::hud::MINING_HUD_SHIP;
 
-/// The vertical field of view the HUD is placed at, degrees. Set by hand
-/// for the Golem at 2560x1440: the registration absorbs a wrong one, and
-/// at 65 the 2026-12-09 recording registers at a median scale of 0.997,
-/// where the install's own setting (63.09, `Player::read`) gives 0.963
-/// and reads the panel worse.
+/// The vertical field of view the HUD is placed at by default, degrees,
+/// with the data's eye as it is. Set by hand for the Golem at 2560x1440:
+/// the registration absorbs a wrong one, and at 65 the 2026-12-09
+/// recording registers at a median scale of 0.997. The player's own view
+/// ([`ScanView::Player`]) places it as the game draws it, but the reader
+/// is still tuned to this stand-in.
 pub const FOV: f32 = 65.0;
+
+/// The debug switch for the view the HUD is placed at: `player` for the
+/// player's own ([`ScanView::Player`]), anything else the stand-in.
+pub const VIEW_ENV: &str = "STARLUME_SCAN_VIEW";
+
+/// The view the HUD is placed at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScanView {
+    /// [`FOV`], the data's eye uncorrected: the default.
+    Stand,
+    /// The player's: the FOV the game renders their slider setting at in
+    /// the pilot seat, and the ship's measured eye correction.
+    Player { fov: f32, eye_correction: f32 },
+}
+
+impl ScanView {
+    /// Whether [`VIEW_ENV`] asks for the player's view.
+    pub fn player_wanted() -> bool {
+        std::env::var(VIEW_ENV).is_ok_and(|v| v.eq_ignore_ascii_case("player"))
+    }
+
+    fn fov(self) -> f32 {
+        match self {
+            Self::Stand => FOV,
+            Self::Player { fov, .. } => fov,
+        }
+    }
+
+    fn eye_correction(self) -> f32 {
+        match self {
+            Self::Stand => 0.0,
+            Self::Player { eye_correction, .. } => eye_correction,
+        }
+    }
+}
 
 /// The old reader's panel spot from the MASS label's pose: its offset
 /// from the label's data rect, in reference px (the old spot is the top
@@ -64,6 +101,7 @@ const UPRIGHT: f32 = 2.0;
 /// What the reader is built from, once per worker.
 pub struct Inputs {
     hud: Hud,
+    view: ScanView,
     fonts: Fonts,
     texts: HashMap<String, String>,
     names: Names,
@@ -91,10 +129,9 @@ impl Inputs {
         catalog: &Catalog,
     ) -> Result<Self, String> {
         let fonts = Fonts::from_bytes(movie, font_config).map_err(|e| e.to_string())?;
-        let texts = keys(&hud)
-            .into_iter()
-            .filter_map(|k| Some((k.to_string(), locale.resolve_name(k)?.to_string())))
-            .collect();
+        // the locale is the one the game shows, already chosen (an override
+        // shadows the stock file wholesale): nothing under it
+        let texts = texts_in(locale, None, keys(&hud));
         let mut ids = HashMap::new();
         let mut ores: Vec<String> = Vec::new();
         for (id, text) in ore_names(catalog, locale) {
@@ -114,6 +151,7 @@ impl Inputs {
         };
         Ok(Self {
             hud,
+            view: ScanView::Stand,
             fonts,
             texts,
             names,
@@ -121,17 +159,39 @@ impl Inputs {
         })
     }
 
+    /// Places the HUD at the player's view: `slider_fov` is the FOV their
+    /// profile sets (svc-data's `hud::player_fov`), rendered as the pilot
+    /// seat does, with [`SHIP`]'s measured eye correction. Errs, leaving
+    /// the view as it was, when the layout knows no FOV rule for the seat.
+    pub fn use_player_view(&mut self, slider_fov: f32) -> Result<ScanView, String> {
+        let fov = self
+            .hud
+            .rendered_fov(slider_fov, None)
+            .ok_or("no FOV rule for the pilot seat in this layout")?;
+        self.view = ScanView::Player {
+            fov,
+            eye_correction: eye_correction(&self.hud.ship),
+        };
+        Ok(self.view)
+    }
+
+    /// The view the HUD is placed at.
+    pub fn scan_view(&self) -> ScanView {
+        self.view
+    }
+
     /// The ship and build the layout is of.
     pub fn hud(&self) -> &Hud {
         &self.hud
     }
 
-    fn view(width: u32, height: u32) -> View {
+    fn view(&self, width: u32, height: u32) -> View {
         View {
             eye: EyeFrom::Body(Body::Female),
             seat: None,
-            vertical_fov: FOV,
+            vertical_fov: self.view.fov(),
             viewport: [width as f32, height as f32],
+            eye_correction: self.view.eye_correction(),
         }
     }
 }
@@ -173,7 +233,7 @@ impl<'i> Screen<'i> {
     /// Renders every template for frames of `width` x `height`: tens of
     /// ms, once per size.
     pub fn new(inputs: &'i Inputs, width: u32, height: u32) -> Result<Self, String> {
-        let view = Inputs::view(width, height);
+        let view = inputs.view(width, height);
         let reader = ScanReader::new(
             &inputs.hud,
             &view,

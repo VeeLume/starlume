@@ -919,8 +919,8 @@ async fn startup_warm(app: &AppHandle) -> Result<(), AppError> {
         "startup game-data warm"
     );
     load_with_progress(app, &install).await?;
-    // The mining HUD's layout, when the overlay reads with it: its own
-    // parse, after this build's.
+    // The mining HUD's layout, when the overlay reads with it: a load from
+    // the processed snapshot cooked none, so it takes a parse of its own.
     crate::overlay_screen::warm(app, &install);
 
     let hidden = app

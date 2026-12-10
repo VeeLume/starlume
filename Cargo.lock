@@ -2186,7 +2186,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.61.2",
+ "windows-core 0.57.0",
 ]
 
 [[package]]
@@ -4944,7 +4944,7 @@ dependencies = [
 [[package]]
 name = "sc-screenscan"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-screenscan?rev=d7a22a8#d7a22a8307a567c5d96efbc5d0420a504e4e6536"
+source = "git+https://github.com/VeeLume/sc-screenscan?rev=f30a8b0#f30a8b01ddd9103df1ec7c0acd9d12b5016df534"
 dependencies = [
  "sc-holotable",
  "serde",

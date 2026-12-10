@@ -23,15 +23,19 @@
 //! ```
 //!
 //! `STARLUME_SCAN_BIN` reads the old path with that scan.bin. The HUD
-//! layout is cooked into the test cache (a DataCore parse, once), or read
-//! from `STARLUME_HUD_JSON` when set.
+//! layout is cooked into the test cache (by its load, or a DataCore parse
+//! of its own when the cache's snapshot predates that, once), or read from
+//! `STARLUME_HUD_JSON` when set; `STARLUME_REPLAY_CACHE` names another
+//! cache folder. `STARLUME_SCAN_VIEW=player` places the HUD
+//! at the install's profile FOV with the ship's eye correction instead of
+//! the 65° stand-in.
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use mod_mining::hud::screen::{FOV, Inputs, SHIP, Screen};
+use mod_mining::hud::screen::{FOV, Inputs, SHIP, ScanView, Screen};
 use mod_mining::{
     Arc, Catalog, LoadoutInput, NameSet, PanelSpot, ScanReading, Search, read_scan_timed,
 };
@@ -373,23 +377,55 @@ fn main() {
         build_id: "real-test-build".into(),
         version: "real-test".into(),
     };
-    let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
+    // The test cache names no real build, so it never goes stale by
+    // itself: `STARLUME_REPLAY_CACHE` points at a fresh one after a patch.
+    let cache = std::env::var_os("STARLUME_REPLAY_CACHE").map_or_else(
+        || std::env::temp_dir().join("starlume-svcdata-real-test"),
+        std::path::PathBuf::from,
+    );
+    let service = DataService::new(cache);
+    let tier = service.status(&install).predicted_tier;
+    let t = Instant::now();
     let cooked = service.load(&install, |_| {}).expect("load real install");
+    println!(
+        "data loaded ({tier:?}) in {:.1} s; HUD layout kept after the load: {}",
+        t.elapsed().as_secs_f32(),
+        service.mining_hud(&install, SHIP).is_some()
+    );
     let catalog = Catalog::build(&cooked.mining, &cooked.locale).expect("ship ruleset");
     let movie = svc_data::read_p4k_file(&p4k, None, svc_data::HUD_FONTS).expect("fonts_en.gfx");
     let config = svc_data::read_p4k_file(&p4k, None, svc_data::HUD_FONT_CONFIG).ok();
     let name_font = svc_capture::gfxfont::find_font(&movie, "Blender Pro Bold").expect("font");
     let (locale, _) = svc_data::active_locale(&p4k, None).expect("locale");
     let names = NameSet::build(&name_font, &catalog, &locale);
+    let t = Instant::now();
     let hud = match std::env::var_os("STARLUME_HUD_JSON") {
         Some(path) => {
             serde_json::from_slice(&std::fs::read(path).expect("hud json")).expect("a HUD layout")
         }
         None => service.cook_mining_hud(&install, SHIP).expect("HUD cook"),
     };
-    println!("HUD {} ({}), FOV {FOV}", hud.ship, hud.build);
+    println!(
+        "HUD {} ({}) in {:.1} s",
+        hud.ship,
+        hud.build,
+        t.elapsed().as_secs_f32()
+    );
     let t = Instant::now();
-    let inputs = Inputs::new(hud, &movie, config.as_deref(), &locale, &catalog).expect("inputs");
+    let mut inputs =
+        Inputs::new(hud, &movie, config.as_deref(), &locale, &catalog).expect("inputs");
+    if ScanView::player_wanted() {
+        let slider = svc_data::hud::player_fov(&install).expect("the profile's FOV");
+        println!("profile FOV {slider}");
+        inputs.use_player_view(slider).expect("the player view");
+    }
+    match inputs.scan_view() {
+        ScanView::Stand => println!("view: the stand-in, FOV {FOV}, no eye correction"),
+        ScanView::Player {
+            fov,
+            eye_correction,
+        } => println!("view: the player's, FOV {fov}, eye correction {eye_correction} m"),
+    }
     println!(
         "fonts, texts and names in {:.0} ms",
         t.elapsed().as_secs_f32() * 1e3

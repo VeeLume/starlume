@@ -112,7 +112,7 @@ sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0
 # located, read and voted over frames. Pinned by commit until it tags a
 # release; built on the same sc-holotable tag as the root pin, so the two
 # share one sc-holotable.
-sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "d7a22a8" }
+sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "f30a8b0" }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }
