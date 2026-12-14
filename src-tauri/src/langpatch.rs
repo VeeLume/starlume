@@ -537,7 +537,7 @@ async fn apply_install(
     // (fresh build / changed owned set), where svc-data's own snapshot cache
     // usually makes it cheap because the warm ran first.
     activity.set_stage("Deriving mission text…");
-    let cooked = if cache_complete(
+    let mut cooked = if cache_complete(
         &data_dir,
         &install.channel_key,
         &install.build_id,
@@ -559,6 +559,11 @@ async fn apply_install(
         &patchers,
         owned.as_ref(),
     )?;
+    // The derive was the only reader. The startup reconcile runs with no
+    // window (a companion start), where nothing would ever evict it.
+    if cooked.take().is_some() {
+        data::release_if_hidden(app);
+    }
 
     let p4k_path = install.p4k_path.clone();
     let index = app.state::<AppState>().data.asset_index_file(install);
