@@ -317,7 +317,7 @@ impl Names {
                 contract_look(&catalog_titles(&cooked.missions), &c.title),
             );
         }
-        release_if_hidden(app);
+        crate::data::release_if_hidden(app);
     }
 
     fn moment(&self, f: &Facts) -> Moment {
@@ -519,18 +519,6 @@ fn catalog_titles(missions: &[svc_data::MissionEntry]) -> Vec<CatalogTitle<'_>> 
             })
         })
         .collect()
-}
-
-/// While the window is hidden, nothing else wants the cooked data: let it
-/// go again ("Cooked data is evictable").
-fn release_if_hidden(app: &AppHandle) {
-    let shown = app
-        .get_webview_window(crate::window::MAIN)
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    if !shown {
-        app.state::<AppState>().data.evict();
-    }
 }
 
 static NAMES: LazyLock<Mutex<Names>> = LazyLock::new(Mutex::default);
