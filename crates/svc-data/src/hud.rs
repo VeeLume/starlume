@@ -56,7 +56,7 @@ pub const MINING_HUD_SHIPS: &[&str] =
 /// layouts: a pin whose cook changes (its private `COOK` stamp) must not
 /// read an old file whose shape still parses. It moves with the pin, and
 /// `the_stamp_follows_the_pin` fails until it does.
-const SCREENSCAN_PIN: &str = "f30a8b0";
+const SCREENSCAN_PIN: &str = "bd25a50";
 
 /// Every stored layout's name starts so, whatever its stamp.
 const PREFIX: &str = "mining-hud-";

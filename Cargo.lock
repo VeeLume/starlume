@@ -4944,7 +4944,7 @@ dependencies = [
 [[package]]
 name = "sc-screenscan"
 version = "0.1.0"
-source = "git+https://github.com/VeeLume/sc-screenscan?rev=f30a8b0#f30a8b01ddd9103df1ec7c0acd9d12b5016df534"
+source = "git+https://github.com/VeeLume/sc-screenscan?rev=bd25a50#bd25a505692e65ba59031fa4d657205b53a4f426"
 dependencies = [
  "sc-holotable",
  "serde",
