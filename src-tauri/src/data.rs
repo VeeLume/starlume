@@ -12,6 +12,7 @@
 //! for it (the Load button, the startup warm, a langpatch derive).
 
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_sc_render::ScRenderExt;
 
 use svc_data::{EncounterKind, InstallRef, ItemQuery, LoadTier, Stage};
 
@@ -922,14 +923,7 @@ async fn startup_warm(app: &AppHandle) -> Result<(), AppError> {
     // The mining HUD's layout, when the overlay reads with it: a load from
     // the processed snapshot cooked none, so it takes a parse of its own.
     crate::overlay_screen::warm(app, &install);
-
-    let hidden = app
-        .get_webview_window("main")
-        .map(|w| !w.is_visible().unwrap_or(false))
-        .unwrap_or(true);
-    if hidden {
-        app.state::<AppState>().data.evict();
-    }
+    release_if_hidden(app);
     emit_changed(app);
     if was_cold {
         crate::notify::notify(
@@ -944,6 +938,23 @@ async fn startup_warm(app: &AppHandle) -> Result<(), AppError> {
         );
     }
     Ok(())
+}
+
+/// Let go of the cooked data when no window shows it ("Cooked data is
+/// evictable", CLAUDE.md) — what hiding to the tray does, for background
+/// work done with the window hidden or never built (a companion start never
+/// hides a window, so no hide path would ever run). Call it once the work no
+/// longer needs the data: the snapshot on disk stays, and the next query
+/// reloads it in under a second.
+pub(crate) fn release_if_hidden(app: &AppHandle) {
+    let shown = app
+        .get_webview_window(crate::window::MAIN)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if !shown {
+        app.state::<AppState>().data.evict();
+        app.sc_render().evict();
+    }
 }
 
 /// Delete cached snapshots for one channel's current build, or the whole
