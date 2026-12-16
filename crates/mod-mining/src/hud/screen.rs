@@ -22,6 +22,7 @@ use sc_screenscan::check::{
     Agreement, Model, ModelRow, ModelVerdict, PanelState, Prediction, RockView, Settled, Span,
     check_model,
 };
+use sc_screenscan::locate::{Card, Located};
 use sc_screenscan::read::font::Fonts;
 use sc_screenscan::read::image::Frame as ScreenFrame;
 use sc_screenscan::read::register::{Registration, texts_in};
@@ -36,8 +37,10 @@ use super::{PanelSpot, ScanReading, ScanRow};
 use crate::catalog::Catalog;
 use crate::solve::{EntryInput, LoadoutInput, RockInput, scanner_values};
 
-/// The ship whose HUD is read: the Golem's is the one measured, and the
-/// one whose layout svc-data cooks.
+/// The ship whose HUD is read when nothing names another: the Golem's is
+/// the one measured. svc-data cooks the layouts of
+/// `svc_data::hud::MINING_HUD_SHIPS`; the reader reads with the one it is
+/// given.
 pub const SHIP: &str = svc_data::hud::MINING_HUD_SHIP;
 
 /// The vertical field of view the HUD is placed at by default, degrees,
@@ -97,6 +100,9 @@ const REF_HEIGHT: f32 = 1440.0;
 /// A tilt under this, degrees, is an upright panel: the charge arc is
 /// traced on upright panels only.
 const UPRIGHT: f32 = 2.0;
+
+/// The frame the panel is judged on: the stand-in at the reference size.
+const REF_SIZE: [f32; 2] = [2560.0, 1440.0];
 
 /// What the reader is built from, once per worker.
 pub struct Inputs {
@@ -194,6 +200,128 @@ impl Inputs {
             eye_correction: self.view.eye_correction(),
         }
     }
+
+    /// Where the seat sees the scan panel at the stand-in, 2560x1440.
+    pub fn panel_place(&self) -> Option<PanelPlace> {
+        panel_place(&self.hud)
+    }
+
+    /// Whether the layout places a panel that can be read: one whose
+    /// labels come out at a readable size. The ROC's card is edge-on in
+    /// the data, so its labels come out a fraction of a px tall.
+    pub fn places_panel(&self) -> bool {
+        self.panel_place().is_some_and(|p| p.readable())
+    }
+
+    /// Whether the charge arc may be traced from this layout's panel spot:
+    /// the spot ([`PanelSpot`], from the MASS label) and the arc tracer
+    /// that seeds from it are measured on the Golem, so the arc is traced
+    /// on the Golem's own layout, and on another only where it sits
+    /// against the label as on the Golem.
+    pub fn arc_fits(&self) -> bool {
+        self.hud.ship == SHIP || self.panel_place().is_some_and(|p| p.arc_fits())
+    }
+}
+
+/// The scan panel as the seat sees it at the stand-in, 2560x1440: what
+/// decides whether a layout's panel is read, and whether the charge arc is
+/// traced from it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelPlace {
+    /// The MASS label's rect, px: x, y, w, h.
+    pub label: [f32; 4],
+    /// Screen px per card px at the label, across and down.
+    pub label_scale: [f32; 2],
+    /// The charge arc's track (flat, as the data has it) against the
+    /// label's top left, px: x, y, w, h.
+    pub arc: Option<[f32; 4]>,
+}
+
+/// The Golem's [`PanelPlace::arc`] at the stand-in, 2560x1440: where the
+/// spot calibration and the arc tracer were measured. From the Golem's
+/// layout on LIVE 4.10 (`real_every_layout_builds_a_screen`). The MOLE's
+/// arc starts 195 px above its label against the Golem's 44, the Hyun's
+/// 157, the Prospector's 174, and each is a fifth or more shorter: the
+/// tracer would seed mid-arc and expect a Golem-sized arc.
+const GOLEM_ARC: [f32; 4] = [-222.4, -44.2, 11.4, 636.9];
+/// How far another ship's arc may sit from the Golem's, px at 1440: the
+/// HUD's own sway, which the tracer follows.
+const ARC_PLACE_SLACK: f32 = 12.0;
+/// How far its height may differ, as a share: the slack the overlay
+/// grants a trace against the panel's size.
+const ARC_SIZE_SLACK: f32 = 0.06;
+/// The MASS label's least width and height on screen at 1440 for a panel
+/// that can be read, px. The Golem's box is about 268 by 28, the
+/// Prospector's (the smallest read) 175 by 18; the ROC's comes out 0.2 px
+/// tall, its card edge-on.
+const LABEL_MIN: [f32; 2] = [8.0, 6.0];
+
+impl PanelPlace {
+    fn readable(&self) -> bool {
+        let [_, _, w, h] = self.label;
+        w >= LABEL_MIN[0] && h >= LABEL_MIN[1]
+    }
+
+    fn arc_fits(&self) -> bool {
+        let Some([x, y, w, h]) = self.arc else {
+            return false;
+        };
+        let [gx, gy, gw, gh] = GOLEM_ARC;
+        (x - gx).abs() <= ARC_PLACE_SLACK
+            && (y - gy).abs() <= ARC_PLACE_SLACK
+            && (x + w - gx - gw).abs() <= ARC_PLACE_SLACK
+            && gh > 0.0
+            && (h / gh - 1.0).abs() <= ARC_SIZE_SLACK
+    }
+}
+
+/// The stand-in view at the reference size.
+fn stand_in(width: f32, height: f32) -> View {
+    View {
+        eye: EyeFrom::Body(Body::Female),
+        seat: None,
+        vertical_fov: FOV,
+        viewport: [width, height],
+        eye_correction: 0.0,
+    }
+}
+
+/// The card the seat reads the panel on. A ship with a HUD card per seat
+/// (the MOLE's pilot and copilot cards host the same dashboard) places the
+/// panel once per card; the seat's is the one that places the mass nearest
+/// the middle of the screen, as sc-screenscan's reader picks it.
+fn seat_card<'h>(located: &Located<'h>, viewport: [f32; 2]) -> Option<&'h Card> {
+    let off = |p: &OnScreen| {
+        let r = p.rect;
+        (r.x + r.w / 2.0 - viewport[0] / 2.0).hypot(r.y + r.h / 2.0 - viewport[1] / 2.0)
+    };
+    located
+        .rows(Mining::Mass)
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .map(|p| p.card)
+}
+
+/// `id` on the seat's card (`card`), or the first one placed.
+fn on_card<'h>(located: &Located<'h>, id: Mining, card: Option<&Card>) -> Option<OnScreen<'h>> {
+    located
+        .rows(id)
+        .find(|p| card.is_none_or(|c| std::ptr::eq(p.card, c)))
+        .copied()
+}
+
+fn panel_place(hud: &Hud) -> Option<PanelPlace> {
+    let view = stand_in(REF_SIZE[0], REF_SIZE[1]);
+    let located = hud.locate(&view);
+    let card = seat_card(&located, view.viewport);
+    let label = on_card(&located, Mining::MassLabel, card)?;
+    let l = label.rect;
+    let arc = on_card(&located, Mining::ChargeArc, card)
+        .map(|a| [a.rect.x - l.x, a.rect.y - l.y, a.rect.w, a.rect.h]);
+    Some(PanelPlace {
+        label: [l.x, l.y, l.w, l.h],
+        label_scale: label.scale,
+        arc,
+    })
 }
 
 /// One frame through [`Screen::read`].
@@ -242,7 +370,9 @@ impl<'i> Screen<'i> {
             &inputs.names,
         )
         .map_err(|e| e.to_string())?;
-        let mass_label = inputs.hud.locate(&view).find(Mining::MassLabel).copied();
+        let located = inputs.hud.locate(&view);
+        let card = seat_card(&located, view.viewport);
+        let mass_label = on_card(&located, Mining::MassLabel, card);
         Ok(Self {
             inputs,
             size: (width, height),
@@ -868,6 +998,98 @@ mod tests {
         let mut odd = rows.clone();
         odd[0].name = "unknown".into();
         assert!(model.predict(10393, &odd).is_empty());
+    }
+
+    /// The places measured on LIVE 4.10 (`real_every_layout_builds_a_screen`).
+    fn place(label: [f32; 4], arc: [f32; 4]) -> PanelPlace {
+        PanelPlace {
+            label,
+            label_scale: [1.0, 1.0],
+            arc: Some(arc),
+        }
+    }
+
+    #[test]
+    fn the_arc_is_traced_only_where_it_sits_as_on_the_golem() {
+        let golem = place([1874.1, 526.5, 267.9, 28.4], GOLEM_ARC);
+        assert!(golem.readable() && golem.arc_fits());
+        let swayed = place(golem.label, [-215.0, -50.0, 11.0, 640.0]);
+        assert!(swayed.arc_fits());
+        let mole = place([1741.6, 648.0, 213.8, 22.9], [-177.5, -195.2, 5.9, 505.7]);
+        let hyun = place([1734.7, 490.5, 210.7, 22.5], [-175.0, -157.1, 5.6, 498.7]);
+        let prospector = place([1654.2, 80.3, 174.9, 17.7], [-173.6, -174.2, 75.2, 379.6]);
+        for p in [mole, hyun, prospector] {
+            assert!(p.readable() && !p.arc_fits(), "{p:?}");
+        }
+        let no_arc = PanelPlace { arc: None, ..golem };
+        assert!(!no_arc.arc_fits());
+    }
+
+    #[test]
+    fn an_edge_on_card_places_no_panel_to_read() {
+        let roc = place([1729.2, 730.6, 253.5, 0.24], [-219.3, -2.2, 126.7, 4.4]);
+        assert!(!roc.readable() && !roc.arc_fits());
+    }
+
+    /// Every layout svc-data's real HUD test kept in `STARLUME_HUD_TEST_DIR`
+    /// built into a reader at three sizes, with where it places the panel.
+    /// ```text
+    /// STARLUME_REAL_P4K="C:\Games\StarCitizen\LIVE\Data.p4k" \
+    /// STARLUME_HUD_TEST_DIR=<the dir svc-data's test cooked into> \
+    ///   cargo test -p mod-mining --lib screen::tests::real -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs a real Data.p4k and svc-data's real HUD test run first"]
+    fn real_every_layout_builds_a_screen() {
+        let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
+        let root = std::env::var("STARLUME_HUD_TEST_DIR").expect("set STARLUME_HUD_TEST_DIR");
+        let install = svc_data::InstallRef {
+            channel_key: "live".into(),
+            p4k_path: p4k.clone().into(),
+            build_id: "ships-test".into(),
+            version: "ships-test".into(),
+        };
+        let service = svc_data::DataService::new(root.into());
+        let cooked = service.load(&install, |_| {}).expect("load");
+        let catalog = Catalog::build(&cooked.mining, &cooked.locale).expect("ship ruleset");
+        let p4k = std::path::Path::new(&p4k);
+        let movie = svc_data::read_p4k_file(p4k, None, svc_data::HUD_FONTS).expect("fonts");
+        let config = svc_data::read_p4k_file(p4k, None, svc_data::HUD_FONT_CONFIG).ok();
+        let (locale, _) = svc_data::active_locale(p4k, None).expect("locale");
+        let mut golem = None;
+        for &ship in svc_data::hud::MINING_HUD_SHIPS {
+            let Some(hud) = service.mining_hud(&install, ship) else {
+                println!(
+                    "{ship}: no layout (failed: {})",
+                    service.mining_hud_failed(&install, ship)
+                );
+                continue;
+            };
+            let inputs =
+                Inputs::new(hud, &movie, config.as_deref(), &locale, &catalog).expect("inputs");
+            println!(
+                "{ship}: {:?}; panel {}, arc {}",
+                inputs.panel_place(),
+                inputs.places_panel(),
+                inputs.arc_fits()
+            );
+            for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160)] {
+                let t = Instant::now();
+                let built = Screen::new(&inputs, w, h).map(|_| ());
+                println!(
+                    "  {w}x{h}: {:?} in {:.0} ms",
+                    built,
+                    t.elapsed().as_secs_f32() * 1e3
+                );
+            }
+            if ship == SHIP {
+                golem = Some((
+                    inputs.places_panel(),
+                    inputs.panel_place().unwrap().arc_fits(),
+                ));
+            }
+        }
+        assert_eq!(golem, Some((true, true)), "the Golem reads, arc and all");
     }
 
     #[test]

@@ -49,9 +49,12 @@
 //! **Which reader.** The scan panel is read by the old reader
 //! (`mod_mining::read_scan_in`) or by sc-screenscan's session, which votes
 //! every value over the frames and takes it once settled
-//! (`STARLUME_SCAN_READER`, [`overlay_screen::wanted`]). The charge arc and
-//! the throttle are read by Starlume's own readers either way, traced from
-//! the panel spot the reading gives.
+//! (`STARLUME_SCAN_READER`, [`overlay_screen::wanted`]). The session reads
+//! with the HUD layout of the ship you sit in ([`Ships::hud_ship`]: the
+//! telemetry stream's seat, else the Golem's), rebuilt when that changes.
+//! The charge arc and the throttle are read by Starlume's own readers
+//! either way, traced from the panel spot the reading gives, where the
+//! spot's calibration holds ([`arc_wanted`]).
 //!
 //! **Debug.** Over a dev build's stand-in (`overlay_debug`), frames come
 //! from `STARLUME_OVERLAY_FRAMES`: a recording (played at 8 frames a
@@ -59,18 +62,20 @@
 //! folder of screenshots (each held [`DEBUG_HOLD`] ticks); the telemetry
 //! gate is skipped.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mod_mining::hud::screen::SHIP;
 use mod_mining::{
     Arc as ChargeArc, Catalog, HudMode, NameSet, PanelSpot, ScanReading, Search, ThrottleReader,
 };
 use svc_capture::gfxfont::Font;
 use svc_capture::{Frame, Rect};
+use svc_data::hud::MINING_HUD_SHIPS;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
@@ -525,20 +530,54 @@ struct Reader {
     /// give it (the charge still reads).
     font: Option<Arc<Font>>,
     ships: Ships,
+    /// The last vehicle the telemetry stream seated you in, by class: it
+    /// stands while the seat is unknown (a loading screen, the stream
+    /// gone), so the session isn't rebuilt for nothing.
+    seat: Option<String>,
+    /// The ship whose HUD layout the session reads ([`Ships::hud_ship`]).
+    ship: String,
     /// sc-screenscan's session, when it reads the scan panel
-    /// ([`overlay_screen::wanted`]) and the build's HUD layout is there.
+    /// ([`overlay_screen::wanted`]) and the ship's HUD layout is there.
     screen: Option<Arc<ScreenReader>>,
     /// What a session is built for once its layout lands.
     install: svc_data::InstallRef,
     index: PathBuf,
 }
 
-/// The player vehicles by class name (lower case), and those whose stock
-/// loadout carries a mining laser.
+/// The cooked HUD layout `record` (a mining ship) reads with: its own, else
+/// that of the one cooked ship whose hull (geometry, maker) is its own. Two
+/// cooked ships on one hull leave it unsaid.
+fn hud_of<H: PartialEq>(
+    record: &str,
+    hull: Option<&H>,
+    cooked: &[(&'static str, H)],
+) -> Option<&'static str> {
+    if let Some(own) = MINING_HUD_SHIPS
+        .iter()
+        .find(|s| s.eq_ignore_ascii_case(record))
+    {
+        return Some(own);
+    }
+    let hull = hull?;
+    let mut same = cooked.iter().filter(|(_, h)| h == hull).map(|(s, _)| *s);
+    match (same.next(), same.next()) {
+        (Some(s), None) => Some(s),
+        _ => None,
+    }
+}
+
+/// The player vehicles by class name (lower case), those whose stock
+/// loadout carries a mining laser, and the HUD layout each mining ship
+/// reads with.
 #[derive(Default)]
 struct Ships {
     listed: HashSet<String>,
     mining: HashSet<String>,
+    /// A mining ship (lower case) → the record name of the ship whose HUD
+    /// layout it reads with: its own when one is cooked for it, else that
+    /// of the one cooked ship with the same hull and maker (an edition of
+    /// it: the HUD's cards are placed from the hull, styled by the maker).
+    huds: HashMap<String, String>,
 }
 
 impl Ships {
@@ -552,12 +591,24 @@ impl Ships {
             })
         }
         let mut ships = Ships::default();
+        // the cooked ships' hulls and makers
+        let cooked_hulls: Vec<(&str, _)> = MINING_HUD_SHIPS
+            .iter()
+            .filter_map(|&s| {
+                let (_, v) = cooked.ships.by_record_name(s)?;
+                Some((s, (v.geometry.clone()?, v.manufacturer)))
+            })
+            .collect();
         for e in &cooked.ships.listed {
             let name = e.record_name.to_ascii_lowercase();
             if let Some((_, v)) = cooked.ships.by_record_name(&e.record_name)
                 && carries(&v.stock, &lasers)
             {
                 ships.mining.insert(name.clone());
+                let hull = v.geometry.clone().map(|g| (g, v.manufacturer));
+                if let Some(hud) = hud_of(&e.record_name, hull.as_ref(), &cooked_hulls) {
+                    ships.huds.insert(name.clone(), hud.to_string());
+                }
             }
             ships.listed.insert(name);
         }
@@ -569,6 +620,24 @@ impl Ships {
     fn rules_out(&self, class: &str) -> bool {
         let c = class.to_ascii_lowercase();
         self.listed.contains(&c) && !self.mining.contains(&c)
+    }
+
+    /// The ship whose HUD layout reads the scan panel when `seat` (a class,
+    /// as the telemetry stream names it) is the vehicle you sit in: a
+    /// mining ship's own (or its edition's base's), the mining ship itself
+    /// when it has none (it then reads with the old reader); anything else,
+    /// or no seat known, the Golem's. The calculator's loadout names no
+    /// ship (lasers and a gadget), so it can't say.
+    fn hud_ship(&self, seat: Option<&str>) -> String {
+        let Some(class) = seat else {
+            return SHIP.to_string();
+        };
+        let c = class.to_ascii_lowercase();
+        match self.huds.get(&c) {
+            Some(hud) => hud.clone(),
+            None if self.mining.contains(&c) => class.to_string(),
+            None => SHIP.to_string(),
+        }
     }
 }
 
@@ -599,9 +668,12 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
         "overlay mining: ships"
     );
     let index = app.state::<AppState>().data.asset_index_file(&install);
+    let seat = crate::telemetry::seat().flatten();
+    let ship = ships.hud_ship(seat.as_deref());
     let catalog = Arc::new(catalog);
     let for_names = catalog.clone();
-    let (for_install, for_index, for_app) = (install.clone(), index.clone(), app.clone());
+    let (for_install, for_index, for_app, for_ship) =
+        (install.clone(), index.clone(), app.clone(), ship.clone());
     let (names, font, screen) = tauri::async_runtime::spawn_blocking(move || {
         let (install, index) = (for_install, for_index);
         let names = crate::mining_capture::name_set(&install, &index, &for_names)?;
@@ -609,7 +681,7 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
             .ok()
             .and_then(|movie| mod_mining::readout_font(&movie));
         let screen = overlay_screen::wanted()
-            .then(|| overlay_screen::reader_for(&for_app, &install, &index, for_names))
+            .then(|| overlay_screen::reader_for(&for_app, &install, &index, for_names, &for_ship))
             .flatten();
         Ok::<_, crate::error::AppError>((names, font, screen))
     })
@@ -632,18 +704,40 @@ async fn reader(app: &AppHandle) -> Result<Reader, String> {
         names,
         font: font.map(Arc::new),
         ships,
+        seat,
+        ship,
         screen: screen.map(Arc::new),
         install,
         index,
     })
 }
 
-/// The session built once its HUD layout has cooked (the worker started
-/// before it had).
-async fn screen_after_cook(app: &AppHandle, r: &mut Reader) {
-    if r.screen.is_some() || !overlay_screen::wanted() || !overlay_screen::cooked() {
-        return;
+/// The session for the ship you sit in: rebuilt when the seat names a ship
+/// with another HUD, or once its layout has cooked (the worker started
+/// before it had). The old session is dropped before the next is built:
+/// never two at once. Returns whether the ship changed: the panel and the
+/// arc found for the last one are of another HUD.
+async fn screen_for_seat(app: &AppHandle, r: &mut Reader) -> bool {
+    if let Some(Some(class)) = crate::telemetry::seat() {
+        r.seat = Some(class);
     }
+    let want = r.ships.hud_ship(r.seat.as_deref());
+    let switched = want != r.ship;
+    if !overlay_screen::wanted() {
+        // the old reader reads every ship; the ship still says where the
+        // arc is traced
+        r.ship = want;
+        return switched;
+    }
+    let cooked = overlay_screen::cooked();
+    if !switched && !(cooked && r.screen.is_none()) {
+        return false;
+    }
+    if switched {
+        tracing::info!(from = %r.ship, to = %want, "overlay mining: another ship's HUD");
+    }
+    r.screen = None;
+    r.ship = want.clone();
     let (app, install, index, catalog) = (
         app.clone(),
         r.install.clone(),
@@ -651,12 +745,24 @@ async fn screen_after_cook(app: &AppHandle, r: &mut Reader) {
         r.catalog.clone(),
     );
     r.screen = tauri::async_runtime::spawn_blocking(move || {
-        overlay_screen::reader_for(&app, &install, &index, catalog)
+        overlay_screen::reader_for(&app, &install, &index, catalog, &want)
     })
     .await
     .ok()
     .flatten()
     .map(Arc::new);
+    switched
+}
+
+/// Whether the charge arc is traced: from the session's panel spot where
+/// its layout allows it ([`ScreenReader::arc`]); with the old reader on
+/// the Golem only, the HUD that reader and the tracer are measured on (a
+/// seat in another ship leaves nothing to check the arc's place against).
+fn arc_wanted(r: &Reader) -> bool {
+    match &r.screen {
+        Some(s) => s.arc(),
+        None => r.ship == SHIP,
+    }
 }
 
 /// Debug frames: a folder of screenshots or a recording.
@@ -1056,6 +1162,8 @@ struct ScanJob {
     /// The search looks where the panel was last seen, not where it is
     /// tracked.
     probe: bool,
+    /// The charge arc may be traced ([`arc_wanted`]).
+    arc: bool,
 }
 
 /// The scan panel read from `whole` by the job's reader: the reading, its
@@ -1065,7 +1173,7 @@ fn read_panel(
     job: &ScanJob,
     whole: &mut Option<Frame>,
 ) -> Option<(ScanReading, mod_mining::Phases, bool)> {
-    let Some(screen) = &job.screen else {
+    let old = |whole: &Option<Frame>| {
         let (reading, phases) = mod_mining::read_scan_timed(
             whole.as_ref()?,
             &job.catalog,
@@ -1073,7 +1181,10 @@ fn read_panel(
             Some(&job.loadout),
             job.search,
         );
-        return Some((reading, phases, false));
+        Some((reading, phases, false))
+    };
+    let Some(screen) = &job.screen else {
+        return old(whole);
     };
     // Searching the whole frame costs the session a few hundred ms: where
     // the panel was last seen (not tracked now), the old reader's locator
@@ -1093,7 +1204,12 @@ fn read_panel(
     }
     let (frame, read) = screen.read(whole.take()?, job.loadout.clone());
     *whole = frame;
-    let read = read?;
+    // The frame back without a reading: the session has no reader for its
+    // size (its layout's fonts or seat aren't found there), so the old
+    // reader reads it.
+    let Some(read) = read else {
+        return old(whole);
+    };
     let phases = mod_mining::Phases {
         path: match (read.read, read.cold) {
             (false, _) => "screenscan skipped",
@@ -1132,7 +1248,7 @@ fn step(
         out.phases = Some(phases);
         // The arc is traced on an upright frame (head tracking tilts the
         // panel; the trace follows screen rows).
-        if let Some(spot) = reading.panel.filter(|s| s.angle == 0.0)
+        if let Some(spot) = reading.panel.filter(|s| s.angle == 0.0 && job.arc)
             && live.as_ref().is_none_or(|l| l.moved(&spot))
         {
             let old = live.take();
@@ -1517,8 +1633,14 @@ async fn run(app: AppHandle) {
         }
         if search.is_some()
             && let Some(r) = reader_built.as_mut()
+            && screen_for_seat(&app, r).await
         {
-            screen_after_cook(&app, r).await;
+            // Another HUD: the panel and the arc are looked for anew.
+            live = None;
+            hint = None;
+            acquire = Acquire::default();
+            *KNOWN_ARC.lock().unwrap() = None;
+            show_arc(&app, None);
         }
         let job = match (search, reader_built.as_ref()) {
             (Some(search), Some(r)) => Some(ScanJob {
@@ -1533,6 +1655,7 @@ async fn run(app: AppHandle) {
                 keep_unless: (!debug && r.screen.is_none()).then(|| kept.clone()),
                 screen: r.screen.clone(),
                 probe: hint.is_none(),
+                arc: arc_wanted(r),
             }),
             _ => None,
         };
@@ -1863,11 +1986,62 @@ mod tests {
         let ships = Ships {
             listed: ["misc_prospector", "anvl_arrow"].map(String::from).into(),
             mining: ["misc_prospector"].map(String::from).into(),
+            ..Default::default()
         };
         assert!(!ships.rules_out("MISC_Prospector"));
         assert!(ships.rules_out("ANVL_Arrow"));
         // A vehicle the data doesn't list isn't ruled out.
         assert!(!ships.rules_out("XNAA_SanTokYai_Unknown"));
+    }
+
+    #[test]
+    fn an_edition_reads_with_the_layout_of_its_hull() {
+        let cooked = [("DRAK_Golem", "golem.cga"), ("ARGO_MOLE", "mole.cga")];
+        assert_eq!(
+            hud_of("drak_golem", Some(&"x"), &cooked),
+            Some("DRAK_Golem")
+        );
+        assert_eq!(
+            hud_of("DRAK_Golem_OX", Some(&"golem.cga"), &cooked),
+            Some("DRAK_Golem")
+        );
+        assert_eq!(hud_of("ARGO_ATLS_GEO", Some(&"atls.cga"), &cooked), None);
+        assert_eq!(hud_of("ARGO_ATLS_GEO", None, &cooked), None);
+        // two cooked ships on one hull: which HUD is not plain
+        let shared = [("GRIN_ROC", "roc.cga"), ("GRIN_ROC_DS", "roc.cga")];
+        assert_eq!(hud_of("GRIN_ROC_Edition", Some(&"roc.cga"), &shared), None);
+    }
+
+    #[test]
+    fn the_seat_picks_the_hud_and_the_golem_stands_in() {
+        let ships = Ships {
+            listed: [
+                "argo_mole",
+                "argo_mole_carbon",
+                "misc_arrastra",
+                "anvl_arrow",
+            ]
+            .map(String::from)
+            .into(),
+            mining: ["argo_mole", "argo_mole_carbon", "misc_arrastra"]
+                .map(String::from)
+                .into(),
+            huds: [
+                ("argo_mole", "ARGO_MOLE"),
+                ("argo_mole_carbon", "ARGO_MOLE"),
+            ]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .into(),
+        };
+        // no seat known: the Golem
+        assert_eq!(ships.hud_ship(None), SHIP);
+        assert_eq!(ships.hud_ship(Some("ARGO_MOLE")), "ARGO_MOLE");
+        assert_eq!(ships.hud_ship(Some("ARGO_MOLE_Carbon")), "ARGO_MOLE");
+        // a mining ship with no layout: itself, which the old reader reads
+        assert_eq!(ships.hud_ship(Some("MISC_Arrastra")), "MISC_Arrastra");
+        // not a mining ship, or one the data doesn't list: the Golem
+        assert_eq!(ships.hud_ship(Some("ANVL_Arrow")), SHIP);
+        assert_eq!(ships.hud_ship(Some("XNAA_Unknown")), SHIP);
     }
 
     #[test]

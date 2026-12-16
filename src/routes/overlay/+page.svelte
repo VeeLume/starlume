@@ -13,6 +13,8 @@
   import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
   import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
+  import { checkedNote, type Seat } from "$lib/modules/mining/checked";
+  import { telemetryStore, watchTelemetry } from "$lib/state/telemetry.svelte";
   import { onMount } from "svelte";
 
   const settings = $derived(settingsStore.current);
@@ -48,6 +50,19 @@
     const rest = (settings.overlay_layers ?? []).filter((l) => l !== id);
     void apply({ overlay_layers: on ? [...rest, id] : rest });
   }
+
+  // The ship you sit in, for the note on what is checked: the telemetry
+  // store, followed only while its opt-in is on (no poll of its own).
+  $effect(() => {
+    if (settings?.telemetry_enabled) return watchTelemetry();
+  });
+  const seat = $derived.by((): Seat => {
+    if (!settings?.telemetry_enabled) return { kind: "unknown" };
+    const snap = telemetryStore.status === "connected" ? telemetryStore.snapshot : null;
+    const vehicle = snap?.actor?.locomotion === "seated" ? snap.vehicle : null;
+    return vehicle ? { kind: "ship", ship: vehicle.class_name } : { kind: "none" };
+  });
+  const note = $derived(checkedNote(seat));
 
   const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
   const shown = $derived(!!settings?.overlay_enabled && miningOn);
@@ -177,6 +192,14 @@
             {:else}
               <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
             {/if}
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>What is checked</b>
+              {#each note as line (line)}<span>{line}</span>{/each}
+            </span>
           </div>
         </section>
       </div>

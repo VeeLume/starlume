@@ -31,8 +31,8 @@
 //! 3. **Live parse** — open `Data.p4k`, extract, parse, cook. Persists both
 //!    snapshots. The cold path (~30s).
 //!
-//! Tiers 2 and 3 also cook the mining HUD's layout ([`hud`]) from their
-//! parse, into its own file; its failure never fails the load.
+//! Tiers 2 and 3 also cook the mining HUD layouts ([`hud`]) from their
+//! parse, each into its own file; a failure never fails the load.
 //!
 //! Snapshot failures are non-fatal and fall through (see [`cache`]); only a
 //! live-parse failure propagates.

@@ -403,7 +403,13 @@ fn main() {
         Some(path) => {
             serde_json::from_slice(&std::fs::read(path).expect("hud json")).expect("a HUD layout")
         }
-        None => service.cook_mining_hud(&install, SHIP).expect("HUD cook"),
+        None => service
+            .mining_hud(&install, SHIP)
+            .or_else(|| {
+                service.cook_mining_huds(&install).expect("HUD cook");
+                service.mining_hud(&install, SHIP)
+            })
+            .expect("the Golem's HUD layout"),
     };
     println!(
         "HUD {} ({}) in {:.1} s",
