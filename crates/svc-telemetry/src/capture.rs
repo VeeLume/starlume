@@ -151,7 +151,7 @@ mod tests {
                 "body_temperature": {"current": 36.5, "max": 100.0}, "heart_rate": 60.0, "gravity": 1.0,
                 "pressure": 1.0, "intoxication": 0, "external_temperature": 20.0, "radiation": 0.0,
                 "breathable": true, "locomotion": "OnFoot", "crew_role": "None", "seat_name": "",
-                "uec_balance, "crime_stat": 0, "player_name": """: balance, "crime_stat": 0, "player_name": ""
+                "uec_balance": balance, "crime_stat": 0, "player_name": ""
             }
         }))
         .expect("a frame in the lab's capture shape")
