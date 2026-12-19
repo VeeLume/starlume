@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-19
+
+- **Fixed: your items on Star Citizen 5.0**: My Items, your stash and
+  your inventories failed to refresh on 5.0 with "RBAC: access denied".
+  5.0 removed the call Starlume used; it reads them another way now.
+
 ## [0.8.0] - 2026-12-19
 
 Starlume reads Star Citizen 5.0, and gets an overlay over the game with a
