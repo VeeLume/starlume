@@ -315,8 +315,8 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
     // through anyway, hiding it here would only flicker it.
     if app
         .get_webview_window(OVERLAY)
-        .and_then(|w| w.hwnd().ok())
-        .is_some_and(|h| h.0 as isize == hwnd)
+        .and_then(|w| native(&w))
+        .is_some_and(|h| h == hwnd)
     {
         return;
     }
@@ -395,11 +395,11 @@ fn apply(app: &AppHandle, over: bool) {
     if over {
         show(app);
     } else if let Some(w) = app.get_webview_window(OVERLAY)
-        && let Ok(hwnd) = w.hwnd()
+        && let Some(hwnd) = native(&w)
     {
         // Win32 both ways: Tauri tracks its own visible flag, which a quiet
         // show bypasses, so its `hide` would think there is nothing to do.
-        platform::hide(hwnd.0 as isize);
+        platform::hide(hwnd);
     }
 }
 
@@ -463,12 +463,25 @@ fn show(app: &AppHandle) {
     }
 }
 
+/// The window's native handle, where the platform has the one the overlay
+/// works with (Win32). Elsewhere none: the overlay is a Windows feature, and
+/// the other platforms only have to build.
+#[cfg(windows)]
+fn native<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Option<isize> {
+    window.hwnd().ok().map(|h| h.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn native<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>) -> Option<isize> {
+    None
+}
+
 /// Show without activating: Tauri's `show` activates the window, which takes
 /// the foreground from the game (and the hook would then hide it again).
 fn show_quietly(window: &tauri::WebviewWindow) {
-    match window.hwnd() {
-        Ok(hwnd) => platform::show_no_activate(hwnd.0 as isize),
-        Err(_) => {
+    match native(window) {
+        Some(hwnd) => platform::show_no_activate(hwnd),
+        None => {
             let _ = window.show();
         }
     }
@@ -502,8 +515,8 @@ fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         })
         .build()?;
     let _ = window.set_ignore_cursor_events(true);
-    if let Ok(hwnd) = window.hwnd() {
-        platform::plain_window(hwnd.0 as isize);
+    if let Some(hwnd) = native(&window) {
+        platform::plain_window(hwnd);
     }
     Ok(window)
 }
