@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+Starlume reads Star Citizen 5.0, and gets an overlay over the game with a
+mining layer. Game data is rebuilt once on the first start after updating,
+and that rebuild now takes a little longer.
+
+- **Live telemetry for 5.0**: 5.0 sends telemetry only with two lines in
+  the channel's user.cfg, and asks for a passphrase it saves itself.
+  Settings, Game data has a row per installed channel that adds the two
+  lines and takes them out again, leaving your other settings alone.
+  Starlume reads the passphrase from the game's profile. The status says
+  when the stream is switched off or the passphrase doesn't fit. Restart
+  the game after adding the lines.
+- **The overlay**: one click-through window over the game, shown while the
+  game is in front and gone when you tab out. Off until you turn it on,
+  on the new Overlay page, where you pick each plate and the facts on it.
+- **The mining layer**: in a ship with a mining laser it reads the scan
+  panel and the charge arc from the screen and shows how to crack the rock
+  with your loadout. The Golem at 2560x1440 is checked against the game.
+  The MOLE, Hyun and Prospector and other screen sizes are read too but
+  not checked, and the charge arc shows on the Golem only. The Overlay
+  page says what is checked, so compare the plates with the game's own
+  panel. Nothing is sent anywhere.
+- **Mining's Overlay tab**: the rocks the overlay read, and what it needs
+  to work.
+- **Fixed: a remote turret's guns** count as the turret's in Ships, not
+  the pilot's (the Idris).
+- **Fixed: component grades in Text Patching** for class lines the game
+  writes with a non-breaking space.
+- **Fixed: memory after a minimized start**: game data loaded with no
+  window shown is let go again, about 400 MB.
+- **Known: session captures from before this version** read as empty. The
+  files are kept, and a later version reads them again.
+
 ## [0.7.0] - 2026-11-24
 
 Starlume gets Contracts, Plans finds the way to a blueprint or a rank, and

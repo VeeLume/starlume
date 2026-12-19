@@ -82,8 +82,8 @@
       [
         ...moduleNav.filter((e) => e.section === "companion").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
         // The overlay over the game: shell-level (its layers come from
-        // modules), unreleased until its first layer ships.
-        ...(SHOW_UNRELEASED ? [{ path: "/overlay", label: "Overlay", icon: Layers }] : []),
+        // modules).
+        { path: "/overlay", label: "Overlay", icon: Layers },
       ],
       SHOW_UNRELEASED
         ? [
