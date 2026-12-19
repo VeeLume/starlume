@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use svc_data::ships::ItemClass;
 use svc_data::{CookedData, RecordCollection};
 
 use crate::ops::{ChoiceOption, OpSet, OptionKind, PatchOp, PatcherConfig, PatcherOption};
@@ -26,15 +27,17 @@ fn grade_letter(grade: i32) -> &'static str {
     }
 }
 
-/// Parse the class from the item description (`"Class: Military"` on one
-/// of its `\n`-separated lines).
-fn parse_class(description: &str) -> Option<&str> {
-    for segment in description.split("\\n") {
-        if let Some(class) = segment.trim().strip_prefix("Class: ") {
-            return Some(class.trim());
-        }
+/// The class as the label text uses it (`"Military"`, or whatever other
+/// value the `Class:` line holds).
+fn class_label(class: &ItemClass) -> &str {
+    match class {
+        ItemClass::Military => "Military",
+        ItemClass::Civilian => "Civilian",
+        ItemClass::Industrial => "Industrial",
+        ItemClass::Stealth => "Stealth",
+        ItemClass::Competition => "Competition",
+        ItemClass::Other(other) => other,
     }
-    None
 }
 
 pub struct ComponentGrades;
@@ -111,12 +114,9 @@ impl crate::Patcher for ComponentGrades {
                 continue;
             };
 
-            let class = item
-                .desc_key
-                .as_ref()
-                .and_then(|k| cooked.locale.resolve(k.as_str()))
-                .and_then(parse_class)
-                .unwrap_or("Unknown");
+            // `Item::class` normalises NBSP and splits on the literal `\n`.
+            let class = item.class(&cooked.locale);
+            let class = class.as_ref().map_or("Unknown", class_label);
             let grade = grade_letter(item.grade);
 
             let new_value = match format {
@@ -167,12 +167,27 @@ mod tests {
         assert_eq!(grade_letter(0), "D");
     }
 
+    fn class_of(description: &str) -> Option<String> {
+        ItemClass::from_description(description).map(|c| class_label(&c).to_string())
+    }
+
     #[test]
     fn parse_class_from_description() {
         let desc =
             r"Item Type: Cooler\nManufacturer: Aegis\nSize: 1\nGrade: C\nClass: Military\n\nText.";
-        assert_eq!(parse_class(desc), Some("Military"));
-        assert_eq!(parse_class(r"Class: Stealth\nGrade: A"), Some("Stealth"));
-        assert_eq!(parse_class(r"Item Type: Cooler\nGrade: B"), None);
+        assert_eq!(class_of(desc).as_deref(), Some("Military"));
+        assert_eq!(
+            class_of(r"Class: Stealth\nGrade: A").as_deref(),
+            Some("Stealth")
+        );
+        assert_eq!(class_of(r"Item Type: Cooler\nGrade: B"), None);
+    }
+
+    #[test]
+    fn parse_class_with_non_breaking_space() {
+        assert_eq!(
+            class_of("Item Type: Cooler\\nClass:\u{a0}Competition\\nGrade: A").as_deref(),
+            Some("Competition")
+        );
     }
 }

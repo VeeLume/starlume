@@ -19,12 +19,15 @@
   } from "$lib/state/data.svelte";
   import { activityFor, activityLabel } from "$lib/state/activities.svelte";
   import {
+    installTelemetryCfg,
     installTelemetryEnv,
+    loadTelemetryChannels,
     telemetryStore,
+    uninstallTelemetryCfg,
     uninstallTelemetryEnv,
     watchTelemetry,
   } from "$lib/state/telemetry.svelte";
-  import { commands, type CaptureUsage } from "$lib/bindings";
+  import { commands, type CaptureUsage, type TelemetryChannelView } from "$lib/bindings";
 
   const settings = $derived(settingsStore.current);
   let error = $state("");
@@ -37,6 +40,7 @@
     void loadStatus();
     void loadBuilds();
     void loadCaptures();
+    void loadTelemetryChannels();
     return watchTelemetry();
   });
 
@@ -57,14 +61,19 @@
   }
 
   // The connection in plain words. "no_stream" covers two cases the port
-  // cannot tell apart: the game is still starting, or it runs without the
-  // variable.
+  // cannot tell apart: the game is still starting, or it runs without what
+  // switches the stream on (the variable for 4.10, the user.cfg lines for
+  // 5.0).
   const telemetryStatus = $derived(
     {
       off: "Off.",
       waiting_for_game: "Waiting for the game to start.",
       no_stream:
-        "The game is running but not sending telemetry. It starts sending once it has loaded; if this stays, the game was started without the variable below.",
+        "The game is running but not sending telemetry. It starts sending once it has loaded. If this stays, the game was started without what switches it on: the environment variable below for 4.10, the user.cfg lines below for 5.0.",
+      stream_off:
+        "The game is running but its telemetry is switched off in user.cfg. Add the lines for this channel below, then restart the game.",
+      needs_passphrase:
+        "The game asks for a passphrase and Starlume has none that fits. The game saves one when it starts with the user.cfg lines in. If this stays, restart the game.",
       connected: "Connected: the game is sending telemetry.",
     }[telemetryStore.status],
   );
@@ -84,13 +93,38 @@
   const telemetryEnvHint = $derived(
     {
       installed:
-        "Installed. GRPC_CLIENT_SERVER_ENABLED=true is set for your Windows user, so the game sends telemetry however you start the launcher. It stays set while the switch above is off; Remove deletes it again.",
+        "Installed. GRPC_CLIENT_SERVER_ENABLED=true is set for your Windows user, so 4.10 sends telemetry however you start the launcher. 5.0 needs the user.cfg lines below instead. The variable stays set while the switch above is off; Remove deletes it again.",
       set_elsewhere:
-        "GRPC_CLIENT_SERVER_ENABLED=true is already set for your Windows user, not by Starlume. Nothing to install, and Starlume leaves it alone.",
+        "GRPC_CLIENT_SERVER_ENABLED=true is already set for your Windows user, not by Starlume. That is all 4.10 needs; 5.0 needs the user.cfg lines below instead. Starlume leaves the variable alone.",
       not_installed:
-        "The game only sends telemetry when the launcher starts with GRPC_CLIENT_SERVER_ENABLED=true. Install sets that as an environment variable for your Windows user (not system-wide, no administrator rights). Without it, start the launcher from Starlume's Home page.",
+        "Star Citizen 4.10 only sends telemetry when the launcher starts with GRPC_CLIENT_SERVER_ENABLED=true. Install sets that as an environment variable for your Windows user (not system-wide, no administrator rights). Without it, start the launcher from Starlume's Home page. 5.0 needs the user.cfg lines below instead.",
     }[telemetryStore.env ?? "not_installed"],
   );
+
+  // Per channel: the two user.cfg lines a 5.0 game needs, and whether the
+  // game has saved its passphrase yet (it does on its first start with them).
+  function cfgHint(c: TelemetryChannelView): string {
+    const startOnce =
+      " Start the game once: on that start it saves the passphrase Starlume needs to read it.";
+    if (c.cfg === "installed")
+      return (
+        `Starlume added two lines to user.cfg in the ${c.channel} folder that tell 5.0 to send telemetry. Remove takes out only what Starlume wrote. A change takes effect when the game next starts.` +
+        (c.passphrase ? "" : startOnce)
+      );
+    if (c.cfg === "set_elsewhere")
+      return (
+        `The user.cfg in the ${c.channel} folder already tells 5.0 to send telemetry, not set by Starlume. Starlume leaves it alone.` +
+        (c.passphrase ? "" : startOnce)
+      );
+    return `From 5.0 on, the game sends telemetry only with two lines in user.cfg in the ${c.channel} folder. Add writes them and keeps your other settings. Restart the game for it to take effect.`;
+  }
+
+  let cfgBusy = $state<string | null>(null);
+  async function changeCfg(channelKey: string, step: (key: string) => Promise<void>) {
+    cfgBusy = channelKey;
+    await step(channelKey);
+    cfgBusy = null;
+  }
 
   let envBusy = $state(false);
   /** A launcher that already runs keeps its old environment. */
@@ -273,7 +307,7 @@
     <Settings.Section title="Live telemetry">
       <Settings.Row
         label="Read the game's telemetry"
-        hint="The running game can report your ship, your vitals and your aUEC balance to programs on this PC. Starlume reads it from this PC only (127.0.0.1); nothing is sent anywhere, so it works with online features off. Turning this off stops Starlume reading; it does not remove an installed variable (Remove below does), and a launcher already started from Starlume keeps the variable until it exits."
+        hint="The running game can report your ship, your vitals and your aUEC balance to programs on this PC. Starlume reads it from this PC only (127.0.0.1); nothing is sent anywhere, so it works with online features off. Turning this off stops Starlume reading; it does not remove an installed variable or user.cfg lines (Remove below does), and a launcher already started from Starlume keeps the variable until it exits."
       >
         <Switch
           label="Read the game's telemetry"
@@ -288,7 +322,7 @@
       {/if}
       <!-- Shown with the opt-in off too once installed: it must stay removable. -->
       {#if telemetryStore.env && (settings.telemetry_enabled || telemetryStore.env === "installed")}
-        <Settings.Row label="Make the game send it" hint={telemetryEnvHint}>
+        <Settings.Row label="Environment variable (4.10)" hint={telemetryEnvHint}>
           {#if telemetryStore.env === "installed"}
             <Button
               variant="outline"
@@ -316,6 +350,38 @@
           </p>
         {/if}
       {/if}
+      <!-- 5.0: one row per installed channel. Shown with the opt-in off too
+           once Starlume wrote the lines: they must stay removable. -->
+      {#each telemetryStore.channels ?? [] as c (c.channel_key)}
+        {#if settings.telemetry_enabled || c.cfg === "installed"}
+          <Settings.Row label={`${c.channel} user.cfg (5.0)`} hint={cfgHint(c)}>
+            <span class="flex items-center justify-end gap-2">
+              {#if c.cfg !== "not_installed" && !c.passphrase}
+                <span class="tier-note">Start the game once</span>
+              {/if}
+              {#if c.cfg === "installed"}
+                <Button
+                  variant="outline"
+                  disabled={cfgBusy !== null}
+                  onclick={() => void changeCfg(c.channel_key, uninstallTelemetryCfg)}
+                >
+                  Remove
+                </Button>
+              {:else if c.cfg === "not_installed"}
+                <Button
+                  variant="outline"
+                  disabled={cfgBusy !== null}
+                  onclick={() => void changeCfg(c.channel_key, installTelemetryCfg)}
+                >
+                  Add
+                </Button>
+              {:else if c.passphrase}
+                <span class="tier-note">Already set</span>
+              {/if}
+            </span>
+          </Settings.Row>
+        {/if}
+      {/each}
     </Settings.Section>
   {/if}
 

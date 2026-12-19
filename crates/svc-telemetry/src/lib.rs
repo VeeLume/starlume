@@ -2,9 +2,11 @@
 //! a small current state.
 //!
 //! Wraps [`sc_dossier::telemetry`]. The game serves
-//! `GameTelemetryService` on `127.0.0.1:2942` (plaintext, no auth, about 13–16
-//! full frames a second), but only when it was started with
-//! [`enable::VAR`]`=true` in the launcher's environment. A frame carries the
+//! `GameTelemetryService` on `127.0.0.1:2942` (plaintext, about 13–19 full
+//! frames a second), but only when it was switched on: 4.10 by
+//! [`enable::VAR`]`=true` in the launcher's environment and with no auth,
+//! 5.0 by two lines in the channel's `user.cfg` and with a passphrase the
+//! game keeps in the channel's profile ([`passphrase`]). A frame carries the
 //! vehicle, the weapons, the actor's vitals and aUEC balance, and a few
 //! events; no coordinates.
 //!
@@ -15,7 +17,8 @@
 //! - [`Throttle`] — turns that into "tell the frontend now or not", so a
 //!   15 Hz stream becomes state changes.
 //! - [`enable`] — the permanent, reversible install of the environment
-//!   variable, behind a seam so tests never touch the registry.
+//!   variable (4.10), behind a seam so tests never touch the registry.
+//! - [`usercfg`] — the same for the two `user.cfg` lines of a channel (5.0).
 //!
 //! # Policy contract
 //!
@@ -37,11 +40,14 @@ pub mod capture;
 pub mod enable;
 mod state;
 mod throttle;
+pub mod usercfg;
 
 use std::time::Duration;
 
+pub use sc_dossier::Error as StreamError;
 pub use sc_dossier::telemetry::{
     Actor, CrewRole, DEFAULT_ADDR, Event, Frame, Locomotion, TelemetryStream, VehicleKind,
+    passphrase,
 };
 pub use state::{
     ActorState, Change, EVENTS_KEPT, EventRecord, Gauge, Reducer, Snapshot, VehicleState,
@@ -61,26 +67,62 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(5);
 /// (speed, fuel, vitals).
 pub const MINOR_GAP: Duration = Duration::from_secs(1);
 
-/// The longest [`connect`] waits for the game to answer.
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest one try of [`connect`] waits for the game to answer. Longer
+/// than the library's own wait for the stream to open (5 s), so its "the
+/// stream is switched off" is what comes back from a 5.0 game without it.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Open the stream on the game's default loopback address. Fails fast when
-/// nothing listens (the game is closed, still starting, or was started
-/// without [`enable::VAR`]), and after [`CONNECT_TIMEOUT`] when the port
-/// accepts but the stream's response never comes (a game still loading): the
-/// library bounds only the TCP connect, not the wait for the response
-/// headers, and a caller must get back to its retry cadence either way.
-pub async fn connect() -> anyhow::Result<TelemetryStream> {
-    connect_to(DEFAULT_ADDR, CONNECT_TIMEOUT).await
+/// Why [`connect`] got no stream.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    /// The game wants a passphrase (5.0) and none of those tried is its own.
+    #[error("the game's telemetry wants a passphrase, and none known is right")]
+    Passphrase,
+    /// The game's server is up but opens no stream: 5.0 without
+    /// `server.game.telemetry.enabled` in the channel's `user.cfg`.
+    #[error("the game's telemetry server is up but the stream is switched off")]
+    Off,
+    /// Nothing listens, or the port accepted and never answered (the game
+    /// is closed, still starting, or was started without the stream).
+    #[error("{0}")]
+    NoStream(String),
 }
 
-async fn connect_to(addr: &str, timeout: Duration) -> anyhow::Result<TelemetryStream> {
-    match tokio::time::timeout(timeout, sc_dossier::telemetry::connect(addr)).await {
-        Ok(stream) => Ok(stream?),
-        Err(_) => {
-            anyhow::bail!("{addr} accepted the connection but did not answer in {timeout:?}")
+/// Open the stream on the game's default loopback address, with the
+/// passphrases of the installed channels (`keys`, [`passphrase`] of each):
+/// which channel runs is not known, so each is tried until the game takes
+/// one. 4.10 asks for none and takes any; with no key known the stream is
+/// tried without. Fails fast when nothing listens, and after
+/// [`CONNECT_TIMEOUT`] when the port accepts but never answers (a game
+/// still loading): a caller must get back to its retry cadence either way.
+pub async fn connect(keys: &[String]) -> Result<TelemetryStream, ConnectError> {
+    connect_to(DEFAULT_ADDR, CONNECT_TIMEOUT, keys).await
+}
+
+async fn connect_to(
+    addr: &str,
+    timeout: Duration,
+    keys: &[String],
+) -> Result<TelemetryStream, ConnectError> {
+    let mut tries: Vec<Option<&str>> = keys.iter().map(|k| Some(k.as_str())).collect();
+    if tries.is_empty() {
+        tries.push(None);
+    }
+    for key in tries {
+        match tokio::time::timeout(timeout, sc_dossier::telemetry::connect(addr, key)).await {
+            Ok(Ok(stream)) => return Ok(stream),
+            // another channel's key: the next one
+            Ok(Err(StreamError::TelemetryPassphrase)) => continue,
+            Ok(Err(StreamError::TelemetryOff)) => return Err(ConnectError::Off),
+            Ok(Err(e)) => return Err(ConnectError::NoStream(e.to_string())),
+            Err(_) => {
+                return Err(ConnectError::NoStream(format!(
+                    "{addr} accepted the connection but did not answer in {timeout:?}"
+                )));
+            }
         }
     }
+    Err(ConnectError::Passphrase)
 }
 
 #[cfg(test)]
@@ -100,8 +142,8 @@ mod tests {
             drop(socket);
         });
         let started = std::time::Instant::now();
-        let result = connect_to(&addr, Duration::from_millis(300)).await;
-        assert!(result.is_err());
+        let result = connect_to(&addr, Duration::from_millis(300), &[]).await;
+        assert!(matches!(result, Err(ConnectError::NoStream(_))));
         assert!(started.elapsed() < Duration::from_secs(5));
         held.abort();
     }

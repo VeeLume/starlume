@@ -99,8 +99,11 @@ export default defineConfig(async ({ mode }) => ({
           port: devPort(mode) + 1,
         }
       : undefined,
+    // Cargo's target dir takes tens of thousands of writes a build: watched,
+    // they starved the dev server until a page's first module load timed
+    // out (60 s, 2026-11-25) and the overlay window stayed blank.
     watch: {
-      ignored: ["**/src-tauri/**", "**/crates/**", "**/.claude/**"],
+      ignored: ["**/src-tauri/**", "**/crates/**", "**/.claude/**", "**/target/**", "**/.code-review-graph/**"],
     },
   },
 }));

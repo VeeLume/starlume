@@ -1,7 +1,7 @@
 // Settings categories as data (the kit scaffold's contract): adding a
 // setting is one entry here plus one small page under /settings/<id>.
 
-import { Blocks, Database, Gauge, Globe, Info, Layers, SlidersHorizontal, UserRound } from "lucide-svelte";
+import { Blocks, Database, Gauge, Globe, Info, SlidersHorizontal, UserRound } from "lucide-svelte";
 import type { SettingsCategory } from "@veelume/ui";
 import { SHOW_UNRELEASED } from "$lib/unreleased";
 
@@ -34,18 +34,6 @@ export const settingsCategories: SettingsCategory[] = [
     icon: Globe,
     path: "/settings/online",
   },
-  // The overlay over the game: unreleased until its first layer ships.
-  ...(SHOW_UNRELEASED
-    ? [
-        {
-          id: "overlay",
-          label: "Overlay",
-          description: "A layer over the game while you play",
-          icon: Layers,
-          path: "/settings/overlay",
-        },
-      ]
-    : []),
   // Server + Discord serve only the unreleased friends/community layer.
   ...(SHOW_UNRELEASED
     ? [

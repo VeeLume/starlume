@@ -15,6 +15,9 @@ svc-data.workspace = true
 svc-capture.workspace = true
 # The digit reader's matcher (ranked candidates per glyph).
 sc-nav-glyph.workspace = true
+# The scan panel read from the game's layout data, voted over frames
+# (`hud::screen`). Its layout, fonts and texts come in from the shell.
+sc-screenscan.workspace = true
 serde.workspace = true
 # The solves' job pool (`par`): built per job, dropped after it.
 rayon = "1.12"
@@ -25,3 +28,5 @@ windows = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+# Drawing synthetic HUD frames for the arc tests.
+image = { version = "0.25", default-features = false }

@@ -1,10 +1,10 @@
 # hud-ocr — prototype tooling for the mining HUD reader
 
 Python (numpy, scipy, Pillow) used to develop `crates/mod-mining/src/hud` and to
-generate its learned data, `scan.bin`. Not shipped and not in the repo: it is learned
-from the game's HUD font, so it lives in the dev app's data dir
-(`%APPDATA%\starlume-dev\mining\scan.bin`, where `genbin.py` writes it and the app
-reads it). The app will build it itself later.
+generate its learned data, `scan.bin`. The learned file ships inside mod-mining
+(`crates/mod-mining/data/scan.bin`); a `scan.bin` in the app's data dir
+(`%APPDATA%\starlume-dev\mining\scan.bin`, where `genbin.py` writes it) overrides it,
+so a retrained one can be tried before it replaces the shipped one.
 
 Run every script **from the data folder** (`D:\Recordings\Gaming\starlume-ocr`, kept
 out of the repo: it holds the labelled captures' truth, the game's extracted HUD
@@ -21,6 +21,12 @@ INK_LO=238 INK_HI=252 python /e/vscode/rust/starlume/tools/hud-ocr/genbin.py
 
 Anchor bank (reference + glare captures), mean glyph templates and digit exemplars,
 learned from `truth.json`. `INK_LO/INK_HI` must match the Rust reader's brightness ink.
+Measure it (below); when it reads better, copy it over `crates/mod-mining/data/scan.bin`.
+
+More captures to label: with the overlay's mining layer on, every scan the reader
+couldn't confirm is kept with its reading beside it in
+`%APPDATA%\starlume\mining\captures\overlay` (newest 40; the Mining page's Overlay
+tab opens the folder).
 
 ## Measure the reader
 

@@ -19,7 +19,7 @@
   import { alternatives, byOutcome, improves } from "./alternatives";
   import ChargeBar from "./ChargeBar.svelte";
   import CrewPlan from "./CrewPlan.svelte";
-  import { operatorNames, operatorPlace, ownLasers, stepLabel, stepNumbers, steps as stepsOf } from "./format";
+  import { crackTitle, operatorNames, operatorPlace, ownLasers, stepLabel, stepNumbers, steps as stepsOf } from "./format";
   import WaveTable from "./WaveTable.svelte";
 
   let {
@@ -78,18 +78,7 @@
 
   const shown = $derived(me >= 0 ? ops[me] : null);
   const acts = $derived(shown && !shown.lead ? supportCalls(shown.hold ?? 1, true) : null);
-  const windowStep = $derived(steps.find((s) => s.n === numbers.keep) ?? null);
-  // The window kept in two settings reads as their range: "Keep at 49–53 %".
-  const keepRange = $derived(
-    !guide.tooMuchPower && guide.keepLow !== null && guide.keepHigh !== null
-      ? `Keep at ${Math.round(guide.keepHigh * 100)}–${p(guide.keepLow)}`
-      : null,
-  );
-  const leadTitle = $derived(
-    guide.unholdable
-      ? "Can't keep it"
-      : (keepRange ?? (guide.tooMuchPower ? "Pulse at minimum" : null) ?? windowStep?.act ?? (guide.balance === null ? "Can't raise the charge" : (steps[0]?.act ?? ""))),
-  );
+  const leadTitle = $derived(crackTitle(guide, steps));
   // The throttles assume your beam distance, when one is set (the Range card).
   const distance = $derived(ownLasers(loadout).find((l) => l.distanceM !== null)?.distanceM ?? null);
   const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;

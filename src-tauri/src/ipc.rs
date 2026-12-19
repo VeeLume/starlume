@@ -6,9 +6,9 @@ use tauri_specta::{Builder, collect_commands};
 
 use crate::{
     activity, auth, capture, commlinks, crafting, data, devtracker, dossier, friends, gamelog,
-    groups, items, langpatch, launcher, mining, mining_capture, modules, notify, patchnotes,
-    performance, plans, presence, sc, session, session_names, settings, ships, telemetry, uex,
-    window,
+    groups, items, langpatch, launcher, mining, mining_capture, modules, notify, overlay_mining,
+    patchnotes, performance, plans, presence, sc, session, session_names, settings, ships,
+    telemetry, uex, window,
 };
 
 /// Single source of truth for the IPC command list. Used both by `run()` at
@@ -20,6 +20,10 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         settings::update_settings,
         settings::list_grpc_features,
         window::take_restore_route,
+        overlay_mining::overlay_mining_state,
+        overlay_mining::overlay_mining_hud,
+        overlay_mining::overlay_mining_status,
+        overlay_mining::overlay_captures_reveal,
         window::update_check_due,
         window::guide_open_due,
         window::open_credit_link,
@@ -74,7 +78,6 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         mining::mining_laser_crafted,
         mining_capture::mining_capture,
         mining_capture::mining_read_screenshot,
-        mining_capture::mining_scan_ready,
         crafting::crafting_blueprints,
         crafting::crafting_detail,
         crafting::crafting_marks,
@@ -123,6 +126,9 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         telemetry::telemetry_env_status,
         telemetry::telemetry_env_install,
         telemetry::telemetry_env_uninstall,
+        telemetry::telemetry_cfg_status,
+        telemetry::telemetry_cfg_install,
+        telemetry::telemetry_cfg_uninstall,
         plans::plans_list,
         plans::plans_add_craft,
         plans::plans_add_loadout,

@@ -1,10 +1,14 @@
 //! The overlay over the game (decision 01a20c94): one transparent,
 //! click-through, always-on-top webview window that layers draw into.
 //!
-//! **When it shows.** Only while Star Citizen's window is the foreground
-//! window. A WinEvent hook on foreground changes (no poll, nothing runs while
-//! the foreground stays put) shows it over the game's monitor and hides it
-//! when you tab out. When the game's process ends the window closes, not
+//! **When it shows.** While the game can be seen where the layers draw
+//! (board Overlay2Screens): from the game coming to the foreground until it
+//! is minimised or another window in front covers [`LAYER_AREA_REF`] of its
+//! picture. Starlume on another screen, or beside the game on the same one,
+//! leaves it up (2026-11-26 playtest: tabbing out to the Calculator hid
+//! it). A WinEvent hook on foreground changes, and one on the front
+//! window's moves while that isn't the game, decide it (no poll, nothing
+//! runs while windows stay put). When the game's process ends the window closes, not
 //! hides: its WebView2 is ~190 MB commit while it exists (the spike's
 //! numbers, in the decision), outside play it costs nothing. One thread per
 //! game run waits on the process handle for that; it never polls.
@@ -92,6 +96,59 @@ fn target_of(settings: &AppSettings) -> Target {
     Target::Exe(GAME_EXE.into())
 }
 
+/// Where the layers draw on the game's picture, in px of a 2560x1440
+/// picture (left, top, right, bottom): the mining plates' spots
+/// (`OverlayHud.svelte`) and the HUD they read, the charge arc and the
+/// scan panel (Golem, 2026-10-17). Scaled by the picture's height and
+/// centred, as the game's HUD is.
+const LAYER_AREA_REF: [f32; 4] = [1520.0, 460.0, 2510.0, 1120.0];
+const REF_SIZE: (f32, f32) = (2560.0, 1440.0);
+
+/// [`LAYER_AREA_REF`] on a picture at `client`.
+fn layer_area(client: Rect) -> Rect {
+    let s = client.height as f32 / REF_SIZE.1;
+    let cx = client.x as f32 + client.width as f32 / 2.0;
+    let x = |v: f32| (cx + (v - REF_SIZE.0 / 2.0) * s).round() as i32;
+    let y = |v: f32| (client.y as f32 + v * s).round() as i32;
+    let [l, t, r, b] = LAYER_AREA_REF;
+    Rect {
+        x: x(l),
+        y: y(t),
+        width: x(r) - x(l),
+        height: y(b) - y(t),
+    }
+}
+
+impl Rect {
+    fn overlaps(&self, o: &Rect) -> bool {
+        self.x < o.x + o.width
+            && o.x < self.x + self.width
+            && self.y < o.y + o.height
+            && o.y < self.y + self.height
+    }
+}
+
+/// Whether the game stays visible where the layers draw with `front` in
+/// the foreground: not minimised, and `front` off its layer area (the
+/// desktop and the taskbar never count).
+fn beside(game: isize, front: isize) -> bool {
+    if game == 0 || platform::minimized(game) {
+        tracing::info!(game, "overlay hidden: the game is minimised or gone");
+        return false;
+    }
+    if platform::is_shell(front) {
+        return true;
+    }
+    let (client, rect) = (platform::client_rect(game), platform::window_rect(front));
+    let area = client.map(layer_area);
+    let up = matches!((area, rect), (Some(area), Some(rect)) if !area.overlaps(&rect));
+    if !up {
+        let class = platform::class_name(front);
+        tracing::info!(?client, ?area, front = ?rect, class, "overlay hidden: a window covers the layers");
+    }
+    up
+}
+
 /// A monitor's rectangle in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rect {
@@ -114,6 +171,13 @@ struct Live {
     rect: Option<Rect>,
     /// The page has loaded: showing it now paints no blank frame.
     loaded: bool,
+    /// The followed program's window last seen in the foreground (an
+    /// `HWND`), 0 when none: where its picture sits on the overlay.
+    window: isize,
+    /// Another program's window in the foreground since (0 while the
+    /// followed one is), and the hook on its moves (0 when none).
+    front: isize,
+    moves: isize,
 }
 
 static LIVE: Mutex<Live> = Mutex::new(Live {
@@ -123,10 +187,52 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
     wanted: false,
     rect: None,
     loaded: false,
+    window: 0,
+    front: 0,
+    moves: 0,
 });
 
 /// For the hook's callback, which gets no context of its own.
 static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// What the overlay is doing, for its layers' workers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Showing {
+    /// Off: no layer runs.
+    Off,
+    /// On, but not over its target right now (tabbed out, game closed).
+    Waiting,
+    /// Over the game.
+    Game,
+    /// Over a dev build's stand-in ([`OverlayDebugMode`]): layers feed on
+    /// recorded frames instead of the game.
+    Debug,
+}
+
+/// Where the followed window's picture (its client area, what a capture
+/// shows) starts on the overlay, in physical px: its client origin less the
+/// covered monitor's. `(0, 0)` without one (a debug stand-in shows frames
+/// over the whole monitor).
+pub(crate) fn picture_offset() -> (i32, i32) {
+    let live = LIVE.lock().unwrap();
+    let Some(rect) = live.rect else {
+        return (0, 0);
+    };
+    match (&live.target, platform::client_origin(live.window)) {
+        (Target::Exe(exe), Some((x, y))) if exe == GAME_EXE => (x - rect.x, y - rect.y),
+        _ => (0, 0),
+    }
+}
+
+pub(crate) fn showing() -> Showing {
+    let live = LIVE.lock().unwrap();
+    match (&live.target, live.wanted) {
+        (Target::Off, _) => Showing::Off,
+        (_, false) => Showing::Waiting,
+        (Target::Exe(exe), true) if exe == GAME_EXE => Showing::Game,
+        (_, true) => Showing::Debug,
+    }
+}
 
 /// Bring the overlay in line with its settings: start or stop following the
 /// foreground, open or close the window. Called at startup and from
@@ -134,6 +240,8 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// message loop, windows are built there).
 pub(crate) fn sync(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    // Its layers' workers follow the same switches.
+    crate::overlay_mining::sync(app);
     let app = app.clone();
     // Always queued from another thread: called on the main thread (the
     // synchronous `update_settings` runs there), `run_on_main_thread` runs
@@ -156,12 +264,24 @@ fn sync_main(app: &AppHandle) {
         }
         tracing::debug!(?target, "overlay follows");
         platform::unhook(std::mem::take(&mut live.hook));
+        platform::unhook(std::mem::take(&mut live.moves));
+        live.front = 0;
+        live.window = 0;
         live.target = target.clone();
         live.pid = None;
         live.wanted = false;
-        live.loaded = false;
+        if target == Target::Off {
+            live.loaded = false;
+        }
     }
-    close(app);
+    // Off closes it; another target keeps the window (hidden) and its
+    // loaded page: a close here is async, and the show below found the
+    // dying window, so switching to Always showed nothing (2026-11-28).
+    if target == Target::Off {
+        close(app);
+    } else {
+        apply(app, false);
+    }
     match target {
         Target::Off => {}
         Target::Always => {
@@ -185,6 +305,12 @@ fn sync_main(app: &AppHandle) {
 
 /// A window came to the foreground (the hook, on the main thread).
 fn on_foreground(app: &AppHandle, hwnd: isize) {
+    let keep_beside = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .unwrap()
+        .overlay_keep_beside;
     // Never the overlay itself (it can't be activated); should it come
     // through anyway, hiding it here would only flicker it.
     if app
@@ -208,19 +334,64 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
         match pid.filter(|_| ours) {
             Some(pid) => {
                 live.wanted = true;
+                live.window = hwnd;
                 live.rect = platform::monitor_of(hwnd).or(live.rect);
+                live.front = 0;
+                platform::unhook(std::mem::take(&mut live.moves));
                 if live.pid != Some(pid) {
                     live.pid = Some(pid);
                     watch_exit(app, pid);
                 }
                 true
             }
+            // Passing through Windows' switcher: nothing changes until a
+            // real window is in front.
+            None if platform::is_switcher(hwnd) => return,
             None => {
-                live.wanted = false;
-                false
+                // Another window in front: up while the game stays visible
+                // where the layers draw, checked again as it moves.
+                let game = if live.pid.is_some() { live.window } else { 0 };
+                live.wanted = keep_beside && beside(game, hwnd);
+                live.front = hwnd;
+                platform::unhook(std::mem::take(&mut live.moves));
+                if game != 0
+                    && let Some(pid) = pid
+                {
+                    live.moves = platform::hook_moves(pid);
+                }
+                live.wanted
             }
         }
     };
+    apply(app, over);
+}
+
+/// The front window (not the game) moved or resized (the moves hook, on
+/// the main thread).
+fn on_moved(app: &AppHandle, hwnd: isize) {
+    let over = {
+        let mut live = LIVE.lock().unwrap();
+        if live.front == 0 || live.front != hwnd {
+            return;
+        }
+        let keep_beside = app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .unwrap()
+            .overlay_keep_beside;
+        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd);
+        if up == live.wanted {
+            return;
+        }
+        live.wanted = up;
+        up
+    };
+    tracing::trace!(over, "front window moved");
+    apply(app, over);
+}
+
+fn apply(app: &AppHandle, over: bool) {
     if over {
         show(app);
     } else if let Some(w) = app.get_webview_window(OVERLAY)
@@ -251,6 +422,9 @@ fn watch_exit(app: &AppHandle, pid: u32) {
                     live.pid = None;
                     live.wanted = false;
                     live.loaded = false;
+                    live.window = 0;
+                    live.front = 0;
+                    platform::unhook(std::mem::take(&mut live.moves));
                 }
                 tracing::debug!(pid, "followed program ended: closing the overlay");
                 close(&handle);
@@ -301,7 +475,7 @@ fn show_quietly(window: &tauri::WebviewWindow) {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("overlay".into()))
+    let window = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("hud".into()))
         .title("Starlume overlay")
         .visible(false)
         .decorations(false)
@@ -344,14 +518,15 @@ fn close(app: &AppHandle) {
 mod platform {
     use std::ffi::c_void;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, WAIT_OBJECT_0};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT, WAIT_OBJECT_0};
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_TRANSITIONS_FORCEDISABLED,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
+        DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmGetWindowAttribute, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-        MonitorFromPoint, MonitorFromWindow,
+        ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST,
+        MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
     };
     use windows_sys::Win32::System::Threading::{
         INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -359,10 +534,11 @@ mod platform {
     };
     use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW,
-        GetWindowThreadProcessId, HWND_TOPMOST, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        WINEVENT_OUTOFCONTEXT, WS_EX_NOACTIVATE,
+        EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetClassNameW,
+        GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindow, OBJID_WINDOW, SW_HIDE,
+        SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, WINEVENT_OUTOFCONTEXT, WS_EX_NOACTIVATE,
     };
 
     use super::Rect;
@@ -388,6 +564,24 @@ mod platform {
         hook as isize
     }
 
+    /// Follow one process's window moves and resizes (the front window's,
+    /// while it isn't the game). Scoped to that process: a system-wide
+    /// location hook would wake for every caret and cursor.
+    pub fn hook_moves(pid: u32) -> isize {
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                std::ptr::null_mut(),
+                Some(on_event),
+                pid,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        hook as isize
+    }
+
     pub fn unhook(hook: isize) {
         if hook != 0 {
             unsafe { UnhookWinEvent(hook as HWINEVENTHOOK) };
@@ -396,7 +590,7 @@ mod platform {
 
     unsafe extern "system" fn on_event(
         _hook: HWINEVENTHOOK,
-        _event: u32,
+        event: u32,
         hwnd: HWND,
         id_object: i32,
         _id_child: i32,
@@ -407,8 +601,87 @@ mod platform {
             return;
         }
         if let Some(app) = super::APP.get() {
-            super::on_foreground(app, hwnd as isize);
+            if event == EVENT_OBJECT_LOCATIONCHANGE {
+                super::on_moved(app, hwnd as isize);
+            } else {
+                super::on_foreground(app, hwnd as isize);
+            }
         }
+    }
+
+    /// Minimised, or gone.
+    pub fn minimized(hwnd: isize) -> bool {
+        unsafe { IsWindow(hwnd as HWND) == 0 || IsIconic(hwnd as HWND) != 0 }
+    }
+
+    /// The desktop or a taskbar: in front, it covers nothing.
+    pub fn class_name(hwnd: isize) -> String {
+        let mut buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd as HWND, buf.as_mut_ptr(), buf.len() as i32) };
+        String::from_utf16_lossy(&buf[..len.max(0) as usize])
+    }
+
+    pub fn is_shell(hwnd: isize) -> bool {
+        matches!(
+            class_name(hwnd).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    }
+
+    /// Windows' own switching windows: the Alt+Tab view (Windows 11's
+    /// covers the monitor's work area and takes the foreground even on a
+    /// quick tab, 2026-11-28), Task View, and the staging window a
+    /// foreground change passes through.
+    pub fn is_switcher(hwnd: isize) -> bool {
+        matches!(
+            class_name(hwnd).as_str(),
+            "XamlExplorerHostIslandWindow"
+                | "MultitaskingViewFrame"
+                | "TaskSwitcherWnd"
+                | "ForegroundStaging"
+        )
+    }
+
+    fn rect_of(r: RECT) -> Rect {
+        Rect {
+            x: r.left,
+            y: r.top,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        }
+    }
+
+    /// The window as drawn on screen (without Windows 10/11's invisible
+    /// resize borders).
+    pub fn window_rect(hwnd: isize) -> Option<Rect> {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        let drawn = unsafe {
+            DwmGetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                (&raw mut r).cast(),
+                size_of::<RECT>() as u32,
+            )
+        } == 0;
+        if drawn || unsafe { GetWindowRect(hwnd as HWND, &mut r) } != 0 {
+            return Some(rect_of(r));
+        }
+        None
+    }
+
+    /// The window's client area (its picture) on the screen.
+    pub fn client_rect(hwnd: isize) -> Option<Rect> {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        if unsafe { GetClientRect(hwnd as HWND, &mut r) } == 0 {
+            return None;
+        }
+        let (x, y) = client_origin(hwnd)?;
+        Some(Rect {
+            x,
+            y,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        })
     }
 
     pub fn foreground() -> Option<isize> {
@@ -477,6 +750,15 @@ mod platform {
         monitor_rect(unsafe { MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST) })
     }
 
+    /// The window's client area origin on the screen.
+    pub fn client_origin(hwnd: isize) -> Option<(i32, i32)> {
+        if hwnd == 0 {
+            return None;
+        }
+        let mut p = POINT { x: 0, y: 0 };
+        (unsafe { ClientToScreen(hwnd as HWND, &mut p) } != 0).then_some((p.x, p.y))
+    }
+
     pub fn primary_monitor() -> Option<Rect> {
         monitor_rect(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
     }
@@ -531,6 +813,27 @@ mod platform {
         0
     }
     pub fn unhook(_: isize) {}
+    pub fn hook_moves(_: u32) -> isize {
+        0
+    }
+    pub fn minimized(_: isize) -> bool {
+        true
+    }
+    pub fn is_shell(_: isize) -> bool {
+        false
+    }
+    pub fn is_switcher(_: isize) -> bool {
+        false
+    }
+    pub fn class_name(_: isize) -> String {
+        String::new()
+    }
+    pub fn window_rect(_: isize) -> Option<Rect> {
+        None
+    }
+    pub fn client_rect(_: isize) -> Option<Rect> {
+        None
+    }
     pub fn foreground() -> Option<isize> {
         None
     }
@@ -547,6 +850,9 @@ mod platform {
         None
     }
     pub fn primary_monitor() -> Option<Rect> {
+        None
+    }
+    pub fn client_origin(_: isize) -> Option<(i32, i32)> {
         None
     }
     pub fn plain_window(_: isize) {}
@@ -588,6 +894,48 @@ mod tests {
             Target::Exe(GAME_EXE.into())
         };
         assert_eq!(target_of(&s), expected);
+    }
+
+    #[test]
+    fn the_layer_area_follows_the_picture() {
+        let at_ref = layer_area(Rect {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+        });
+        assert_eq!(
+            at_ref,
+            Rect {
+                x: 1520,
+                y: 460,
+                width: 990,
+                height: 660
+            }
+        );
+        // An ultrawide picture on a second screen: the HUD stays centred.
+        let wide = layer_area(Rect {
+            x: 2560,
+            y: 0,
+            width: 3440,
+            height: 1440,
+        });
+        assert_eq!((wide.x, wide.y, wide.width), (2560 + 440 + 1520, 460, 990));
+        // A window beside the area doesn't cover it; one over it does.
+        let left = Rect {
+            x: 0,
+            y: 0,
+            width: 1500,
+            height: 1440,
+        };
+        assert!(!at_ref.overlaps(&left));
+        let over = Rect {
+            x: 1400,
+            y: 300,
+            width: 400,
+            height: 400,
+        };
+        assert!(at_ref.overlaps(&over));
     }
 
     #[test]

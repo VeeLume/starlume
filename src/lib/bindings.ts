@@ -8,11 +8,6 @@ export const commands = {
 async getSettings() : Promise<AppSettings> {
     return await TAURI_INVOKE("get_settings");
 },
-/**
- * Replace the settings snapshot: persist to disk, sync side effects
- * (autostart registration, the telemetry reader, the Game.log watcher), swap the in-memory copy. Returns the new
- * snapshot so the frontend stays consistent without a second call.
- */
 async updateSettings(settings: AppSettings) : Promise<Result<AppSettings, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_settings", { settings }) };
@@ -34,6 +29,35 @@ async listGrpcFeatures() : Promise<GrpcFeatureInfo[]> {
  */
 async takeRestoreRoute() : Promise<string | null> {
     return await TAURI_INVOKE("take_restore_route");
+},
+/**
+ * The card shown now (catch-up for the overlay page).
+ */
+async overlayMiningState() : Promise<OverlayMiningView | null> {
+    return await TAURI_INVOKE("overlay_mining_state");
+},
+/**
+ * The arc and its live reading now (catch-up for the overlay page).
+ */
+async overlayMiningHud() : Promise<OverlayMiningHud> {
+    return await TAURI_INVOKE("overlay_mining_hud");
+},
+/**
+ * The layer's state now (the Overlay tab's load).
+ */
+async overlayMiningStatus() : Promise<OverlayMiningStatus> {
+    return await TAURI_INVOKE("overlay_mining_status");
+},
+/**
+ * Open the folder the unconfirmed scans are kept in.
+ */
+async overlayCapturesReveal() : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_captures_reveal") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 /**
  * Whether the frontend's startup update check is due, and if so, mark it
@@ -631,13 +655,6 @@ async miningReadScreenshot(channel: string, kind: CaptureKind, path: string) : P
 }
 },
 /**
- * Whether the HUD reader has its data. Release builds offer Read scan only
- * then: without it a reading finds nothing (building it in-app is open).
- */
-async miningScanReady() : Promise<boolean> {
-    return await TAURI_INVOKE("mining_scan_ready");
-},
-/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -1171,6 +1188,42 @@ async telemetryEnvInstall() : Promise<Result<TelemetryEnvState, AppError>> {
 async telemetryEnvUninstall() : Promise<Result<TelemetryEnvState, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("telemetry_env_uninstall") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Per installed channel: are the two `user.cfg` lines in, and by whom, and
+ * has the game saved its passphrase. Local file and registry reads.
+ */
+async telemetryCfgStatus() : Promise<Result<TelemetryChannelView[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Write the two lines into the channel's `user.cfg` (only those missing or
+ * set otherwise), so a 5.0 game started from then on serves the stream. An
+ * explicit user action, never a side effect of the opt-in.
+ */
+async telemetryCfgInstall(channel: string) : Promise<Result<TelemetryChannelView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_install", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Undo [`telemetry_cfg_install`]: puts back only what it wrote.
+ */
+async telemetryCfgUninstall(channel: string) : Promise<Result<TelemetryChannelView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_uninstall", { channel }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1912,15 +1965,29 @@ session_capture_budget_mb?: number;
 presence: PresenceSettings; 
 /**
  * The overlay over the game (`overlay.rs`, decision 01a20c94): one
- * click-through window shown while Star Citizen is in the foreground,
- * closed when the game ends. Default OFF. Unreleased: no layer yet.
+ * click-through window shown while Star Citizen can be seen, closed
+ * when the game ends. Default OFF. Its page is the sidebar's Overlay.
  */
 overlay_enabled: boolean; 
+/**
+ * Keep the overlay up while another window is in front beside the
+ * game (another screen, beside it). Off hides it whenever the game
+ * isn't in front. Default ON.
+ */
+overlay_keep_beside: boolean; 
+/**
+ * The mining layer's plates and what they show.
+ */
+overlay_mining: OverlayMiningSettings; 
 /**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
  */
-overlay_debug: OverlayDebug }
+overlay_debug: OverlayDebug; 
+/**
+ * The overlay's layers that are on, by id (`"mining"`). Default: all.
+ */
+overlay_layers?: string[] }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -3707,6 +3774,165 @@ export type OverlayDebugMode =
  */
 "follow"
 /**
+ * The game's CHARGE LEVEL arc, as traced: where the marks and the
+ * instruction go. In the overlay window's physical px.
+ */
+export type OverlayMiningArc = { 
+/**
+ * The arc's point at each whole percent of charge (index 0..=100),
+ * before a frame's sway.
+ */
+points: ([number, number])[]; 
+/**
+ * The laser throttle readout's box: left, top, right, bottom.
+ */
+readout: [number, number, number, number]; 
+/**
+ * The HUD's size against the reference (arc 557 px tall at
+ * 2560x1440).
+ */
+scale: number }
+/**
+ * The arc, its live reading and the phase now (catch-up for the overlay
+ * page).
+ */
+export type OverlayMiningHud = { arc: OverlayMiningArc | null; live: OverlayMiningLive | null; phase: OverlayMiningPhase | null }
+/**
+ * One tick's reading of the arc and the throttle.
+ */
+export type OverlayMiningLive = { 
+/**
+ * The charge, as a share of the arc (0..1).
+ */
+charge: number; 
+/**
+ * The laser throttle in percent; `None` while it doesn't read.
+ */
+throttle: number | null; 
+/**
+ * The HUD's sway against the traced arc, px.
+ */
+shift: [number, number]; 
+/**
+ * The HUD is in extraction mode: the arc is the cargo gauge and the
+ * readout a rate, so there is no charge and nothing to set.
+ */
+extraction: boolean }
+/**
+ * What the layer is waiting for, said on its rock plate; `None` (no
+ * plate) while it is gated (not a mining ship, not over the game).
+ */
+export type OverlayMiningPhase = 
+/**
+ * No scan panel seen: scan the rock.
+ */
+{ kind: "look" } | 
+/**
+ * The panel is read, nothing to take yet; `agreed` reads of the same
+ * reading so far (an unplaced reading needs two).
+ */
+{ kind: "reading"; agreed: number } | 
+/**
+ * The panel is seen, but [`UNREADABLE_AFTER`] reads in a row gave
+ * nothing to take.
+ */
+{ kind: "unreadable" } | 
+/**
+ * The game's own scan is incomplete (all inert, under server lag):
+ * scan the rock again.
+ */
+{ kind: "incomplete" } | 
+/**
+ * The rock is shown; `at` when it was read, ms since the epoch.
+ */
+{ kind: "shown"; at: number }
+/**
+ * How the layer's reading goes (pushed on every scan read that found the
+ * panel: once a second while mining).
+ */
+export type OverlayMiningReads = { 
+/**
+ * Scan reads that found the panel, and those whose every value
+ * checked out.
+ */
+panels: number; confirmed: number; 
+/**
+ * The median scan read lately, ms.
+ */
+readMs: number | null; 
+/**
+ * Counts up whenever the rock list changes (refetch it then).
+ */
+rocks: number; 
+/**
+ * Scans that didn't confirm, kept to label (this run).
+ */
+kept: number }
+/**
+ * The mining layer's plates and what they show ([`AppSettings::overlay_mining`]).
+ * Facts are ids the overlay page lists; one it doesn't know is ignored.
+ */
+export type OverlayMiningSettings = { 
+/**
+ * The rock plate, right of SCAN RESULTS. Default ON.
+ */
+rock: boolean; 
+/**
+ * What the rock plate shows besides its status line: `verdict`,
+ * `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+ */
+rock_facts: string[]; 
+/**
+ * The live plate, under the LASER readout. Default ON.
+ */
+live: boolean; 
+/**
+ * What the live plate shows besides the instruction: `charge`, `bar`,
+ * `next`.
+ */
+live_facts: string[]; 
+/**
+ * Read only while seated in a ship that carries a mining laser (needs
+ * the telemetry stream; without it every vehicle reads). Default ON.
+ */
+ships_only: boolean }
+/**
+ * The layer's state for the Overlay tab.
+ */
+export type OverlayMiningStatus = { 
+/**
+ * Why scans can't be read (the reader's data or the install missing).
+ */
+problem: string | null; 
+/**
+ * The folder the reads are recorded to (STARLUME_OVERLAY_RECORD).
+ */
+recording: string | null; 
+/**
+ * The rocks read since Starlume started, newest first.
+ */
+rocks: OverlayRockView[]; reads: OverlayMiningReads }
+/**
+ * What the mining layer shows: the panel as read and how to crack it.
+ */
+export type OverlayMiningView = { reading: ScanReadingView; 
+/**
+ * `None` while the reading lacks something the solve needs.
+ */
+report: MiningReportView | null; 
+/**
+ * Why there is no report.
+ */
+error: string | null }
+/**
+ * A rock the layer read and solved, for the Mining page's Overlay tab.
+ */
+export type OverlayRockView = { 
+/**
+ * When it was first read, ms since the epoch.
+ */
+at: number; view: OverlayMiningView }
+/**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).
  */
@@ -5261,14 +5487,37 @@ seat_name: string; breathable: boolean;
  * °C; -273.15 in vacuum.
  */
 external_temperature: number }
+/**
+ * One installed channel: whether its `user.cfg` has the two lines a 5.0
+ * game needs, and whether the game saved its passphrase there yet.
+ */
+export type TelemetryChannelView = { 
+/**
+ * Display label ("Live").
+ */
+channel: string; 
+/**
+ * The key the install commands take ("live").
+ */
+channel_key: string; 
+/**
+ * The two lines, and by whom (the same three states as the variable).
+ */
+cfg: TelemetryEnvState; 
+/**
+ * The game saved a passphrase in this channel's profile. It does so on
+ * its first start with the lines in; until then 5.0 sends nothing.
+ */
+passphrase: boolean }
 export type TelemetryCrewRole = "none" | "pilot" | "gunner" | "crew"
 /**
  * Whether the variable that makes the game serve the stream is set for the
- * Windows user, and by whom.
+ * Windows user, and by whom. Also the state of a channel's `user.cfg` lines
+ * ([`TelemetryChannelView::cfg`]): the same three cases.
  */
 export type TelemetryEnvState = "not_installed" | 
 /**
- * Starlume set it; uninstall removes it.
+ * Starlume set it; uninstall removes it (puts back what was there).
  */
 "installed" | 
 /**
@@ -5314,9 +5563,20 @@ export type TelemetryStatus =
 "waiting_for_game" | 
 /**
  * The game runs but nothing answers on the port: it is still starting,
- * or it was started without the variable.
+ * or it was started without the variable (4.10) or the `user.cfg`
+ * lines (5.0).
  */
 "no_stream" | 
+/**
+ * The game's server answers but opens no stream: a 5.0 game without
+ * `server.game.telemetry.enabled` in its channel's `user.cfg`.
+ */
+"stream_off" | 
+/**
+ * The game wants a passphrase (5.0) and none of the installed channels'
+ * fits: it has not saved one yet, or saved another since.
+ */
+"needs_passphrase" | 
 /**
  * Reading.
  */

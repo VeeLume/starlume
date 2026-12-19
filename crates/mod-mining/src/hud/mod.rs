@@ -27,23 +27,35 @@
 //! Every field is optional: what can't be read is left out and noted;
 //! what no check confirmed is listed as unsure.
 
+mod arc;
+pub mod build;
 mod check;
 mod data;
 mod digits;
 mod locate;
 mod names;
+pub mod screen;
+mod throttle;
+
+use std::time::Instant;
 
 use serde::Serialize;
 use svc_capture::vision::{Gray, rotate_frame};
 use svc_capture::{Frame, Rect};
 
+pub use arc::{Arc, Charge};
+pub use build::{DIGIT_FONT, LOOK as DIGIT_LOOK, Look as DigitLook, scan_bin};
 pub use check::Basis;
 pub use data::{load as load_scan_data, loaded as scan_data_loaded};
 use digits::{Format, Number};
 pub use names::{NameKind, NameSet};
+pub use throttle::{
+    HudMode, Look as ThrottleLook, REF_PX as THROTTLE_REF_PX, Readout, Throttle, ThrottleReader,
+    readout_font,
+};
 
 use crate::catalog::Catalog;
-use crate::solve::{EntryInput, LoadoutInput, RockInput, scanner_values};
+use crate::solve::{EntryInput, LoadoutInput, RockInput, ScannerValues, scanner_values};
 
 /// What the panel showed. Percentages are 0..100.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -117,9 +129,25 @@ const ROW_PITCH: f32 = 22.3;
 const MAX_ROWS: usize = 7;
 const ROW_PCT: Band = (-8.0, 0.0, 75.0, 20.0);
 const ROW_NAME: Band = (64.0, -2.0, 205.0, 20.0);
+/// The name bands' sizes (w, h): every name's template is prepared for
+/// each, cropped as a band that size crops it.
+const NAME_BANDS: [Band; 3] = [ROCK_NAME, DIFFICULTY, ROW_NAME];
+pub(crate) fn name_band_sizes() -> [(usize, usize); 3] {
+    NAME_BANDS.map(|(l, t, r, b)| ((r - l) as usize, (b - t) as usize))
+}
+pub(crate) fn rock_band_size() -> (usize, usize) {
+    let (l, t, r, b) = ROCK_NAME;
+    ((r - l) as usize, (b - t) as usize)
+}
 const ROW_QUAL: Band = (205.0, 0.0, 262.0, 20.0);
 /// Head-tracking tilts tried when the upright frame has no panel.
 const TILTS: [f32; 4] = [-8.0, 8.0, -16.0, 16.0];
+/// How far around the last spot the panel is looked for again, in
+/// reference px (between reads it moves with the head and the ship; over a
+/// session the captures spread about ±60 px).
+const TRACK_MARGIN: f32 = 140.0;
+/// Scales tried around the last spot's.
+const TRACK_SCALES: [f32; 3] = [0.96, 1.0, 1.04];
 /// A name band matches nothing below this score.
 const NAME_MIN: f32 = 0.35;
 /// A name whose runner-up is within this score gap is ambiguous.
@@ -127,18 +155,7 @@ const NAME_CLEAR: f32 = 0.03;
 
 /// A band of `img` at `spot`, one sample per reference pixel.
 fn patch(img: &Gray, spot: &PanelSpot, band: Band) -> Gray {
-    let (l, t, r, b) = band;
-    let (w, h) = ((r - l) as usize, (b - t) as usize);
-    let mut v = Vec::with_capacity(w * h);
-    for y in 0..h {
-        for x in 0..w {
-            v.push(img.at(
-                spot.x + (l + x as f32) * spot.scale,
-                spot.y + (t + y as f32) * spot.scale,
-            ));
-        }
-    }
-    Gray { w, h, v }
+    svc_capture::vision::patch(img, spot.x, spot.y, spot.scale, band)
 }
 
 /// The frame rectangle of `band` (for OCR crops).
@@ -146,8 +163,8 @@ fn frame_rect(spot: &PanelSpot, band: Band, frame: &Frame) -> Rect {
     let (l, t, r, b) = band;
     let x0 = (spot.x + l * spot.scale).max(0.0) as u32;
     let y0 = (spot.y + t * spot.scale).max(0.0) as u32;
-    let x1 = ((spot.x + r * spot.scale) as u32).min(frame.width);
-    let y1 = ((spot.y + b * spot.scale) as u32).min(frame.height);
+    let x1 = ((spot.x + r * spot.scale) as u32).min(frame.width());
+    let y1 = ((spot.y + b * spot.scale) as u32).min(frame.height());
     Rect {
         x: x0,
         y: y0,
@@ -166,6 +183,45 @@ pub fn panel_crop(frame: &Frame, spot: &PanelSpot) -> Frame {
         let tilted = rotate_frame(frame, spot.angle);
         tilted.crop(frame_rect(spot, band, &tilted))
     }
+}
+
+/// A probed name band: its label, the band, every ore's score.
+#[doc(hidden)]
+pub type ProbedBand = (&'static str, Gray, Vec<(String, f32)>);
+
+/// Dev probe (examples/name_probe): for a frame, the rock-name band and the
+/// first composition row's name band as the reader samples them, each with
+/// every ore candidate's score, best first.
+#[doc(hidden)]
+pub fn probe_name_bands(frame: &Frame, names: &NameSet) -> Vec<ProbedBand> {
+    let Some(Found { f, spot, .. }) = find(frame, false, &mut Phases::default()) else {
+        return Vec::new();
+    };
+    let row0 = first_row(&f.ink, &spot).unwrap_or(ROW0) - 6.0;
+    let row = (ROW_NAME.0, ROW_NAME.1 + row0, ROW_NAME.2, ROW_NAME.3 + row0);
+    [("rock", ROCK_NAME), ("row1", row)]
+        .into_iter()
+        .map(|(label, band)| {
+            let p = patch(&f.ink, &spot, band);
+            let scores = if label == "rock" {
+                names.rock_scores(&p)
+            } else {
+                names.scores(&p)
+            };
+            (label, p, scores)
+        })
+        .collect()
+}
+
+/// Dev probe (examples/label_check): the brightness ink of `bands`
+/// (reference px from the MASS label's top-left), as the reader samples
+/// them; empty without a panel.
+#[doc(hidden)]
+pub fn probe_bands(frame: &Frame, bands: &[(f32, f32, f32, f32)]) -> Vec<Gray> {
+    let Some(Found { f, spot, .. }) = find(frame, false, &mut Phases::default()) else {
+        return Vec::new();
+    };
+    bands.iter().map(|&b| patch(&f.ink, &spot, b)).collect()
 }
 
 /// The first composition row's text top (reference px from the MASS
@@ -195,26 +251,131 @@ fn first_row(ink: &Gray, spot: &PanelSpot) -> Option<f32> {
     None
 }
 
-/// Find the panel: upright first, then tilted for head tracking. Returns
-/// the frame it was found in (tilted or not) with its features.
-fn find(frame: &Frame) -> Option<(Frame, locate::Features, PanelSpot)> {
+/// Where to look for the panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Search {
+    /// The whole frame, upright and then tilted for head tracking (about a
+    /// second when the panel is there, five when it isn't).
+    Full,
+    /// The whole frame, upright only.
+    Upright,
+    /// Only around where it was last (a reading's `panel`), at its tilt and
+    /// scale: a fraction of the cost, and `None` when it isn't there.
+    Near(PanelSpot),
+}
+
+/// A found panel: the features it is read from, its spot in them, and the
+/// features' offset in the (tilted) frame.
+struct Found {
+    f: locate::Features,
+    spot: PanelSpot,
+    offset: (f32, f32),
+}
+
+/// Find the panel: upright first, then tilted for head tracking.
+fn find(frame: &Frame, tilts: bool, ph: &mut Phases) -> Option<Found> {
+    let t = Instant::now();
     let f = locate::Features::of(frame);
-    if let Some(spot) = locate::vote(&f, frame.height) {
+    ph.features_ms += ms(t);
+    let t = Instant::now();
+    let voted = locate::vote(&f, frame.height());
+    ph.vote_ms += ms(t);
+    if let Some(spot) = voted {
+        let t = Instant::now();
         let spot = locate::refine(&f, spot);
-        return Some((frame.clone(), f, spot));
+        ph.refine_ms += ms(t);
+        return Some(Found {
+            f,
+            spot,
+            offset: (0.0, 0.0),
+        });
     }
+    if !tilts {
+        return None;
+    }
+    ph.path = "tilted";
     for angle in TILTS {
+        let t = Instant::now();
         let tilted = rotate_frame(frame, angle);
+        ph.tilt_ms += ms(t);
+        let t = Instant::now();
         let f = locate::Features::of(&tilted);
-        if let Some(spot) = locate::vote(&f, tilted.height) {
+        ph.features_ms += ms(t);
+        let t = Instant::now();
+        let voted = locate::vote(&f, tilted.height());
+        ph.vote_ms += ms(t);
+        if let Some(spot) = voted {
+            let t = Instant::now();
             let spot = PanelSpot {
                 angle,
                 ..locate::refine(&f, spot)
             };
-            return Some((tilted, f, spot));
+            ph.refine_ms += ms(t);
+            return Some(Found {
+                f,
+                spot,
+                offset: (0.0, 0.0),
+            });
         }
     }
     None
+}
+
+/// Find the panel around `hint` only: a window of the (tilted) frame, its
+/// features, the vote at the hint's scale.
+fn find_near(frame: &Frame, hint: &PanelSpot, ph: &mut Phases) -> Option<Found> {
+    let m = TRACK_MARGIN;
+    let bottom = ROW0 + MAX_ROWS as f32 * ROW_PITCH;
+    // The window in the tilted frame's pixels (the same size as the frame),
+    // turned alone rather than with the whole frame.
+    let r = frame_rect(hint, (-24.0 - m, -80.0 - m, 268.0 + m, bottom + m), frame);
+    if r.w < 64 || r.h < 64 {
+        return None;
+    }
+    let t = Instant::now();
+    let window = if hint.angle != 0.0 {
+        svc_capture::vision::rotate_rect(frame, hint.angle, r)
+    } else {
+        frame.crop(r)
+    };
+    ph.tilt_ms += ms(t);
+    let t = Instant::now();
+    let f = locate::Features::of(&window);
+    ph.features_ms += ms(t);
+    let t = Instant::now();
+    let voted = locate::vote_at(&f, hint.scale, &TRACK_SCALES);
+    ph.vote_ms += ms(t);
+    let t = Instant::now();
+    let spot = locate::refine(&f, voted?);
+    ph.refine_ms += ms(t);
+    Some(Found {
+        spot: PanelSpot {
+            angle: hint.angle,
+            ..spot
+        },
+        f,
+        offset: (r.x as f32, r.y as f32),
+    })
+}
+
+/// Where the SCAN RESULTS panel is in `frame` (in the frame tilted by its
+/// `angle`), without reading it: the overlay's anchor for the rest of the
+/// mining HUD.
+pub fn locate_panel(frame: &Frame, search: Search) -> Option<PanelSpot> {
+    if !data::loaded() {
+        return None;
+    }
+    let mut ph = Phases::default();
+    let found = match search {
+        Search::Full => find(frame, true, &mut ph),
+        Search::Upright => find(frame, false, &mut ph),
+        Search::Near(hint) => find_near(frame, &hint, &mut ph),
+    }?;
+    Some(PanelSpot {
+        x: found.spot.x + found.offset.0,
+        y: found.spot.y + found.offset.1,
+        ..found.spot
+    })
 }
 
 /// Read the SCAN RESULTS panel in `frame`. `names` are the names the game
@@ -227,19 +388,102 @@ pub fn read_scan(
     names: &NameSet,
     loadout: Option<&LoadoutInput>,
 ) -> ScanReading {
+    read_scan_in(frame, catalog, names, loadout, Search::Full)
+}
+
+/// [`read_scan`], looking for the panel as `search` says: the overlay
+/// follows a found panel with [`Search::Near`] and only rarely searches
+/// the whole frame.
+pub fn read_scan_in(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+) -> ScanReading {
+    read_scan_timed(frame, catalog, names, loadout, search).0
+}
+
+/// How long each part of a scan read took, ms, and which search ran
+/// (recordings and benches).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Phases {
+    /// "full", "upright", "near" or "tilted" (the full search's tilts ran).
+    pub path: &'static str,
+    pub features_ms: f32,
+    pub vote_ms: f32,
+    pub refine_ms: f32,
+    /// Rotating the frame or the window (head tracking), or cropping it.
+    pub tilt_ms: f32,
+    pub digits_ms: f32,
+    pub names_ms: f32,
+    pub total_ms: f32,
+}
+
+fn ms(t: Instant) -> f32 {
+    t.elapsed().as_secs_f32() * 1000.0
+}
+
+/// [`read_scan_in`] with the time each part took.
+pub fn read_scan_timed(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+) -> (ScanReading, Phases) {
+    let started = Instant::now();
+    let mut ph = Phases {
+        path: match search {
+            Search::Full => "full",
+            Search::Upright => "upright",
+            Search::Near(_) => "near",
+        },
+        ..Phases::default()
+    };
+    let out = read_scan_with(frame, catalog, names, loadout, search, &mut ph);
+    ph.total_ms = ms(started);
+    (out, ph)
+}
+
+fn read_scan_with(
+    frame: &Frame,
+    catalog: &Catalog,
+    names: &NameSet,
+    loadout: Option<&LoadoutInput>,
+    search: Search,
+    ph: &mut Phases,
+) -> ScanReading {
     let mut out = ScanReading::default();
     if !data::loaded() {
         out.notes
             .push("the HUD reader's data isn't on this machine yet".into());
         return out;
     }
-    let Some((_tilted, f, spot)) = find(frame) else {
+    let found = match search {
+        Search::Full => find(frame, true, ph),
+        Search::Upright => find(frame, false, ph),
+        Search::Near(hint) => find_near(frame, &hint, ph),
+    };
+    let Some(Found { f, spot, offset }) = found else {
         out.notes
             .push("no SCAN RESULTS panel found (mining mode, panel in view?)".into());
         return out;
     };
-    out.panel = Some(spot);
-    let num = |band: Band, fmt: Format| digits::read(&patch(&f.ink, &spot, band), fmt);
+    let digits_ms = std::cell::Cell::new(0.0f32);
+    // Fields are read in the features' own pixels; the reading says where
+    // the panel is in the (tilted) frame, for crops and the next search.
+    out.panel = Some(PanelSpot {
+        x: spot.x + offset.0,
+        y: spot.y + offset.1,
+        ..spot
+    });
+    let num = |band: Band, fmt: Format| {
+        let t = Instant::now();
+        let n = digits::read(&patch(&f.ink, &spot, band), fmt);
+        digits_ms.set(digits_ms.get() + ms(t));
+        n
+    };
 
     let mass = num(MASS, Format::Int);
     let resist = num(RESIST, Format::IntPct);
@@ -247,20 +491,15 @@ pub fn read_scan(
     out.mass = mass.as_ref().and_then(Number::value);
     out.resistance = resist.as_ref().and_then(Number::value);
     out.instability = instab.as_ref().and_then(Number::value);
-    // The rock is named after its main ore; the difficulty is one of the
-    // forecast labels.
-    out.rock_name = names
-        .best(&patch(&f.ink, &spot, ROCK_NAME), |k| {
-            matches!(k, NameKind::Element(_))
-        })
-        .filter(|m| m.score >= NAME_MIN)
-        .map(|m| names.get(m.best).text.clone());
+    // The difficulty is one of the forecast labels.
+    let t = Instant::now();
     out.difficulty = names
         .best(&patch(&f.ink, &spot, DIFFICULTY), |k| {
             *k == NameKind::Difficulty
         })
         .filter(|m| m.score >= NAME_MIN)
         .map(|m| names.get(m.best).text.clone());
+    ph.names_ms += ms(t);
     for (field, v) in [
         ("mass", out.mass),
         ("resistance", out.resistance),
@@ -287,11 +526,13 @@ pub fn read_scan(
         }
         // The name: the best rendered ore name (or the inert row); a close
         // runner-up stays for the model check to decide.
+        let t = Instant::now();
         let m = names
             .best(&patch(&f.ink, &spot, shift(ROW_NAME)), |k| {
                 !matches!(k, NameKind::Difficulty)
             })
             .filter(|m| m.score >= NAME_MIN);
+        ph.names_ms += ms(t);
         let quality = num(shift(ROW_QUAL), Format::Int)
             .and_then(|n| n.value())
             .map(|q| q as u16);
@@ -340,6 +581,16 @@ pub fn read_scan(
         out.notes.push("no composition rows read".into());
     }
 
+    // The rock is named after an ore it holds: its name line is matched
+    // at its own (larger) size, as the HUD sets it, and leans to the rows' ores.
+    let t = Instant::now();
+    let held: Vec<String> = out.rows.iter().filter_map(|r| r.element.clone()).collect();
+    out.rock_name = names
+        .best_rock(&patch(&f.ink, &spot, ROCK_NAME), &held)
+        .filter(|m| m.score >= NAME_MIN)
+        .map(|m| names.get(m.best).text.clone());
+    ph.names_ms += ms(t);
+
     // Check 1: the composition adds up.
     let fix = check::composition(
         &pct_numbers
@@ -383,7 +634,16 @@ pub fn read_scan(
         resist.as_ref(),
         instab.as_ref(),
     );
+    ph.digits_ms += digits_ms.get();
     out
+}
+
+impl ScanReading {
+    /// The rock as read, to solve: its mass and every ore row whose name
+    /// and percentage were read; `None` while anything is missing.
+    pub fn rock(&self) -> Option<RockInput> {
+        rock_input(self.mass?, &self.rows)
+    }
 }
 
 fn rock_input(mass: f32, rows: &[ScanRow]) -> Option<RockInput> {
@@ -403,6 +663,71 @@ fn rock_input(mass: f32, rows: &[ScanRow]) -> Option<RockInput> {
         entries,
         surface: None,
     })
+}
+
+/// How near the model must be before the digits the panel hides are worth
+/// working out (the widest reach seen is 0.2).
+const SPAN_WORTH: f32 = 0.5;
+
+/// Whether (resistance, instability) as read agree with the model for this
+/// mass and these rows: to the last digit, or within what the hidden
+/// digits allow ([`check::Span`]; one model run more per ore row, so only
+/// for a near miss).
+fn agrees_with_model(
+    catalog: &Catalog,
+    loadout: Option<&LoadoutInput>,
+    mass: f32,
+    rows: &[ScanRow],
+    read: (f32, f32),
+    v: &ScannerValues,
+) -> Option<Basis> {
+    if let Some(basis) = check::agrees(read, v) {
+        return Some(basis);
+    }
+    let near = |m: f32| (read.1 - m).abs() <= SPAN_WORTH;
+    if !near(v.bare_instability) && !v.beam_instability.is_some_and(near) {
+        return None;
+    }
+    let at = |mass: f32, rows: &[ScanRow]| {
+        scanner_values(catalog, loadout, &rock_input(mass, rows)?).ok()
+    };
+    let shown: f32 = rows.iter().filter_map(|r| r.percent).sum();
+    let rest = (100.0 - shown).max(0.0);
+    let tonne = at(mass + 1.0, rows)?;
+    // What a hidden hundredth of each row's share adds (inert: nothing,
+    // the model takes it as the remainder).
+    let mut bare = Vec::with_capacity(rows.len());
+    let mut beam = Vec::with_capacity(rows.len());
+    for i in 0..rows.len() {
+        if rows[i].inert {
+            bare.push(0.0);
+            beam.push(0.0);
+            continue;
+        }
+        let mut more = rows.to_vec();
+        more[i].percent = more[i].percent.map(|p| p + 0.01);
+        let w = at(mass, &more)?;
+        bare.push(w.bare_instability - v.bare_instability);
+        beam.push(w.beam_instability.unwrap_or(0.0) - v.beam_instability.unwrap_or(0.0));
+    }
+    let span = check::Span {
+        bare: check::reach(
+            v.bare_instability,
+            &bare,
+            tonne.bare_instability - v.bare_instability,
+            rest,
+        ),
+        beam: v
+            .beam_instability
+            .zip(tonne.beam_instability)
+            .map(|(b, t)| check::reach(b, &beam, t - b, rest)),
+    };
+    check::agrees_within(read, v, &span)
+}
+
+/// Whether a correction changes the mass and the instability together.
+fn joint_fix(read: (Option<f32>, Option<f32>), fix: (f32, f32)) -> bool {
+    read.0.is_some_and(|m| m != fix.0) && read.1.is_some_and(|i| i != fix.1)
 }
 
 fn model_check(
@@ -475,7 +800,7 @@ fn model_check(
         && let (Some(m), Some(r), Some(i)) = (out.mass, out.resistance, out.instability)
         && let Some(rock) = rock_input(m, &out.rows)
         && let Ok(v) = scanner_values(catalog, loadout, &rock)
-        && let Some(basis) = check::agrees((r, i), &v)
+        && let Some(basis) = agrees_with_model(catalog, loadout, m, &out.rows, (r, i), &v)
     {
         out.basis = Some(basis);
         out.verified.push(match basis {
@@ -508,7 +833,15 @@ fn model_check(
                     if cm + cr + ci > check::MAX_FIX {
                         continue;
                     }
-                    if let Some(basis) = check::agrees((r, i), &v) {
+                    // The model ties the instability to the mass: with both
+                    // swapped, one of the mass's runner-ups nearly always has
+                    // an instability runner-up that fits, so the pair proves
+                    // nothing (a right 10393 t at 24.87 became 10333 t at
+                    // 24.67 and showed as checked, playtest 2026-12-09).
+                    if joint_fix((out.mass, out.instability), (m, i)) {
+                        continue;
+                    }
+                    if let Some(basis) = agrees_with_model(catalog, loadout, m, &rows, (r, i), &v) {
                         let same = |b: &(f32, f32, f32, f32, Basis, Vec<String>)| {
                             b.1 == m && b.2 == r && b.3 == i && b.5 == *fill
                         };
@@ -601,5 +934,97 @@ fn model_check(
             out.unsure
                 .extend(["mass", "resistance", "instability"].map(String::from));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ScanRow, agrees_with_model, joint_fix};
+    use crate::{Basis, Catalog, scanner_values};
+
+    const AGRICIUM: &str = "d61d6c33-e428-4014-9326-0b06034de16a";
+    const ASLARITE: &str = "9bd0e34c-2b34-42a3-b41d-381088ff6fed";
+    const TITANIUM: &str = "7b9055e5-6d62-44dd-a725-a31d838301eb";
+
+    fn rows(ores: &[(&str, f32, u16)], inert: f32) -> Vec<ScanRow> {
+        let mut rows: Vec<ScanRow> = ores
+            .iter()
+            .map(|&(e, p, q)| ScanRow {
+                percent: Some(p),
+                element: Some(e.into()),
+                quality: Some(q),
+                ..Default::default()
+            })
+            .collect();
+        rows.push(ScanRow {
+            percent: Some(inert),
+            inert: true,
+            ..Default::default()
+        });
+        rows
+    }
+
+    /// The two titanium rocks of the 2026-12-09 playtest, read right and
+    /// refused: the digits the panel cuts off move their instability by
+    /// more than its last digit.
+    /// ```text
+    /// STARLUME_REAL_P4K="C:\Games\StarCitizen\LIVE\Data.p4k"     ///   cargo test -p mod-mining --lib hidden_digits -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
+    fn hidden_digits_explain_the_titanium_rocks() {
+        let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
+        let install = svc_data::InstallRef {
+            channel_key: "real-test".into(),
+            p4k_path: p4k.into(),
+            build_id: "real-test-build".into(),
+            version: "real-test".into(),
+        };
+        let service =
+            svc_data::DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
+        let cooked = service.load(&install, |_| {}).expect("load real install");
+        let catalog = Catalog::build(&cooked.mining, &cooked.locale).expect("ship ruleset");
+        let agrees = |mass: f32, rows: &[ScanRow], read: (f32, f32)| {
+            let v =
+                scanner_values(&catalog, None, &super::rock_input(mass, rows).unwrap()).unwrap();
+            eprintln!("{mass} t: model {} against {}", v.bare_instability, read.1);
+            agrees_with_model(&catalog, None, mass, rows, read, &v)
+        };
+        let a = rows(
+            &[
+                (AGRICIUM, 2.26, 588),
+                (ASLARITE, 3.56, 575),
+                (TITANIUM, 11.19, 516),
+                (TITANIUM, 40.31, 516),
+            ],
+            42.66,
+        );
+        assert_eq!(agrees(8811.0, &a, (18.0, 18.92)), Some(Basis::Bare));
+        let b = rows(
+            &[
+                (AGRICIUM, 4.13, 588),
+                (ASLARITE, 3.37, 575),
+                (TITANIUM, 10.36, 622),
+                (TITANIUM, 41.39, 295),
+            ],
+            40.72,
+        );
+        assert_eq!(agrees(10393.0, &b, (20.0, 24.87)), Some(Basis::Bare));
+        // the misreads that used to pass as checked stay out
+        assert_eq!(agrees(10333.0, &b, (20.0, 24.87)), None);
+        assert_eq!(agrees(10383.0, &b, (20.0, 24.87)), None);
+        assert_eq!(agrees(8511.0, &a, (18.0, 18.92)), None);
+        assert_eq!(agrees(10393.0, &b, (20.0, 24.67)), None);
+    }
+
+    #[test]
+    fn a_fix_never_changes_mass_and_instability_together() {
+        // playtest 2026-12-09: read right, "corrected" to 10333 t at 24.67
+        assert!(joint_fix((Some(10393.0), Some(24.87)), (10333.0, 24.67)));
+        // one of the two swapped is a fix the other value vouches for
+        assert!(!joint_fix((Some(10383.0), Some(24.87)), (10393.0, 24.87)));
+        assert!(!joint_fix((Some(10393.0), Some(24.67)), (10393.0, 24.87)));
+        // a value that didn't read is filled, not overruled
+        assert!(!joint_fix((None, Some(24.67)), (10393.0, 24.87)));
     }
 }

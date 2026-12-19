@@ -17,7 +17,8 @@
 //! - it **sees the bar move**: it judges where the charge will be
 //!   [`LOOK_AHEAD_S`] on, so it steps down before the window;
 //! - it **follows the calculator's plan**: below the window the guide's
-//!   climb ladder, above it the minimum, inside it a slight rise in the
+//!   climb (full power while that row lasts, then the one setting up to the
+//!   window), above it the minimum, inside it a slight rise in the
 //!   lower half and a slight fall in the upper half (the guide's two keep
 //!   settings; with too much power it pulses: fires at the minimum in the
 //!   lower half and cuts the beam in the upper half, the laser's modifiers
@@ -107,8 +108,9 @@ pub enum Environment {
 /// The calculator's plan a [`Human`] follows, from the throttle guide.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    /// The climb ladder, highest charge first: up to that charge, at most
-    /// that throttle (the window's bottom first, at the climb limit).
+    /// The climb's rows, highest charge first: up to that charge, at most
+    /// that throttle (the window's bottom first, at the climb limit; the
+    /// full-power row last, where the guide gives one).
     pub climb: Vec<(f32, f32)>,
     /// Inside the window: the rise setting (lower half) and the fall
     /// setting (upper half).
@@ -341,15 +343,15 @@ impl Human {
             // and cut the beam from its upper half on
             let (lo, hi) = plan.pulse_window;
             if judged < lo {
-                // the ladder below the window; inside the beam-on window but
-                // under the overlap the minimum already climbs
+                // the opening setting below the window; inside the beam-on
+                // window but under the overlap the minimum already climbs
                 (rung().unwrap_or(plan.minimum).max(plan.minimum), true)
             } else {
                 (plan.minimum, judged < (lo + hi) / 2.0)
             }
         } else if judged < w.low {
-            // the ladder's step for this charge (full power below the first),
-            // never gentler than the rise setting
+            // the climb's row for this charge, never gentler than the rise
+            // setting
             (rung().unwrap_or(1.0).max(plan.keep_low), true)
         } else if judged > w.high {
             (plan.minimum, true)

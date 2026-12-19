@@ -25,6 +25,7 @@ import {
   type MiningReportView,
   type MiningStateView,
   type PlaceSystemView,
+  type ScanReadingView,
 } from "$lib/bindings";
 
 /** One composition row as typed: strings, so a half-typed number stays. */
@@ -53,7 +54,7 @@ export interface RockSource {
   heaviest?: number | null;
 }
 
-export type MiningView = "calc" | "find" | "lo" | "crew";
+export type MiningView = "calc" | "find" | "lo" | "crew" | "overlay";
 
 const emptyRow = (): RockRow => ({ element: "", percent: "", quality: "" });
 
@@ -81,8 +82,6 @@ let _rolledKey = $state("");
 let _capture = $state.raw<CaptureView | null>(null);
 let _capturing = $state<CaptureKind | null>(null);
 let _captureError = $state("");
-/** The HUD reader has its data (scan.bin); null until checked. */
-let _scanReady = $state<boolean | null>(null);
 let _generating = $state(false);
 let _rollReq = 0;
 let _generateError = $state("");
@@ -245,16 +244,7 @@ export const miningStore = {
   get captureError() {
     return _captureError;
   },
-  /** Read scan works: the HUD reader's data is on this machine. */
-  get scanReady() {
-    return _scanReady;
-  },
 };
-
-/** Check once whether the HUD reader has its data (a stat, no read). */
-export async function loadScanReady(): Promise<void> {
-  _scanReady ??= await commands.miningScanReady();
-}
 
 /** Load the generator's areas and place tree for `channel` (cache-first,
  *  frontend rule 2). */
@@ -329,8 +319,13 @@ export function readingAccepted(c: CaptureView | null): boolean {
  *  The scan card calls it for an accepted reading; "Type it in" for one
  *  that wasn't, to correct by hand. */
 export function useCapture(c: CaptureView): void {
-  const r = c.rock;
-  if (!r || !r.found) return;
+  if (c.rock) useReading(c.rock);
+}
+
+/** Put a panel reading on the calculator (a capture's, or a rock the
+ *  overlay read), labelled with when it was read. */
+export function useReading(r: ScanReadingView, readAt: Date = new Date()): void {
+  if (!r.found) return;
   const rows = r.rows
     .filter((w) => !w.inert && (w.element !== null || w.percent !== null))
     .map((w) => ({
@@ -341,7 +336,7 @@ export function useCapture(c: CaptureView): void {
   _massOverride = null;
   _rock.mass = r.mass === null ? "" : String(Math.round(r.mass));
   _rock.rows = rows.length ? rows : [emptyRow()];
-  const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = readAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   _source = { pick: "Read from the game", rockType: r.rockName ?? "", place: at };
 }
 

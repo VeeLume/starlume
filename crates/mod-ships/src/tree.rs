@@ -1,12 +1,14 @@
 //! A loadout as slots: each port the ship carries, what it holds, whether
 //! the player can change it, and the system it belongs to.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::candidates::{Stat, class_of, stats, weapon_entries};
-use svc_data::ships::{EItemSubType, EItemType, Loadout, Mounted, RecordCollection, is_editable};
+use svc_data::ships::{
+    Crew, EItemSubType, EItemType, Loadout, Mounted, RecordCollection, Role, is_editable,
+};
 use svc_data::{CookedData, Gain, Guid, Recipes};
 
 use crate::crafted::CraftedParts;
@@ -125,6 +127,7 @@ pub(crate) fn slots_crafted(
     let mut path = Vec::new();
     let weapons = weapon_entries(cooked);
     let ctx = Walk {
+        remote: remote_turrets(cooked, loadout),
         cooked,
         loadout,
         weapons: &weapons,
@@ -134,7 +137,38 @@ pub(crate) fn slots_crafted(
     walk(&ctx, &loadout.mounted, &mut path)
 }
 
+/// The port paths (`a/b`, as [`Slot::path`] joined) of the turrets a seat
+/// aims without sitting in: the Idris's bridge consoles. The pilot never
+/// controls one (sc-vehicles leaves it off the pilot's seat).
+fn remote_turrets(cooked: &CookedData, loadout: &Loadout) -> HashSet<String> {
+    let index = &cooked.ships;
+    let (Some(vehicle), Some(items)) = (
+        index.vehicles.get(&loadout.vehicle),
+        cooked.holotable.items.as_ref(),
+    ) else {
+        return HashSet::new();
+    };
+    Crew::compute(
+        vehicle,
+        &loadout.mounted,
+        &index.vehicles,
+        items,
+        &index.containers,
+    )
+    .stations
+    .into_iter()
+    .flat_map(|s| s.roles)
+    .filter_map(|r| match r {
+        Role::RemoteTurret { turrets } => Some(turrets),
+        _ => None,
+    })
+    .flatten()
+    .collect()
+}
+
 struct Walk<'a> {
+    /// Paths of turrets a crew seat aims remotely.
+    remote: HashSet<String>,
     cooked: &'a CookedData,
     loadout: &'a Loadout,
     weapons: &'a HashMap<&'a str, &'a svc_data::ShipWeaponEntry>,
@@ -186,8 +220,14 @@ fn walk(ctx: &Walk, level: &[Mounted], path: &mut Vec<String>) -> Vec<Slot> {
         } else {
             own
         };
+        let key = path.join("/");
+        // A remote turret has its own console: its guns are not the pilot's.
+        let system = if system == System::Weapons && !docked && ctx.remote.contains(&key) {
+            System::Turrets
+        } else {
+            system
+        };
         if m.item.is_some() || editable {
-            let key = path.join("/");
             let blueprint = m
                 .item
                 .filter(|_| !docked)

@@ -26,12 +26,18 @@
 //! The window is kept the way people keep it (Valerie, 2026-10-18): a slight
 //! rise in its lower half, a slight fall in its upper half. Just below the
 //! balance the net change is negative and the wave never multiplies it, so
-//! the fall is calm; just above, the rise is wave-lifted. The rise setting
-//! is the highest throttle whose big wave, plus the rise until the player
-//! acts, from the switch point at mid-window (read within the player's
-//! misjudgement), stays under the window's top ([`crate::player`] holds the
-//! player's reaction, decision interval and misjudgement, so the plan and
-//! the rating share them).
+//! the fall is calm; just above, the rise is wave-lifted. The fall setting
+//! is the grid step just under the balance. The rise setting sits a few
+//! steps over it, so the charge still rises when a little of the power is
+//! missing ([`KEEP_SHORTFALL`]), but no higher than a usual wave from the
+//! switch point at mid-window (read within the player's misjudgement) stays
+//! well inside the window ([`crate::player`] holds the player's reaction,
+//! decision interval and misjudgement, so the plan and the rating share
+//! them).
+//!
+//! The climb is at most two rows (playtest 2026-12-09): full power while
+//! that is safe and lasts long enough to act on, then one setting up to the
+//! window. A laser with too much power opens at one low setting instead.
 
 use serde::Serialize;
 use svc_data::mining::{Combined, ModifiedRock, Ruleset, SimConfig, hit_consistency};
@@ -66,8 +72,9 @@ pub struct JumpRow {
     pub usual: f32,
 }
 
-/// One step of the climb: this throttle is safe up to this charge (a
-/// maximum peak from there lands at the window's top).
+/// One step of the climb between the full-power row and the climb limit:
+/// this throttle is safe up to this charge (a maximum peak from there lands
+/// at the window's top). The guide gives none (see [`ThrottleGuide::climb`]).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct ClimbStep {
     pub until_charge: f32,
@@ -82,6 +89,23 @@ pub const HIT_DRAIN: f32 = 1.2;
 /// The strongest tick over the mean gain the calculator assumes: even
 /// metering, as sc-mining's simulation does (unsettled; see the module docs).
 pub const METERING: f32 = 1.0;
+
+/// The share of the laser's power the rise setting can miss and still raise
+/// the charge. Playtest 2026-12-09 (11,153 t of iron, balance 48.2 %): the
+/// rock held at 50 to 52 %, and at 49 % the charge fell out of the window's
+/// bottom (-0.22 %/s at 49 %, -0.13 %/s at 50 %: no change near 51.4 %,
+/// about 6 % of the power missing). Two other rocks balanced where the model
+/// says, so this is slack for a beam half a metre too far away, not a
+/// correction of the power.
+pub const KEEP_SHORTFALL: f32 = 0.07;
+
+/// Too much power: the longest the climb to the window may take at the
+/// opening setting, wave left out, s. Up to here the minimum throttle opens
+/// (plan_probe, 2026-12-09: 2,800 t of iron needs 38 s there and cracked
+/// loss-free in 100 of 100 tries; 1,500 t of laranite needs 66 s and a third
+/// of the tries ran out of time; a rock just under the lasers' minimum
+/// never arrives).
+pub const OPENING_CLIMB_S: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ThrottleGuide {
@@ -98,8 +122,12 @@ pub struct ThrottleGuide {
     /// holds on average, jittering with the wave. `None` when even full
     /// throttle cannot raise the charge.
     pub balance: Option<f32>,
-    /// The highest throttle at which one maximum wave peak cannot carry the
-    /// charge from the window's bottom past its top. `None` with `balance`.
+    /// The climb's setting up to the window: the highest throttle at which
+    /// one maximum wave peak cannot carry the charge from the window's
+    /// bottom past its top. With too much power, the opening setting: the
+    /// lasers' minimum, or the lowest setting that reaches the window within
+    /// [`OPENING_CLIMB_S`] (never over the wave's limit). `None` with
+    /// `balance`.
     pub safe_climb: Option<f32>,
     /// The largest multiplier a wave peak puts on a tick's net gain (`1 + A`).
     pub wave_max: f32,
@@ -168,19 +196,27 @@ pub struct ThrottleGuide {
     pub keep_on_below: Option<f32>,
     // ── Advice along the charge bar ──
     /// Below this charge full throttle is safe: even a maximum peak lands no
-    /// higher than the window's top. `None` when it is never safe.
+    /// higher than the window's top. `None` when it is never safe, when the
+    /// charge is through that stretch before a person can act, and with
+    /// too much power.
     pub full_until: Option<f32>,
-    /// From the full-throttle zone to the window: the highest safe throttle
-    /// falls as the charge rises, in steps of 10 %.
+    /// Steps between the full-power row and `safe_climb`. Always empty: the
+    /// climb is those two rows (playtest 2026-12-09: the steps of 10 % that
+    /// stood here lasted 0.5 s, 0.3 s and 0.1 s, the wave delivering the
+    /// charge in bursts).
     pub climb: Vec<ClimbStep>,
-    /// Keeping the window: the rise setting for its lower half (the grid
-    /// step just over the balance) and the fall setting for its upper half
-    /// (the step just under it), in [`crate::player::STEP`]s.
+    /// Keeping the window: the rise setting for its lower half (over the
+    /// balance by [`KEEP_SHORTFALL`] of the power, while a usual wave from
+    /// mid-window stays well inside) and the fall setting for its upper
+    /// half (the grid step just under the balance), in
+    /// [`crate::player::STEP`]s.
     pub keep_low: Option<f32>,
     pub keep_high: Option<f32>,
     /// Room left at the rise setting: half the window, less the player's
     /// misjudgement, less a usual wave and the rise until they act (share
-    /// of the bar). Wave arithmetic for explaining; not a verdict.
+    /// of the bar). The rise setting is chosen to leave three quarters of
+    /// that room free; less is left only where the first step over the
+    /// balance already takes more.
     pub keep_margin: Option<f32>,
     /// The throttle in the window for one-throttle uses (a crew's lead in
     /// the wave rows): the rise setting, else the fall setting.
@@ -453,7 +489,9 @@ fn guide(
 
     let balance = rock.balance_throttle(ruleset);
     let window = rock.window.size();
-    let safe_climb = balance.map(|b| {
+    // The highest throttle whose maximum peak from the window's bottom
+    // lands no higher than its top.
+    let wave_limit = balance.map(|b| {
         if jump(1.0) <= window {
             1.0
         } else {
@@ -463,58 +501,91 @@ fn guide(
     });
     let decline = (strong(0.0) < 0.0).then(|| solve(&strong, 0.0, 0.0, balance.unwrap_or(1.0)));
 
-    // The highest throttle whose maximum peak from charge `c` lands no higher
-    // than the window's top (`0.0`: not even the minimum is).
-    let high = rock.window.high;
-    let safe_from = |c: f32| {
-        let room = high - c;
-        if jump(1.0) <= room {
-            1.0
-        } else if jump(0.0) > room {
-            0.0
-        } else {
-            solve(&jump, room, 0.0, 1.0)
-        }
-    };
-    let low = rock.window.low;
-    let full_until =
-        (balance.is_some() && high - jump(1.0) > 0.0).then(|| (high - jump(1.0)).min(low));
-    let at_window = safe_from(low);
-    let climb: Vec<ClimbStep> = if balance.is_some() {
-        (1..10)
-            .rev()
-            .map(|n| n as f32 / 10.0)
-            .filter(|t| *t > at_window)
-            .map(|t| ClimbStep {
-                until_charge: high - jump(t),
-                throttle: t,
-            })
-            .filter(|s| s.until_charge > full_until.unwrap_or(0.0) && s.until_charge < low)
-            .collect()
-    } else {
-        vec![]
-    };
+    use crate::player::{CHARGE_UNCERTAINTY, DECIDE_S, REACTION_S, STEP};
+    let (low, high) = (rock.window.low, rock.window.high);
     // The throttle cannot go below the lasers' minimum: when the charge
     // still rises there, there is no hold, only pulsing the beam.
     let climb_min = rock.net_rate(ruleset, 0.0);
     let too_much_power = balance.is_some() && climb_min > 0.0;
+    // The climb, in rows a person can follow (playtest 2026-12-09: a ladder
+    // of 10 % steps, each safe against the wave, had steps lasting 0.5 s,
+    // 0.3 s and 0.1 s, because the wave delivers the charge in bursts). Two
+    // rows at most: full power while even a maximum peak lands no higher
+    // than the window's top, then the wave's limit up to the window.
+    //
+    // The full-power row is only given when it is longer than the charge
+    // covers before the player can act: the player looks at the bar every
+    // `DECIDE_S` at the slowest and acts `REACTION_S` later, and one usual
+    // wave arrives as a single burst. A shorter row is flown past its end.
+    // plan_probe, 2026-12-09, loss-free cracks of 100 with the row and
+    // without: 5,500 t of iron (the row 2.4 s long) 83 and 99, 7,000 t of
+    // laranite (one usual wave carries 13 % of the bar, the row ends at
+    // 12 %) 95 and 100; each about 10 s slower without.
+    let outrun = (rock.net_rate(ruleset, 1.0) * (DECIDE_S.1 + REACTION_S)).max(jump_avg(1.0));
+    let full_until = (!too_much_power && balance.is_some() && high - jump(1.0) > 0.0)
+        .then(|| (high - jump(1.0)).min(low))
+        .filter(|c| *c >= outrun);
+    // Too much power (playtest 2026-12-09): 1,831 t of iron cracked at the
+    // minimum throttle without overcharge, where the ladder opened at 70 %
+    // for 0.3 s and the simulated player overcharged every second try. So
+    // the plan opens at the minimum and stays there. Only where the charge
+    // would take too long to arrive (a rock just under the lasers' minimum
+    // barely rises there) it opens at the lowest setting that gets it to
+    // the window in `OPENING_CLIMB_S`, never over the wave's limit.
+    let safe_climb = if too_much_power {
+        let limit = wave_limit.unwrap_or(minimum).max(minimum);
+        let needed = low / OPENING_CLIMB_S;
+        Some(if climb_min >= needed {
+            minimum
+        } else {
+            let net = |t: f32| gain(t) - decay;
+            let t = solve(&net, needed, minimum, 1.0);
+            ((t / STEP).ceil() * STEP).clamp(minimum, limit)
+        })
+    } else {
+        wave_limit
+    };
+    let climb: Vec<ClimbStep> = vec![];
     // Keeping the window (see the module docs): the gentlest fall in the
     // upper half (the grid step just under the balance: calm, the wave
-    // never lifts a falling charge) and the gentlest rise in the lower half
-    // (the grid step just over it). Nearest steps, because a steeper fall
-    // drops the charge out of the window and every second below it cancels
-    // a second of crack progress (band_probe, 2026-10-18: a fall 1.5 points
-    // under the balance cost ~15 points of loss-free cracks against 0.6).
+    // never lifts a falling charge). A steeper fall drops the charge out of
+    // the window and every second below it cancels a second of crack
+    // progress (band_probe, 2026-10-18: a fall 1.5 points under the balance
+    // cost ~15 points of loss-free cracks against 0.6).
+    //
+    // The rise in the lower half has slack instead (playtest 2026-12-09:
+    // the step just over the balance moved the charge by +0.03 %/s in the
+    // model and let it fall out of the window in game). From that step it
+    // goes up until the charge would still rise with `KEEP_SHORTFALL` of
+    // the power missing, and stops earlier where the next step's usual
+    // wave, plus the rise until the player acts, would take more than a
+    // quarter of the room between mid-window (the switch point, read within
+    // the player's misjudgement) and the window's top: even a big wave
+    // (about 2.4 usual ones) then ends well under the top. A quarter,
+    // because where the power is not short every step costs: on
+    // danger_probe's laranite at 41 m (6,393 t, 2026-12-09, 1000 tries) one
+    // to five steps over the balance cracked loss-free 80, 79, 77, 74 and
+    // 72 times of 100, and a quarter stops at the third. On the playtest's
+    // rock: 52 %, 1.3 % of the bar against a room of 6.7 %.
     // Whether the window can be kept is the simulation's call (the rating
     // sets `unholdable`); the margin is the wave arithmetic beside it.
-    use crate::player::{CHARGE_UNCERTAINTY, REACTION_S, STEP};
     const ON_GRID: f32 = 1e-4;
     let room = window / 2.0 - CHARGE_UNCERTAINTY;
+    let lift = |t: f32| jump_avg(t) + (gain(t) - decay).max(0.0) * REACTION_S;
     let keeping = balance.filter(|_| !too_much_power);
     let keep_high = keeping.map(|b| (((b - ON_GRID) / STEP).floor() * STEP).max(minimum));
-    let keep_low = keeping.map(|b| (((b + ON_GRID) / STEP).ceil() * STEP).min(1.0));
-    let keep_margin =
-        keep_low.map(|t| room - jump_avg(t) - (gain(t) - decay).max(0.0) * REACTION_S);
+    let keep_low = keeping.map(|b| {
+        let mut step = ((b + ON_GRID) / STEP).ceil() as u32;
+        let at = |step: u32| (step as f32 * STEP).min(1.0);
+        while at(step) < 1.0
+            && gain(at(step)) * (1.0 - KEEP_SHORTFALL) <= decay
+            && lift(at(step + 1)) <= room / 4.0
+        {
+            step += 1;
+        }
+        at(step)
+    });
+    let keep_margin = keep_low.map(|t| room - lift(t));
     let unholdable = false;
     let hold_throttle = keep_low.or(keep_high);
     // The throttles that matter for the waves: the two keep settings (or

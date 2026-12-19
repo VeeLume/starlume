@@ -31,6 +31,9 @@
 //! 3. **Live parse** — open `Data.p4k`, extract, parse, cook. Persists both
 //!    snapshots. The cold path (~30s).
 //!
+//! Tiers 2 and 3 also cook the mining HUD layouts ([`hud`]) from their
+//! parse, each into its own file; a failure never fails the load.
+//!
 //! Snapshot failures are non-fatal and fall through (see [`cache`]); only a
 //! live-parse failure propagates.
 //!
@@ -46,6 +49,7 @@ pub mod builds;
 pub mod cooked;
 pub mod craft;
 pub mod crafting;
+pub mod hud;
 pub mod legality;
 pub mod loot;
 pub mod mining;
@@ -617,9 +621,12 @@ fn load_on_thread(
 pub const BASE_GLOBAL_INI: &str = "localization/english/global.ini";
 /// The HUD's fonts, which the mining capture reads glyphs from.
 pub const HUD_FONTS: &str = "ui/fonts/shared/fonts_en.gfx";
+/// The HUD fonts' aliases (`$Text1Bold` → a face), which the HUD layout's
+/// text styles name.
+pub const HUD_FONT_CONFIG: &str = "ui/fonts/shared/FontConfig.xml";
 /// Every file read by a known path outside a cook, so the cook lists them in
 /// the asset index. A new single-file read is one more entry here.
-pub(crate) const KNOWN_P4K_FILES: &[&str] = &[BASE_GLOBAL_INI, HUD_FONTS];
+pub(crate) const KNOWN_P4K_FILES: &[&str] = &[BASE_GLOBAL_INI, HUD_FONTS, HUD_FONT_CONFIG];
 
 /// Read the raw base `global.ini` bytes (UTF-16 LE as CIG ships it) from an
 /// install's `Data.p4k`. The apply stage of text patching needs the *raw*
@@ -742,6 +749,10 @@ fn load_blocking(
         let assets = AssetSource::open(&install.p4k_path)
             .inspect_err(|e| tracing::warn!("opening the p4k for the rock meshes: {e:#}"))
             .ok();
+        progress(Stage::Cooking);
+        if let Some(assets) = &assets {
+            hud::cook_in_load(dir, install, assets, &datacore);
+        }
         let (cooked, visuals, blueprints, loot) =
             cook(datacore, asset_data, assets.as_ref(), progress);
         progress(Stage::Saving);
@@ -779,6 +790,8 @@ fn load_blocking(
     cache::save_extract(dir, install, &assets);
 
     // The p4k stays open through the cook for the rock meshes.
+    progress(Stage::Cooking);
+    hud::cook_in_load(dir, install, &assets, &datacore);
     let (cooked, visuals, blueprints, loot) = cook(datacore, asset_data, Some(&assets), progress);
     progress(Stage::Saving);
     cache::save_asset_index(dir, &assets, &visuals);

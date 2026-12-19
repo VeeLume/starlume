@@ -59,7 +59,7 @@
     {#if settings.telemetry_enabled && telemetryStore.env === "not_installed"}
       <Settings.Row
         label="Make the game send it"
-        hint="The game sends telemetry only when the launcher starts with GRPC_CLIENT_SERVER_ENABLED=true. Install sets it for your Windows user; restart the launcher afterwards. Or start the launcher from Starlume's Home."
+        hint="Star Citizen 4.10 sends telemetry only when the launcher starts with GRPC_CLIENT_SERVER_ENABLED=true. Install sets it for your Windows user; restart the launcher afterwards. Or start the launcher from Starlume's Home. For 5.0, add the user.cfg lines under Settings, Game data."
       >
         <Button variant="outline" disabled={envBusy} onclick={() => void install()}>Install</Button>
       </Settings.Row>

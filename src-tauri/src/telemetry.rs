@@ -1,5 +1,7 @@
 //! The game's local telemetry stream (`svc-telemetry`): the connection, the
-//! current state kept from it, and the install that makes the game serve it.
+//! current state kept from it, and the installs that make the game serve it
+//! (the environment variable for 4.10, the channel's `user.cfg` lines for
+//! 5.0; both local writes, no gate).
 //!
 //! **Not gated by the online policy.** The stream is loopback
 //! (`127.0.0.1:2942`), not an outbound call: no `require_online()`, no
@@ -39,7 +41,8 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use svc_telemetry::enable::{InstallState, Installer, RegistryEnv, RegistryReceipts};
-use svc_telemetry::{Change, Reducer, Snapshot, TelemetryStream, Throttle};
+use svc_telemetry::usercfg::CfgInstaller;
+use svc_telemetry::{Change, ConnectError, Reducer, Snapshot, TelemetryStream, Throttle};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
@@ -57,8 +60,15 @@ pub enum TelemetryStatus {
     /// On, the game is not running.
     WaitingForGame,
     /// The game runs but nothing answers on the port: it is still starting,
-    /// or it was started without the variable.
+    /// or it was started without the variable (4.10) or the `user.cfg`
+    /// lines (5.0).
     NoStream,
+    /// The game's server answers but opens no stream: a 5.0 game without
+    /// `server.game.telemetry.enabled` in its channel's `user.cfg`.
+    StreamOff,
+    /// The game wants a passphrase (5.0) and none of the installed channels'
+    /// fits: it has not saved one yet, or saved another since.
+    NeedsPassphrase,
     /// Reading.
     Connected,
 }
@@ -153,6 +163,31 @@ async fn game_running() -> bool {
     .unwrap_or(false)
 }
 
+/// The passphrases the installed channels' games saved (5.0 asks for one):
+/// a small file read per install, on each try, so one the game made anew is
+/// picked up. Which channel runs isn't known; the stream takes its own.
+async fn passphrases(app: &AppHandle) -> Vec<String> {
+    let dirs: Vec<std::path::PathBuf> = app
+        .state::<AppState>()
+        .installs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i.p4k_path.parent().map(Into::into))
+        .collect();
+    tokio::task::spawn_blocking(move || {
+        let mut keys: Vec<String> = Vec::new();
+        for key in dirs.iter().filter_map(|d| svc_telemetry::passphrase(d)) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    })
+    .await
+    .unwrap_or_default()
+}
+
 /// The worker: wait for the game, connect, read until the stream ends, again.
 async fn run(app: AppHandle, generation: u64) {
     loop {
@@ -160,7 +195,7 @@ async fn run(app: AppHandle, generation: u64) {
             set_status(&app, generation, TelemetryStatus::WaitingForGame);
             svc_telemetry::WAIT_FOR_GAME
         } else {
-            match svc_telemetry::connect().await {
+            match svc_telemetry::connect(&passphrases(&app).await).await {
                 Ok(stream) => {
                     tracing::info!("telemetry: connected");
                     // A new stream may be another game run (another channel,
@@ -188,7 +223,12 @@ async fn run(app: AppHandle, generation: u64) {
                 }
                 Err(e) => {
                     tracing::debug!("telemetry: no stream: {e:#}");
-                    set_status(&app, generation, TelemetryStatus::NoStream);
+                    let status = match e {
+                        ConnectError::Off => TelemetryStatus::StreamOff,
+                        ConnectError::Passphrase => TelemetryStatus::NeedsPassphrase,
+                        ConnectError::NoStream(_) => TelemetryStatus::NoStream,
+                    };
+                    set_status(&app, generation, status);
                 }
             }
             svc_telemetry::RETRY_STREAM
@@ -437,6 +477,26 @@ impl From<&Snapshot> for TelemetrySnapshotView {
     }
 }
 
+/// The vehicle the player sits in, by the stream: `Some(None)` when not
+/// seated in one, `None` while no stream is read (opt-in off, game not
+/// serving it), so a caller can't rule anything out. The vehicle is its
+/// class name (`MISC_Prospector`). A memory read.
+pub(crate) fn seat() -> Option<Option<String>> {
+    let live = LIVE.lock().unwrap();
+    if live.status != TelemetryStatus::Connected {
+        return None;
+    }
+    let snapshot = live.reducer.as_ref()?.snapshot();
+    let actor = snapshot.actor.as_ref()?;
+    Some(
+        snapshot
+            .vehicle
+            .as_ref()
+            .filter(|_| actor.locomotion == svc_telemetry::Locomotion::Seated)
+            .map(|v| v.class_name.clone()),
+    )
+}
+
 /// The status and the current snapshot. A memory read: no network, no gate.
 #[tauri::command]
 #[specta::specta]
@@ -451,12 +511,13 @@ pub(crate) fn telemetry_state() -> TelemetryView {
 // ── The environment variable ────────────────────────────────────────────────
 
 /// Whether the variable that makes the game serve the stream is set for the
-/// Windows user, and by whom.
+/// Windows user, and by whom. Also the state of a channel's `user.cfg` lines
+/// ([`TelemetryChannelView::cfg`]): the same three cases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TelemetryEnvState {
     NotInstalled,
-    /// Starlume set it; uninstall removes it.
+    /// Starlume set it; uninstall removes it (puts back what was there).
     Installed,
     /// Set, but not by Starlume: left alone.
     SetElsewhere,
@@ -521,6 +582,111 @@ pub(crate) async fn telemetry_env_uninstall() -> Result<TelemetryEnvState, AppEr
         Installer::uninstall,
     )
     .await
+}
+
+// ── The user.cfg lines (5.0) ────────────────────────────────────────────────
+
+/// One installed channel: whether its `user.cfg` has the two lines a 5.0
+/// game needs, and whether the game saved its passphrase there yet.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct TelemetryChannelView {
+    /// Display label ("Live").
+    pub channel: String,
+    /// The key the install commands take ("live").
+    pub channel_key: String,
+    /// The two lines, and by whom (the same three states as the variable).
+    pub cfg: TelemetryEnvState,
+    /// The game saved a passphrase in this channel's profile. It does so on
+    /// its first start with the lines in; until then 5.0 sends nothing.
+    pub passphrase: bool,
+}
+
+/// The receipts live in the user's registry, like the variable's, one per
+/// channel folder: every build must see the same install and undo it.
+fn cfg_installer() -> CfgInstaller<svc_telemetry::usercfg::RegistryReceipts> {
+    CfgInstaller::new(svc_telemetry::usercfg::RegistryReceipts)
+}
+
+/// The channel folder: the one `Data.p4k` sits in. Taken from the install
+/// list at every call, never kept: the launcher can rename the folders.
+fn channel_dir(install: &svc_data::InstallRef) -> Result<std::path::PathBuf, AppError> {
+    install
+        .p4k_path
+        .parent()
+        .map(Into::into)
+        .ok_or_else(|| AppError::Internal("the install has no folder".into()))
+}
+
+type CfgStep = fn(
+    &CfgInstaller<svc_telemetry::usercfg::RegistryReceipts>,
+    &std::path::Path,
+) -> std::io::Result<InstallState>;
+
+/// Run one step for one channel off the async threads (file and registry
+/// reads and writes block), and read the passphrase beside it.
+async fn cfg_step(
+    install: svc_data::InstallRef,
+    what: &'static str,
+    step: CfgStep,
+) -> Result<TelemetryChannelView, AppError> {
+    let dir = channel_dir(&install)?;
+    let channel = crate::data::display_channel(&install.channel_key);
+    tokio::task::spawn_blocking(move || {
+        let cfg = step(&cfg_installer(), &dir)
+            .map_err(|e| AppError::Internal(format!("{what} for {channel}: {e}")))?;
+        Ok(TelemetryChannelView {
+            channel,
+            channel_key: install.channel_key,
+            cfg: cfg.into(),
+            passphrase: svc_telemetry::passphrase(&dir).is_some(),
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("{what}: {e}")))?
+}
+
+/// Per installed channel: are the two `user.cfg` lines in, and by whom, and
+/// has the game saved its passphrase. Local file and registry reads.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn telemetry_cfg_status(
+    app: AppHandle,
+) -> Result<Vec<TelemetryChannelView>, AppError> {
+    let cached = app.state::<AppState>().installs.lock().unwrap().clone();
+    let installs = if cached.is_empty() {
+        crate::data::refresh_installs(&app).await?
+    } else {
+        cached
+    };
+    let mut views = Vec::with_capacity(installs.len());
+    for install in installs {
+        views.push(cfg_step(install, "could not read user.cfg", CfgInstaller::status).await?);
+    }
+    Ok(views)
+}
+
+/// Write the two lines into the channel's `user.cfg` (only those missing or
+/// set otherwise), so a 5.0 game started from then on serves the stream. An
+/// explicit user action, never a side effect of the opt-in.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn telemetry_cfg_install(
+    app: AppHandle,
+    channel: String,
+) -> Result<TelemetryChannelView, AppError> {
+    let install = crate::data::install_for(&app, &channel).await?;
+    cfg_step(install, "could not write user.cfg", CfgInstaller::install).await
+}
+
+/// Undo [`telemetry_cfg_install`]: puts back only what it wrote.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn telemetry_cfg_uninstall(
+    app: AppHandle,
+    channel: String,
+) -> Result<TelemetryChannelView, AppError> {
+    let install = crate::data::install_for(&app, &channel).await?;
+    cfg_step(install, "could not write user.cfg", CfgInstaller::uninstall).await
 }
 
 #[cfg(test)]

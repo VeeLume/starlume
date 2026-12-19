@@ -1264,3 +1264,57 @@ fn crafted_parts_move_the_figures() {
     let fitted = options.iter().find(|c| c.fitted).expect("fitted option");
     assert_eq!(fitted.impact.shield_health, crafted.summary.shield_health);
 }
+
+/// Per system, a ship's top-level slots: the count and the guns under them.
+fn pool(tree: &[Slot], system: System) -> (usize, usize) {
+    fn guns(s: &Slot) -> usize {
+        usize::from(s.item_type.as_deref() == Some("WeaponGun"))
+            + s.children.iter().map(guns).sum::<usize>()
+    }
+    let of: Vec<&Slot> = tree.iter().filter(|s| s.system == system).collect();
+    (of.len(), of.iter().map(|s| guns(s)).sum())
+}
+
+/// The Idris's bridge turrets each have a console, so they are turrets,
+/// not the pilot's guns; the Centaurus (no remote turrets) is unchanged.
+#[test]
+#[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
+fn idris_remote_turrets_are_not_pilot_guns() {
+    let cooked = cooked();
+    let rows = ships(&cooked);
+    let idris = rows
+        .iter()
+        .find(|r| r.record_name == "AEGS_Idris_P")
+        .expect("Idris-P listed");
+    let (guid, _) = cooked.ships.by_record_name(&idris.record_name).unwrap();
+    let loadout = Loadout::stock(&cooked.ships.vehicles, guid).expect("stock loadout");
+    let tree = slots(&cooked, &loadout);
+    for n in ["10", "11", "12", "14"] {
+        let slot = tree
+            .iter()
+            .find(|s| {
+                s.label
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(&format!("Turret {n}")))
+            })
+            .unwrap_or_else(|| panic!("Turret {n} not found"));
+        assert_eq!(slot.system, System::Turrets, "Turret {n}: {slot:?}");
+    }
+    assert!(
+        !tree.iter().any(|s| s.system == System::Weapons
+            && s.children
+                .iter()
+                .any(|c| { c.name.as_deref().is_some_and(|n| n.contains("Revenant")) })),
+        "a Revenant gun is still under the pilot's Weapons"
+    );
+
+    let (guid, _) = cooked
+        .ships
+        .by_record_name("RSI_Constellation_Mk5_Centaurus")
+        .unwrap();
+    let loadout = Loadout::stock(&cooked.ships.vehicles, guid).expect("stock loadout");
+    let tree = slots(&cooked, &loadout);
+    // Four pilot guns and two turrets of four.
+    assert_eq!(pool(&tree, System::Weapons), (4, 4));
+    assert_eq!(pool(&tree, System::Turrets), (2, 8));
+}

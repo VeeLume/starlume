@@ -30,6 +30,27 @@ export interface ReleaseGuide {
 
 export const RELEASE_GUIDES: ReleaseGuide[] = [
   {
+    version: "0.8.0",
+    changes: [
+      {
+        kind: "setting",
+        title: "Telemetry for Star Citizen 5.0",
+        body: "5.0 sends telemetry only with two lines in the channel's user.cfg. Settings, Game data adds them for each installed channel and can take them out again. Restart the game afterwards.",
+        href: "/settings/game-data",
+        action: "Open Game data",
+        yours: (s) => (s.telemetry_enabled ? "on" : "off"),
+      },
+      {
+        kind: "new",
+        title: "The overlay",
+        body: "A click-through window over the game. Its mining layer reads the scan panel in a mining ship and shows how to crack the rock with your loadout. Checked on the Golem at 2560x1440; other ships and sizes are read but not checked.",
+        href: "/overlay",
+        action: "Open Overlay",
+        yours: (s) => (s.overlay_enabled ? "on" : "off"),
+      },
+    ],
+  },
+  {
     version: "0.7.0",
     changes: [
       {

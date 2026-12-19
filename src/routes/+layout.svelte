@@ -17,7 +17,7 @@
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
   import { Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
-  import { House, Library, Newspaper, Settings, Users } from "lucide-svelte";
+  import { House, Layers, Library, Newspaper, Settings, Users } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import { checkForUpdates } from "$lib/updater";
@@ -25,9 +25,10 @@
 
   let { children } = $props();
 
-  // The overlay window (overlay.rs) renders its page bare: no shell, and none
-  // of the startup hydration below — it only shows what layers hand it.
-  const bare = typeof location !== "undefined" && location.pathname.startsWith("/overlay");
+  // The overlay window (overlay.rs, the /hud route) renders its page bare:
+  // no shell, and none of the startup hydration below — it only shows what
+  // layers hand it. (/overlay is the Overlay page, in the shell.)
+  const bare = typeof location !== "undefined" && location.pathname.startsWith("/hud");
 
   // The kit's only channel into app state. Two locales on purpose: the UI is
   // English while formatting follows the user's system (24h clock, 1.234,56
@@ -78,7 +79,12 @@
         ...moduleNav.filter((e) => e.section === "news").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
       ],
       moduleNav.filter((e) => !e.section).map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
-      moduleNav.filter((e) => e.section === "companion").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
+      [
+        ...moduleNav.filter((e) => e.section === "companion").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
+        // The overlay over the game: shell-level (its layers come from
+        // modules).
+        { path: "/overlay", label: "Overlay", icon: Layers },
+      ],
       SHOW_UNRELEASED
         ? [
             { path: "/friends", label: "Friends", icon: Users },

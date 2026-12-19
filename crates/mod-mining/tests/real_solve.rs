@@ -261,6 +261,14 @@ fn bexalite_scan_from_a_golem() {
     );
     assert_eq!(g.category, Some(mod_mining::Category::TooMuchPower));
     assert!(g.hold_throttle.is_none());
+    // Too much power opens at one low setting, with no ladder and no
+    // full-power row (playtest 2026-12-09).
+    assert!(g.full_until.is_none() && g.climb.is_empty());
+    let opening = g.safe_climb.expect("an opening setting");
+    assert!(
+        opening >= g.throttle_minimum && opening < 0.5,
+        "opens at {opening}"
+    );
 }
 
 /// The throttle guide's peak jumps against the tick simulation: with a held
@@ -325,6 +333,17 @@ fn check_guide_against_simulation(catalog: &Catalog, loadout: &LoadoutInput, inp
         let g = mod_mining::guide::throttle_guide_with(&m, &off, rs, 1.0);
         let real = mod_mining::throttle_guide(&m, &off, rs);
         eprintln!("{mass} t, with the hit queue: {real:#?}");
+        // The climb is two rows at most, and the rise setting sits over the
+        // balance with slack, the fall setting just under it (playtest
+        // 2026-12-09).
+        assert!(real.climb.is_empty());
+        if let (Some(b), Some(low), Some(high)) = (real.balance, real.keep_low, real.keep_high) {
+            assert!(
+                high <= b && b - high <= 0.0101,
+                "fall setting {high} at {b}"
+            );
+            assert!(low >= b && low - b < 0.1, "rise setting {low} at {b}");
+        }
         if let (Some(d), Some(b)) = (real.decline, real.balance)
             && d > real.throttle_minimum
         {
