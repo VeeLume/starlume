@@ -1194,6 +1194,42 @@ async telemetryEnvUninstall() : Promise<Result<TelemetryEnvState, AppError>> {
 }
 },
 /**
+ * Per installed channel: are the two `user.cfg` lines in, and by whom, and
+ * has the game saved its passphrase. Local file and registry reads.
+ */
+async telemetryCfgStatus() : Promise<Result<TelemetryChannelView[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Write the two lines into the channel's `user.cfg` (only those missing or
+ * set otherwise), so a 5.0 game started from then on serves the stream. An
+ * explicit user action, never a side effect of the opt-in.
+ */
+async telemetryCfgInstall(channel: string) : Promise<Result<TelemetryChannelView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_install", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Undo [`telemetry_cfg_install`]: puts back only what it wrote.
+ */
+async telemetryCfgUninstall(channel: string) : Promise<Result<TelemetryChannelView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("telemetry_cfg_uninstall", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Your plans, in order. A file read: no game data needed, so Crafting and
  * Ships can mark what is already planned.
  */
@@ -5451,14 +5487,37 @@ seat_name: string; breathable: boolean;
  * °C; -273.15 in vacuum.
  */
 external_temperature: number }
+/**
+ * One installed channel: whether its `user.cfg` has the two lines a 5.0
+ * game needs, and whether the game saved its passphrase there yet.
+ */
+export type TelemetryChannelView = { 
+/**
+ * Display label ("Live").
+ */
+channel: string; 
+/**
+ * The key the install commands take ("live").
+ */
+channel_key: string; 
+/**
+ * The two lines, and by whom (the same three states as the variable).
+ */
+cfg: TelemetryEnvState; 
+/**
+ * The game saved a passphrase in this channel's profile. It does so on
+ * its first start with the lines in; until then 5.0 sends nothing.
+ */
+passphrase: boolean }
 export type TelemetryCrewRole = "none" | "pilot" | "gunner" | "crew"
 /**
  * Whether the variable that makes the game serve the stream is set for the
- * Windows user, and by whom.
+ * Windows user, and by whom. Also the state of a channel's `user.cfg` lines
+ * ([`TelemetryChannelView::cfg`]): the same three cases.
  */
 export type TelemetryEnvState = "not_installed" | 
 /**
- * Starlume set it; uninstall removes it.
+ * Starlume set it; uninstall removes it (puts back what was there).
  */
 "installed" | 
 /**
@@ -5504,9 +5563,20 @@ export type TelemetryStatus =
 "waiting_for_game" | 
 /**
  * The game runs but nothing answers on the port: it is still starting,
- * or it was started without the variable.
+ * or it was started without the variable (4.10) or the `user.cfg`
+ * lines (5.0).
  */
 "no_stream" | 
+/**
+ * The game's server answers but opens no stream: a 5.0 game without
+ * `server.game.telemetry.enabled` in its channel's `user.cfg`.
+ */
+"stream_off" | 
+/**
+ * The game wants a passphrase (5.0) and none of the installed channels'
+ * fits: it has not saved one yet, or saved another since.
+ */
+"needs_passphrase" | 
 /**
  * Reading.
  */
