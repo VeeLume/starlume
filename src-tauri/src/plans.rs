@@ -32,6 +32,14 @@ use crate::error::AppError;
 pub(crate) const MODULE_ID: &str = "plans";
 
 /// Emitted after the plans changed (payload-free; the frontend re-reads).
+/// Shown where a saved loadout's hull is not in the current catalog (a
+/// replaced or removed ship), instead of its raw GUID.
+const SHIP_GONE_LABEL: &str = "Ship not in this game version";
+
+fn resolved_ship_name(name: Option<String>) -> String {
+    name.unwrap_or_else(|| SHIP_GONE_LABEL.to_string())
+}
+
 pub const PLANS_CHANGED_EVENT: &str = "plans:changed";
 
 /// Serializes read-modify-writes across commands.
@@ -407,7 +415,7 @@ pub(crate) async fn plans_loadout_choices(
         crate::ships::saved_loadouts()
             .into_iter()
             .map(|s| LoadoutChoiceView {
-                ship: mod_ships::ship_name(&cooked, &s.ship).unwrap_or_else(|| s.ship.clone()),
+                ship: resolved_ship_name(mod_ships::ship_name(&cooked, &s.ship)),
                 id: s.id,
                 name: s.name,
             })
@@ -847,8 +855,7 @@ impl Gathered<'_> {
             match &plan.goal {
                 Goal::Loadout(goal) => {
                     if let Some(saved) = saved.iter().find(|s| s.id == goal.loadout) {
-                        let ship = mod_ships::ship_name(cooked, &saved.ship)
-                            .unwrap_or_else(|| saved.ship.clone());
+                        let ship = resolved_ship_name(mod_ships::ship_name(cooked, &saved.ship));
                         target.ship = Some(saved.ship.clone());
                         target.loadout = Some(saved.id.clone());
                         if drive.is_none() {
@@ -1485,6 +1492,12 @@ impl Gathered<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_ship_reads_as_gone_not_as_a_guid() {
+        assert_eq!(resolved_ship_name(None), "Ship not in this game version");
+        assert_eq!(resolved_ship_name(Some("Aurora".into())), "Aurora");
+    }
 
     fn craft(blueprint: &str) -> Goal {
         Goal::Craft(CraftGoal::uniform(blueprint, 1, 0))
