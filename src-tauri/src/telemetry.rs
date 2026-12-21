@@ -264,6 +264,9 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                 // Outside the telemetry lock: the session log has its own.
                 if let Some(sample) = sample {
                     crate::session::on_telemetry(app, sample);
+                    // A seat or landing change is none to the session, but
+                    // Discord shows it.
+                    crate::presence::nudge(app);
                 }
                 throttle.offer(change, Instant::now())
             }
@@ -495,6 +498,15 @@ pub(crate) fn seat() -> Option<Option<String>> {
             .filter(|_| actor.locomotion == svc_telemetry::Locomotion::Seated)
             .map(|v| v.class_name.clone()),
     )
+}
+
+/// Read the current snapshot; `None` while no stream is read. A memory read.
+pub(crate) fn with_snapshot<T>(read: impl FnOnce(&Snapshot) -> T) -> Option<T> {
+    let live = LIVE.lock().unwrap();
+    if live.status != TelemetryStatus::Connected {
+        return None;
+    }
+    Some(read(live.reducer.as_ref()?.snapshot()))
 }
 
 /// The status and the current snapshot. A memory read: no network, no gate.

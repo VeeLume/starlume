@@ -51,6 +51,10 @@ pub struct VehicleState {
     pub hydrogen_fuel: Option<f32>,
     /// m above the body's datum, to 1; `None` away from a body.
     pub altitude: Option<f32>,
+    /// In a body's air: near a body (the game sends an altitude) and the
+    /// density is not nothing. A station's hangar has air but no altitude,
+    /// so it reads `false`. `None` when the frame has no flight block.
+    pub in_atmosphere: Option<bool>,
     /// Degrees 0–360, to 1; `None` away from a body.
     pub heading: Option<f32>,
     /// Power plants on. `None` when the frame has no power block.
@@ -175,6 +179,9 @@ impl Reducer {
     }
 }
 
+/// Density (kg/m³) up to which a ship counts as out of the air.
+const THIN_AIR: f32 = 0.001;
+
 /// The part of a vehicle whose change is a [`Change::Major`].
 type VehicleKey<'a> = Option<(
     &'a str,
@@ -213,6 +220,8 @@ fn vehicle_state(v: &t::Vehicle) -> VehicleState {
         speed: instruments.and_then(|i| quantise(i.speed, 1.0)),
         hydrogen_fuel: instruments.and_then(|i| quantise(i.hydrogen_fuel, 0.001)),
         altitude: instruments.and_then(|i| quantise(i.altitude?, 1.0)),
+        in_atmosphere: instruments
+            .map(|i| i.altitude.is_some() && i.atmospheric_density > THIN_AIR),
         heading: instruments.and_then(|i| quantise(i.heading?, 1.0)),
         powered: v.power.as_ref().map(|p| p.powerplants),
         doors_open: v.doors.as_ref().and_then(|d| d.open),
@@ -336,6 +345,29 @@ mod tests {
         let v = r.snapshot().vehicle.as_ref().unwrap();
         assert_eq!((v.speed, v.landed), (Some(120.0), Some(false)));
         assert_eq!(v.class_name, "KRIG_S65_Stingray");
+    }
+
+    #[test]
+    fn air_counts_only_near_a_body() {
+        let air = |altitude: Option<f32>, density: f32| {
+            let mut v = vehicle("Stingray_1", 0.0, false);
+            merge(
+                &mut v,
+                serde_json::json!({ "flight": { "instruments": {
+                    "altitude": altitude, "atmospheric_density": density,
+                } } }),
+            );
+            let mut r = Reducer::default();
+            r.apply(
+                &frame(serde_json::json!({ "actor": actor(1, "Seated"), "vehicle": v })),
+                1,
+            );
+            r.snapshot().vehicle.as_ref().unwrap().in_atmosphere
+        };
+        assert_eq!(air(Some(900.0), 0.8), Some(true));
+        // Over an airless moon, and in a station's hangar.
+        assert_eq!(air(Some(900.0), 0.0), Some(false));
+        assert_eq!(air(None, 1.2), Some(false));
     }
 
     #[test]
