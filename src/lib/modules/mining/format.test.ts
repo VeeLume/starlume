@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuideView } from "$lib/bindings";
-import { listed, steps } from "./format";
+import { listed, steps, whereOf } from "./format";
 
 // Only what steps() reads; the rest of the guide doesn't matter to the bar.
 const guide = (g: Partial<GuideView>) =>
@@ -53,5 +53,32 @@ describe("listed", () => {
   it("shows every name up to three, then counts the rest", () => {
     expect(listed(["A", "B", "C"])).toBe("A, B, C");
     expect(listed(["A", "B", "C", "D", "E"])).toBe("A, B, C +2");
+  });
+});
+
+describe("whereOf", () => {
+  const area = (name: string, places: string[]) => ({
+    name,
+    places: places.map((n) => ({ id: n, name: n })),
+  });
+
+  it("names a moon or a belt by its name, not its many places", () => {
+    expect(whereOf([area("Fairo", ["Fairo"]), area("Aaron Halo", ["Mining Base #01K-I43", "Mining Base #0YX-O7Z"])])).toBe(
+      "Fairo, Aaron Halo",
+    );
+  });
+
+  it("spells out the points behind a record's name", () => {
+    const cool = area("Pyro Cool01", ["PYR5 L1", "PYR5 L2", "PYR5 L3", "PYR5 L4", "PYR5 L5"]);
+    expect(whereOf([cool])).toBe("PYR5 L1 to L5");
+    expect(whereOf([area("Lagrange E", ["CRU L1-A", "CRU L2-A", "CRU L2-B", "HUR L3-A"]), cool])).toBe(
+      "CRU L1-A, L2-A, L2-B, HUR L3-A, PYR5 L1 to L5",
+    );
+  });
+
+  it("says the claims beside the points, and a point only once", () => {
+    const low = area("Asteroid Cluster Low Yield", ["MIC L2-C", "Mining Claim #05D-PZR"]);
+    const c = area("Lagrange C", ["MIC L1", "MIC L2-C", "Mining Claim #05D-PZR"]);
+    expect(whereOf([low, c])).toBe("Asteroid Cluster Low Yield, MIC L1, L2-C, mining claims");
   });
 });

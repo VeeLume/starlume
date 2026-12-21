@@ -358,3 +358,36 @@ export function lasersLine(l: LoadoutView, names: Map<string, string>): string {
 /** Up to three names, then "+N": "Aaron Halo, CRU L1-A, CRU L2-A +4". */
 export const listed = (names: string[]) =>
   names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
+
+/** A Lagrange point, or a field near one: "PYR5 L1", "MIC L2-B". */
+const POINT = /^(\S+) (L\d)(-[A-Z])?$/;
+
+/**
+ * Where a distribution's rocks are, every place of it. A spawn table that
+ * covers Lagrange points is named after the game's record ("Pyro Cool01",
+ * "Lagrange E"), which nobody can fly to, so its points stand in, the ones
+ * of a planet together: "PYR5 L1 to L5", "CRU L1-A, L2-A". Every other table
+ * goes by its own name (a moon, "Aaron Halo").
+ */
+export function whereOf(areas: { name: string; places: { name: string }[] }[]): string {
+  const names = new Set<string>();
+  const points = new Map<string, Set<string>>();
+  let claims = false;
+  for (const a of areas) {
+    const found = a.places.map((p) => POINT.exec(p.name)).filter((m) => m !== null);
+    if (found.length < 2) names.add(a.name);
+    else if (a.places.some((p) => p.name.startsWith("Mining Claim"))) claims = true;
+    for (const [, code, point, field] of found) {
+      if (!points.has(code)) points.set(code, new Set());
+      points.get(code)!.add(point + (field ?? ""));
+    }
+  }
+  const parts = [...names];
+  for (const [code, set] of [...points].sort(([a], [b]) => a.localeCompare(b))) {
+    const all = [...set].sort();
+    const whole = all.length === 5 && all.every((p, i) => p === `L${i + 1}`);
+    parts.push(`${code} ${whole ? "L1 to L5" : all.join(", ")}`);
+  }
+  if (claims) parts.push("mining claims");
+  return parts.join(", ");
+}
