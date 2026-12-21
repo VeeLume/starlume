@@ -8,6 +8,7 @@
   import { loadNames, sessionStore, watchSession } from "$lib/state/session.svelte";
   import {
     amount,
+    count,
     dayTime,
     duration,
     namesFrom,
@@ -51,7 +52,7 @@
   <p class="label">
     Running <span class="mono">{duration(sessionLength(live, now))}</span>
   </p>
-  <div class="stat-tiles two">
+  <div class="stat-tiles two now">
     <div class="stat-tile">
       {#if st.where}
         <b>{st.where.leftAt != null ? (st.where.system ?? "Under way") : st.where.name}</b>
@@ -61,14 +62,14 @@
       <span>where</span>
     </div>
     <div class="stat-tile">
-      <b class:quiet={!st.ship.aboard && !st.ship.last}>
+      <b class:quiet={!st.ship.aboard && !st.ship.last} title={st.ship.aboard?.name}>
         {st.ship.aboard ? st.ship.aboard.name : st.ship.last ? "On foot" : "–"}
       </b>
       <span>ship</span>
     </div>
     <div class="stat-tile">
       {#if st.mission.running}
-        <b><RichText text={st.mission.running.title} /></b>
+        <b title={st.mission.running.title}><RichText text={st.mission.running.title} /></b>
       {:else}
         <b class="quiet">–</b>
       {/if}
@@ -85,7 +86,7 @@
   <p class="label">
     Last session <a href="/session?s={encodeURIComponent(last.id)}">{dayTime(last.started_at)}</a>
   </p>
-  <div class="stat-tiles">
+  <div class="stat-tiles two">
     <div class="stat-tile">
       <b>{duration(sessionLength(last, last.ended_at ?? last.started_at))}</b><span>played</span>
     </div>
@@ -112,9 +113,8 @@
 {/if}
 
 {#if week && week.sessions > 0}
-  <p class="label">Last 7 days</p>
-  <div class="stat-tiles">
-    <div class="stat-tile"><b>{week.sessions}</b><span>{week.sessions === 1 ? "session" : "sessions"}</span></div>
+  <p class="label">Last 7 days <span class="beside">{count(week.sessions, "session")}</span></p>
+  <div class="stat-tiles week">
     <div class="stat-tile"><b>{duration(week.played)}</b><span>played</span></div>
     <div class="stat-tile"><b>{week.missions}</b><span>missions done</span></div>
     <div class="stat-tile"><b class:plus={week.net > 0}>{signed(week.net)}</b><span>aUEC net</span></div>
@@ -130,14 +130,33 @@
     align-items: baseline;
     gap: 8px;
   }
-  .label a {
+  .label a,
+  .beside {
     color: var(--text-dim);
     text-transform: none;
     letter-spacing: 0;
   }
-  /* Names need room: two tiles a row. */
+  /* A figure is never cut: narrow cards wrap the tiles instead. */
+  .week .stat-tile {
+    flex-basis: 116px;
+  }
+  /* Names and balances need room: two tiles a row. */
   .two .stat-tile {
     flex-basis: 45%;
+  }
+  /* Names are text, not figures: smaller, one line, whole on hover. */
+  .now b {
+    font-size: 0.85rem;
+    line-height: 1.5rem;
+  }
+  /* The tile's label style reaches every span in it; a title is none. */
+  .now b :global(*) {
+    display: inline;
+    font: inherit;
+    color: inherit;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: nowrap;
   }
   .quiet {
     color: var(--text-faint);
