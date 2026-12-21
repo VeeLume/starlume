@@ -31,5 +31,5 @@ pub mod compose;
 pub mod ipc;
 
 pub use activity::{Activity, Assets, Button, LINE_MAX, Timestamps, cut};
-pub use compose::{Contract, Doing, Moment, Place, PlaceLevel, Share, Ship, compose};
+pub use compose::{Contract, Doing, Flight, Moment, Place, PlaceLevel, Role, Share, Ship, compose};
 pub use ipc::{Client, Error};

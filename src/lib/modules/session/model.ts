@@ -1248,3 +1248,31 @@ export function summaryParts(s: SessionSummary): string[] {
   if (s.shards.length > 0) parts.push(count(s.shards.length, "shard"));
   return parts;
 }
+
+/** What the filed sessions of the last days add up to (Home's card). */
+export interface Stretch {
+  sessions: number;
+  /** Time played, in ms. */
+  played: number;
+  missions: number;
+  /** The balance's change over those sessions. */
+  net: number;
+}
+
+/** The sessions started in the `days` before `now`, summed. */
+export function stretchOf(
+  history: Pick<SessionSummary, "started_at" | "ended_at" | "missions_completed" | "net">[],
+  now: number,
+  days = 7,
+): Stretch {
+  const from = now - days * 86_400_000;
+  const out: Stretch = { sessions: 0, played: 0, missions: 0, net: 0 };
+  for (const s of history) {
+    if (s.started_at < from || s.started_at > now) continue;
+    out.sessions += 1;
+    out.played += Math.max(0, (s.ended_at ?? s.started_at) - s.started_at);
+    out.missions += s.missions_completed;
+    out.net += s.net;
+  }
+  return out;
+}

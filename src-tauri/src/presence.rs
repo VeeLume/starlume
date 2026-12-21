@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use mod_session::{EntryKind, MissionOutcome, Session};
 use svc_log::ObjectiveChange;
-use svc_presence::{Activity, Client, Contract, Doing, Moment, Place, Ship, compose};
+use svc_presence::{Activity, Client, Contract, Doing, Flight, Moment, Place, Role, Ship, compose};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
@@ -376,6 +376,9 @@ impl Names {
                 }
             }),
             session_start: Some(f.started),
+            // The telemetry's part ([`posture`]), not the session's.
+            role: None,
+            flight: None,
         }
     }
 }
@@ -530,7 +533,39 @@ fn wanted(app: &AppHandle, settings: &crate::settings::PresenceSettings) -> Opti
     let f = facts(&session, chrono::Utc::now().timestamp_millis());
     let mut names = NAMES.lock().unwrap();
     names.fill(app, session.channel.as_deref(), &f);
-    Some(compose(&names.moment(&f), &settings.share()))
+    let mut moment = names.moment(&f);
+    // A replayed session is another evening: the stream says nothing of it.
+    if crate::session::live_id(app).as_deref() == Some(session.id.as_str()) {
+        (moment.role, moment.flight) = crate::telemetry::with_snapshot(posture).unwrap_or_default();
+    }
+    Some(compose(&moment, &settings.share()))
+}
+
+/// The seat (or the suit) and how the ship flies, by the telemetry.
+fn posture(s: &svc_telemetry::Snapshot) -> (Option<Role>, Option<Flight>) {
+    use svc_telemetry::{CrewRole, Locomotion, VehicleKind};
+    let Some(actor) = &s.actor else {
+        return (None, None);
+    };
+    let role = match (actor.locomotion, actor.crew_role) {
+        (Locomotion::Eva, _) => Some(Role::Eva),
+        (Locomotion::Seated, CrewRole::Pilot) => Some(Role::Pilot),
+        (Locomotion::Seated, CrewRole::Gunner) => Some(Role::Gunner),
+        (Locomotion::Seated, CrewRole::Crew) => Some(Role::Crew),
+        _ => None,
+    };
+    // Only a ship flies: a rover is on the ground, which says nothing.
+    let flight = s
+        .vehicle
+        .as_ref()
+        .filter(|v| v.kind == VehicleKind::Spaceship)
+        .and_then(|v| match (v.landed, v.in_atmosphere) {
+            (Some(true), _) => Some(Flight::Landed),
+            (_, Some(true)) => Some(Flight::Atmosphere),
+            (Some(false), Some(false)) => Some(Flight::Space),
+            _ => None,
+        });
+    (role, flight)
 }
 
 // ── The worker ──────────────────────────────────────────────────────────────
@@ -1089,5 +1124,75 @@ mod tests {
             contract_look(&missions, "Little Surprise for My Daughter"),
             ContractLook::default()
         );
+    }
+
+    #[test]
+    fn the_telemetry_says_the_seat_and_how_the_ship_flies() {
+        use svc_telemetry::{
+            ActorState, CrewRole, Locomotion, Snapshot, VehicleKind, VehicleState,
+        };
+        let gauge = svc_telemetry::Gauge {
+            current: 1.0,
+            max: 1.0,
+        };
+        let snap = |locomotion, crew_role, ship: Option<(VehicleKind, bool, bool)>| Snapshot {
+            actor: Some(ActorState {
+                health: gauge,
+                oxygen: gauge,
+                hunger: gauge,
+                thirst: gauge,
+                body_temperature: gauge,
+                locomotion,
+                crew_role,
+                seat_name: String::new(),
+                breathable: true,
+                external_temperature: 20.0,
+            }),
+            vehicle: ship.map(|(kind, landed, air)| VehicleState {
+                class_name: "RSI_Galaxy".into(),
+                name: "RSI_Galaxy_1".into(),
+                manufacturer: "RSI".into(),
+                kind,
+                landed: Some(landed),
+                speed: None,
+                hydrogen_fuel: None,
+                altitude: None,
+                in_atmosphere: Some(air),
+                heading: None,
+                powered: None,
+                doors_open: None,
+                doors_locked: None,
+            }),
+            ..Snapshot::default()
+        };
+        let ship = |landed, air| Some((VehicleKind::Spaceship, landed, air));
+        let seated = Locomotion::Seated;
+        assert_eq!(
+            posture(&snap(seated, CrewRole::Pilot, ship(false, false))),
+            (Some(Role::Pilot), Some(Flight::Space))
+        );
+        assert_eq!(
+            posture(&snap(seated, CrewRole::Gunner, ship(false, true))),
+            (Some(Role::Gunner), Some(Flight::Atmosphere))
+        );
+        // Landed on a planet is landed, not in atmosphere.
+        assert_eq!(
+            posture(&snap(seated, CrewRole::Pilot, ship(true, true))).1,
+            Some(Flight::Landed)
+        );
+        assert_eq!(
+            posture(&snap(
+                seated,
+                CrewRole::Pilot,
+                Some((VehicleKind::Ground, false, true))
+            ))
+            .1,
+            None
+        );
+        assert_eq!(
+            posture(&snap(Locomotion::Eva, CrewRole::None, None)),
+            (Some(Role::Eva), None)
+        );
+        assert_eq!(posture(&Snapshot::default()), (None, None));
     }
 }
