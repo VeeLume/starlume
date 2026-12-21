@@ -1,17 +1,18 @@
 //! A moment of play, and what the profile shows of it (decision 01a2085d,
 //! board "Discord Rich Presence" on the Starlume Design canvas):
 //!
-//! - **Details** says what: "On foot", "Flying a Galaxy", or a contract as
-//!   its type and who gives it ("Mercenary for Headhunters").
+//! - **Details** says what: "On foot", the ship's name ("Galaxy"), or a
+//!   contract as its type and who gives it ("Mercenary for Headhunters").
 //! - **State** says where, at the level the user shares: the exact place,
 //!   only the system, or nothing, and then the contract's progress instead.
+//!   In a ship the telemetry adds how: "Stanton, in space", "Yela, landed".
 //! - **The large image** is the ship: its store picture by URL, its name on
 //!   hover. No ship: the Starlume mark.
 //! - **The small image** is the app's own tile for what you are doing: the
 //!   contract type's (as Contracts' catalog draws it) while a contract
 //!   shows, else the ship's career (as Ships draws it), else none. Its
-//!   hover holds the contract (title, objective, progress), or the exact
-//!   place, or the career.
+//!   hover holds the contract (title, objective, progress), or the seat
+//!   and the career ("Gunner, Combat"). It never repeats a line.
 //! - **The timer** counts from the contract's start while one shows, else
 //!   from the session's start (Discord shows elapsed time anyway; sending
 //!   the start keeps it right across a Starlume restart).
@@ -128,6 +129,31 @@ pub struct Moment {
     pub contract: Option<Contract>,
     /// When the game session started, Unix seconds.
     pub session_start: Option<i64>,
+    /// The seat or the suit, by the telemetry; `None` without it.
+    pub role: Option<Role>,
+    /// How the ship flies, by the telemetry; `None` without it.
+    pub flight: Option<Flight>,
+}
+
+/// What you physically are, as the telemetry says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Pilot,
+    Gunner,
+    Crew,
+    /// Floating outside, in a suit.
+    Eva,
+}
+
+/// Where a ship is, as the telemetry says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flight {
+    Landed,
+    /// Inside a body's atmosphere shell, off the ground.
+    Atmosphere,
+    Space,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,8 +218,17 @@ pub fn compose(moment: &Moment, share: &Share) -> Activity {
 
     let details = match contract {
         Some(c) => contract_line(c),
-        None => doing_line(moment.doing, ship),
+        None => doing_line(moment.doing, ship, moment.role),
     };
+    // How the ship flies belongs to where it is; a quantum trip says where to.
+    let how = moment
+        .flight
+        .filter(|_| moment.doing == Doing::Flying)
+        .map(|f| match f {
+            Flight::Landed => "landed",
+            Flight::Atmosphere => "in atmosphere",
+            Flight::Space => "in space",
+        });
 
     let state = match (share.place, &moment.place) {
         (PlaceLevel::Off, _) => contract.and_then(|c| c.progress.clone()),
@@ -204,8 +239,8 @@ pub fn compose(moment: &Moment, share: &Share) -> Activity {
         (PlaceLevel::Exact, Some(p)) if !p.exact.is_empty() && moment.doing == Doing::Quantum => {
             Some(format!("To {}", p.exact))
         }
-        (PlaceLevel::Exact, Some(p)) if !p.exact.is_empty() => Some(p.exact.clone()),
-        (PlaceLevel::Exact | PlaceLevel::System, Some(p)) => Some(p.system.clone()),
+        (PlaceLevel::Exact, Some(p)) if !p.exact.is_empty() => Some(with_how(&p.exact, how)),
+        (PlaceLevel::Exact | PlaceLevel::System, Some(p)) => Some(with_how(&p.system, how)),
     };
 
     let (large_image, large_text) = match ship {
@@ -216,11 +251,12 @@ pub fn compose(moment: &Moment, share: &Share) -> Activity {
         None => (asset::MARK.into(), "Starlume".into()),
     };
 
-    let exact_place = moment
-        .place
-        .as_ref()
-        .filter(|p| exact && !p.exact.is_empty())
-        .map(|p| p.exact.clone());
+    let seat = moment.role.and_then(|r| match r {
+        Role::Pilot => Some("Pilot"),
+        Role::Gunner => Some("Gunner"),
+        Role::Crew => Some("Crew"),
+        Role::Eva => None,
+    });
     let (small_image, small_text) = match (contract, ship) {
         (Some(c), _) => {
             let objective = c.objective.as_deref().filter(|_| exact);
@@ -234,10 +270,17 @@ pub fn compose(moment: &Moment, share: &Share) -> Activity {
                 Some(parts.join(", ")),
             )
         }
-        (None, Some(s)) => (
-            Some(asset::career(s.career.as_deref())),
-            exact_place.or_else(|| s.career.clone()),
-        ),
+        (None, Some(s)) => {
+            let parts: Vec<&str> = [seat, s.career.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.trim().is_empty())
+                .collect();
+            (
+                Some(asset::career(s.career.as_deref())),
+                (!parts.is_empty()).then(|| parts.join(", ")),
+            )
+        }
         (None, None) => (None, None),
     };
 
@@ -284,24 +327,44 @@ fn contract_line(c: &Contract) -> String {
     }
 }
 
-fn doing_line(doing: Doing, ship: Option<&Ship>) -> String {
+/// The top line without a contract: the ship by its name alone (the large
+/// image and the seat's hover say the rest), else what you are doing.
+fn doing_line(doing: Doing, ship: Option<&Ship>, role: Option<Role>) -> String {
     match doing {
         Doing::Loading => "Loading in".into(),
+        Doing::OnFoot if role == Some(Role::Eva) => "In EVA".into(),
         Doing::OnFoot => "On foot".into(),
         Doing::Mining => "Mining".into(),
         Doing::Flying | Doing::Quantum => {
-            match ship.map(|s| s.short.trim()).filter(|s| !s.is_empty()) {
-                Some(s) => format!("Flying {} {s}", article(s)),
+            match ship
+                .map(|s| s.short.trim())
+                .filter(|s| s.chars().count() >= 2)
+            {
+                Some(s) => s.to_owned(),
                 None => "Flying".into(),
             }
         }
     }
 }
 
-fn article(word: &str) -> &'static str {
-    match word.chars().next().map(|c| c.to_ascii_lowercase()) {
-        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
-        _ => "a",
+/// A place and how the ship flies there, on one line: "Yela, landed". A
+/// line too long for Discord keeps the place's first part, then only the
+/// place.
+fn with_how(place: &str, how: Option<&str>) -> String {
+    let Some(how) = how else {
+        return place.to_owned();
+    };
+    let fits = |s: &str| s.chars().count() <= LINE_MAX;
+    let full = format!("{place}, {how}");
+    if fits(&full) {
+        return full;
+    }
+    let first = place.split(", ").next().unwrap_or(place);
+    let short = format!("{first}, {how}");
+    if fits(&short) {
+        short
+    } else {
+        place.to_owned()
     }
 }
 
@@ -349,6 +412,7 @@ mod tests {
                 started: Some(1_795_389_000),
             }),
             session_start: Some(1_795_375_494),
+            ..Moment::default()
         }
     }
 
@@ -360,6 +424,7 @@ mod tests {
             ship: ship("RSI Galaxy", "Galaxy", Some(GALAXY), "Multi-Role"),
             contract: None,
             session_start: Some(1_795_375_494),
+            ..Moment::default()
         }
     }
 
@@ -376,12 +441,13 @@ mod tests {
                 ..Share::default()
             },
         );
-        assert_eq!(a.details.as_deref(), Some("Flying a Galaxy"));
+        assert_eq!(a.details.as_deref(), Some("Galaxy"));
         assert_eq!(a.state.as_deref(), Some("To Yela"));
         assert_eq!(assets(&a).large_image.as_deref(), Some(GALAXY));
         assert_eq!(assets(&a).large_text.as_deref(), Some("RSI Galaxy"));
         assert_eq!(assets(&a).small_image.as_deref(), Some("career_multi_role"));
-        assert_eq!(assets(&a).small_text.as_deref(), Some("Yela"));
+        // The hover does not repeat State's place.
+        assert_eq!(assets(&a).small_text.as_deref(), Some("Multi-Role"));
     }
 
     #[test]
@@ -457,7 +523,7 @@ mod tests {
                 ..Share::default()
             },
         );
-        assert_eq!(a.details.as_deref(), Some("Flying a Hermes"));
+        assert_eq!(a.details.as_deref(), Some("Hermes"));
         assert_eq!(a.timestamps.as_ref().unwrap().start, Some(1_795_375_494));
         assert_eq!(assets(&a).small_image.as_deref(), Some("career_transport"));
     }
@@ -511,15 +577,74 @@ mod tests {
     }
 
     #[test]
-    fn an_before_a_vowel() {
-        let m = Moment {
+    fn telemetry_adds_how_the_ship_flies_and_the_seat() {
+        let m = |flight, role| Moment {
             doing: Doing::Flying,
+            place: place("Yela", "Stanton"),
             ship: ship("Aegis Avenger Titan", "Avenger Titan", None, "Starter"),
+            flight: Some(flight),
+            role: Some(role),
+            ..Moment::default()
+        };
+        let a = compose(&m(Flight::Space, Role::Pilot), &Share::default());
+        assert_eq!(a.details.as_deref(), Some("Avenger Titan"));
+        assert_eq!(a.state.as_deref(), Some("Stanton, in space"));
+        assert_eq!(assets(&a).small_text.as_deref(), Some("Pilot, Starter"));
+
+        let exact = Share {
+            place: PlaceLevel::Exact,
+            ..Share::default()
+        };
+        let a = compose(&m(Flight::Landed, Role::Gunner), &exact);
+        assert_eq!(a.state.as_deref(), Some("Yela, landed"));
+        assert_eq!(assets(&a).small_text.as_deref(), Some("Gunner, Starter"));
+
+        // No place shared: how the ship flies says where, so it stays out.
+        let off = Share {
+            place: PlaceLevel::Off,
+            ..Share::default()
+        };
+        assert_eq!(
+            compose(&m(Flight::Atmosphere, Role::Crew), &off).state,
+            None
+        );
+    }
+
+    #[test]
+    fn a_long_place_keeps_its_first_part_beside_how() {
+        assert_eq!(with_how("Yela", None), "Yela");
+        assert_eq!(
+            with_how("Onyx Facility, Lyria", Some("in atmosphere")),
+            "Onyx Facility, in atmosphere"
+        );
+        assert_eq!(
+            with_how("Shubin Mining Facility SCD-1", Some("in atmosphere")),
+            "Shubin Mining Facility SCD-1"
+        );
+    }
+
+    #[test]
+    fn a_quantum_trip_says_where_to_not_how() {
+        let m = Moment {
+            flight: Some(Flight::Space),
+            ..galaxy()
+        };
+        assert_eq!(
+            compose(&m, &Share::default()).state.as_deref(),
+            Some("Stanton")
+        );
+    }
+
+    #[test]
+    fn outside_in_a_suit_reads_as_eva() {
+        let m = Moment {
+            doing: Doing::OnFoot,
+            role: Some(Role::Eva),
             ..Moment::default()
         };
         assert_eq!(
             compose(&m, &Share::default()).details.as_deref(),
-            Some("Flying an Avenger Titan")
+            Some("In EVA")
         );
     }
 

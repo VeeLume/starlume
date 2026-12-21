@@ -376,6 +376,9 @@ impl Names {
                 }
             }),
             session_start: Some(f.started),
+            // The telemetry's seat and flight state are not read here yet.
+            role: None,
+            flight: None,
         }
     }
 }
