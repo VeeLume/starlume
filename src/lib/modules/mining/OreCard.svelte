@@ -102,25 +102,25 @@
       {@const places = placesOf(s.at)}
       {@const shown = openPlaces.has(s.r.dist)}
       <div class="item">
-      <RockRow
-        name={oreName(s.r.name)}
-        where={listed(places)}
-        figure="~{pct(s.share)}"
-        figureTitle="Its share of the rock when present"
+        <RockRow
+          name={oreName(s.r.name)}
+          where={listed(places)}
+          figure="~{pct(s.share)}"
+          figureTitle="Its share of the rock when present"
         classes={s.c}
         {withClasses}
         mass={s.r.mass}
         {on}
         onclick={() => onpick(s.at[0].a.id, s.at[0].rockType)}
       />
-      {#if places.length > 3}
-        <div class="all">
-          <button type="button" class="btn subtle" aria-expanded={shown} onclick={() => openPlaces.toggle(s.r.dist)}
-            >{shown ? "Hide" : `All ${places.length} places`}</button
-          >
-          {#if shown}<p>{places.join(", ")}</p>{/if}
-        </div>
-      {/if}
+        {#if places.length > 3}
+          <div class="all">
+            <button type="button" class="btn subtle" aria-expanded={shown} onclick={() => openPlaces.toggle(s.r.dist)}
+              >{shown ? "Hide" : `All ${places.length} places`}</button
+            >
+            {#if shown}<p>{places.join(", ")}</p>{/if}
+          </div>
+        {/if}
       </div>
     {/each}
   </div>
@@ -165,10 +165,10 @@
     display: flex;
     flex-direction: column;
   }
-  /* RockRow's first-child border rule needs each row alone in its wrapper's
-     first slot, and the wrapper is what stacks. */
-  .item:first-child :global(.rk) {
-    border-top-color: transparent;
+  /* RockRow drops the line above a first child, and here every row is the
+     first in its wrapper: draw it again between the wrappers. */
+  .item + .item :global(.rk) {
+    border-top-color: color-mix(in srgb, var(--text) 7%, transparent);
   }
   .all {
     display: flex;
