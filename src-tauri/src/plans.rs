@@ -31,7 +31,6 @@ use crate::error::AppError;
 
 pub(crate) const MODULE_ID: &str = "plans";
 
-/// Emitted after the plans changed (payload-free; the frontend re-reads).
 /// Shown where a saved loadout's hull is not in the current catalog (a
 /// replaced or removed ship), instead of its raw GUID.
 const SHIP_GONE_LABEL: &str = "Ship not in this game version";
@@ -40,6 +39,7 @@ fn resolved_ship_name(name: Option<String>) -> String {
     name.unwrap_or_else(|| SHIP_GONE_LABEL.to_string())
 }
 
+/// Emitted after the plans changed (payload-free; the frontend re-reads).
 pub const PLANS_CHANGED_EVENT: &str = "plans:changed";
 
 /// Serializes read-modify-writes across commands.
