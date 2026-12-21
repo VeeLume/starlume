@@ -354,3 +354,7 @@ export function lasersLine(l: LoadoutView, names: Map<string, string>): string {
     .map(([id, n]) => `${n > 1 ? `${n} × ` : ""}${laserShort(names.get(id) ?? "Unknown laser")}`)
     .join(", ");
 }
+
+/** Up to three names, then "+N": "Aaron Halo, CRU L1-A, CRU L2-A +4". */
+export const listed = (names: string[]) =>
+  names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");

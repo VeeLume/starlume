@@ -8,11 +8,11 @@
   // the ore's share, so a trace of it in another ore's rock sinks), richest,
   // or heaviest. "Tune a loadout" opens Loadouts measured on this ore's rocks
   // (design pass 5: question 4, the best loadout for an ore, without a form).
-  import { Segmented } from "@veelume/ui";
+  import { Segmented, createExpansion } from "@veelume/ui";
   import type { AreaView, ClassSharesView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
-  import { oreName, pct } from "./format";
+  import { listed, oreName, pct } from "./format";
   import MassAxis from "./MassAxis.svelte";
   import RockRow from "./RockRow.svelte";
 
@@ -36,6 +36,10 @@
     ship: string | null;
     onpick: (area: string, rockType: string) => void;
   } = $props();
+
+  // Page-local: which distributions show every place.
+  const openPlaces = createExpansion("many");
+  const placesOf = (at: { a: AreaView }[]) => [...new Set(at.map((t) => t.a.name))];
 
   let sort = $state<"good" | "rich" | "heavy">("good");
 
@@ -95,17 +99,29 @@
   <div class="rocks">
     {#each sorted as s (s.r.dist)}
       {@const on = s.at.some((t) => t.a.id === area && t.rockType === rockType)}
-      <RockRow
-        name={oreName(s.r.name)}
-        where={[...new Set(s.at.map((t) => t.a.name))].join(" · ")}
-        figure="~{pct(s.share)}"
-        figureTitle="Its share of the rock when present"
+      {@const places = placesOf(s.at)}
+      {@const shown = openPlaces.has(s.r.dist)}
+      <div class="item">
+        <RockRow
+          name={oreName(s.r.name)}
+          where={listed(places)}
+          figure="~{pct(s.share)}"
+          figureTitle="Its share of the rock when present"
         classes={s.c}
         {withClasses}
         mass={s.r.mass}
         {on}
         onclick={() => onpick(s.at[0].a.id, s.at[0].rockType)}
       />
+        {#if places.length > 3}
+          <div class="all">
+            <button type="button" class="btn subtle" aria-expanded={shown} onclick={() => openPlaces.toggle(s.r.dist)}
+              >{shown ? "Hide" : `All ${places.length} places`}</button
+            >
+            {#if shown}<p>{places.join(", ")}</p>{/if}
+          </div>
+        {/if}
+      </div>
     {/each}
   </div>
 </NowCard>
@@ -148,5 +164,23 @@
   .rocks {
     display: flex;
     flex-direction: column;
+  }
+  /* RockRow drops the line above a first child, and here every row is the
+     first in its wrapper: draw it again between the wrappers. */
+  .item + .item :global(.rk) {
+    border-top-color: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+  .all {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0 0 6px;
+  }
+  .all p {
+    margin: 0;
+    font-size: var(--text-small);
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
   }
 </style>
