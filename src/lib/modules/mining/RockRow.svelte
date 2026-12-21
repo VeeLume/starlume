@@ -21,7 +21,7 @@
     onclick,
   }: {
     name: string;
-    /** Its places, in the ore card. */
+    /** Its places, in the ore card: all of them, on lines of their own. */
     where?: string;
     /** Its share there, or the ore's share of it. */
     figure: string;
@@ -36,16 +36,19 @@
     onclick: () => void;
   } = $props();
 
+  // "L2-C" never breaks at its hyphen (a word joiner on both sides).
+  const unbroken = $derived(where.replaceAll("-", "\u2060-\u2060"));
   const good = $derived(classes ? Math.round((classes.easy + classes.manageable) * 100) : null);
 </script>
 
 <button class="rk" class:cls={withClasses} class:on {disabled} {title} {onclick}>
-  <span class="nm"><b>{name}</b>{#if where}<span>{where}</span>{/if}</span>
+  <span class="nm">{name}</span>
   <span class="n" title={figureTitle}>{figure}</span>
   {#if withClasses}
     {#if classes}<ClassBar shares={classes} />{:else}<span></span>{/if}
     <span class="n g" class:w={good !== null && good < 65} class:b={good !== null && good < 40}>{good ?? "—"}</span>
   {/if}
+  {#if where}<span class="where">{unbroken}</span>{/if}
   {#if mass}<span class="mrow"><MassSpan {mass} /></span>{/if}
 </button>
 
@@ -83,23 +86,19 @@
     cursor: default;
   }
   .nm {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
     min-width: 0;
-  }
-  .nm b {
     font-size: 0.92rem;
     font-weight: var(--weight-semibold);
     white-space: nowrap;
-  }
-  .nm span {
-    min-width: 0;
-    font-size: var(--text-small);
-    color: var(--text-faint);
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .where {
+    grid-column: 1 / -1;
+    font-size: var(--text-small);
+    line-height: 1.4;
+    color: var(--text-dim);
+    text-wrap: pretty;
   }
   .n {
     font-family: var(--font-mono);
