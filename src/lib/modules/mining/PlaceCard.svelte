@@ -10,7 +10,7 @@
   // place shares with others says where else it applies.
   import type { AreaView, ClassSharesView, PlaceNodeView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
-  import { oreName, pct } from "./format";
+  import { listed, oreName, pct } from "./format";
   import MassAxis from "./MassAxis.svelte";
   import RockArt from "./RockArt.svelte";
   import RockRow from "./RockRow.svelte";
@@ -39,8 +39,6 @@
   const isPoint = $derived(node.kind === "lpoint");
   /** `HUR L1` → `L1`. */
   const short = (name: string) => name.split(" ").pop() ?? name;
-  const listed = (names: string[]) =>
-    names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
 
   type Group = { title: string | null; detail: string | null; claims: boolean; list: { a: AreaView; also: string }[] };
   const groups = $derived.by((): Group[] => {
