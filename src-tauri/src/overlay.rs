@@ -368,6 +368,8 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
 
 /// The front window (not the game) moved or resized (the moves hook, on
 /// the main thread).
+// Only the Win32 moves hook calls this; the other platforms just build.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn on_moved(app: &AppHandle, hwnd: isize) {
     let over = {
         let mut live = LIVE.lock().unwrap();
