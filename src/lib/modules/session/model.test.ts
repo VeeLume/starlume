@@ -22,6 +22,7 @@ import {
   sessionLength,
   signed,
   signedAuec,
+  stretchOf,
   summaryParts,
   tally,
   unanswered,
@@ -765,5 +766,19 @@ describe("history", () => {
     expect(missingSources({ log: true, telemetry: true })).toBeNull();
     expect(missingSources({ log: false, telemetry: true })).toBe("telemetry only");
     expect(missingSources({ log: true, telemetry: false })).toBe("Game.log only");
+  });
+
+  it("sums the sessions of the last days", () => {
+    const DAY = 24 * 60 * MIN;
+    const now = T0 + 3 * DAY;
+    const old = { ...summary, started_at: T0 - 6 * DAY, ended_at: T0 - 6 * DAY + 30 * MIN };
+    const open = { ...summary, started_at: T0 + 2 * DAY, ended_at: null, missions_completed: 2, net: 40_000 };
+    expect(stretchOf([open, summary, old], now)).toEqual({
+      sessions: 2,
+      played: 115 * MIN,
+      missions: 3,
+      net: 15_000,
+    });
+    expect(stretchOf([], now)).toEqual({ sessions: 0, played: 0, missions: 0, net: 0 });
   });
 });
