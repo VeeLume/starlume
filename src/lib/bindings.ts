@@ -1561,6 +1561,13 @@ async sessionCaptureReveal() : Promise<Result<null, AppError>> {
 async sessionNames(query: SessionNameQuery) : Promise<SessionNames> {
     return await TAURI_INVOKE("session_names", { query });
 },
+/**
+ * The ships with these classes, by class. A class no ship list knows (an
+ * alien prototype, a ground vehicle the list leaves out) is missing.
+ */
+async sessionShips(channel: string | null, classes: string[]) : Promise<Partial<{ [key in string]: SessionShipView }>> {
+    return await TAURI_INVOKE("session_ships", { channel, classes });
+},
 async authStatus() : Promise<AuthStatus> {
     return await TAURI_INVOKE("auth_status");
 },
@@ -2335,6 +2342,28 @@ fetched_at: number | null; last_error: string | null;
 items: CommLinkView[] }
 export type ContractChange = "Available" | "Accepted" | "Shared" | "Completed" | "Failed" | "Withdrawn"
 /**
+ * The completed runs of one contract.
+ */
+export type ContractTally = { 
+/**
+ * The contract's record name, when a marker line tied one to it.
+ */
+contract: string | null; 
+/**
+ * The title the HUD showed. Runs of one contract can differ (a
+ * target's name in it): the first one seen.
+ */
+title: string | null; completed: number; 
+/**
+ * What the balance gained from them.
+ */
+paid: number; 
+/**
+ * The runs accepted and completed in this session, how long they took
+ * together and what they paid.
+ */
+timed: number; timed_ms: number; timed_paid: number }
+/**
  * How a copy of a ship came to the player (My Items' sources).
  */
 export type CopySourceView = "pledge" | "in_game" | "rental" | "unknown"
@@ -2606,6 +2635,26 @@ meanDanger: number;
  * Mean share of the attempt spent inside the window.
  */
 inWindow: number }
+/**
+ * A session's sums.
+ */
+export type Digest = { 
+/**
+ * [`DIGEST_REV`] of the version that built it; `0` = never built.
+ */
+rev: number; 
+/**
+ * What moved the balance, each cause once.
+ */
+money: MoneyFlow[]; 
+/**
+ * The contracts completed, each once.
+ */
+contracts: ContractTally[]; 
+/**
+ * The time in each ship, longest first.
+ */
+ships: ShipTime[]; missions_failed: number; missions_abandoned: number; deaths: number }
 /**
  * One name for the page.
  */
@@ -3657,7 +3706,35 @@ export type ModifierRangeView = { additive: boolean; startQuality: number; endQu
  */
 export type ModifiersView = { resistance: number | null; instability: number | null; windowSize: number | null; windowRate: number | null; shatterDamage: number | null; clusterFactor: number | null; catastrophicRate: number | null }
 export type ModuleInfo = { id: string; name: string; description: string; enabled: boolean }
+/**
+ * What moved the balance.
+ */
+export type MoneyCause = "missions" | 
+/**
+ * Commodities bought and sold.
+ */
+"trade" | 
+/**
+ * Shop purchases and rentals.
+ */
+"shops" | 
+/**
+ * The vehicle terminal: claims and deliveries.
+ */
+"ships" | 
+/**
+ * Another log entry explains it (a fine, a refinery order).
+ */
+"other" | 
+/**
+ * No log entry explains it, or a cause this version does not know.
+ */
+"untracked"
 export type MoneyChange = "Awarded" | "Fined"
+/**
+ * One cause's money, in whole aUEC, both sides positive.
+ */
+export type MoneyFlow = { cause: MoneyCause; gained: number; spent: number }
 /**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */
@@ -5055,6 +5132,14 @@ resources: Partial<{ [key in string]: DisplayName }>; contracts: Partial<{ [key 
  */
 item_classes: Partial<{ [key in string]: DisplayName }> }
 /**
+ * A ship as the page shows it.
+ */
+export type SessionShipView = { name: string; 
+/**
+ * Local path of its store picture, for `convertFileSrc`.
+ */
+picture: string | null }
+/**
  * The current session as the watcher holds it.
  */
 export type SessionSnapshot = { 
@@ -5095,6 +5180,11 @@ telemetry_enabled: boolean;
  */
 current: Session | null; 
 /**
+ * `current` as the history will list it, while it is live: the sums
+ * over a timeframe count the running session too.
+ */
+current_summary: SessionSummary | null; 
+/**
  * The replay that stands in for the live session, if one runs.
  */
 replay: ReplayView | null }
@@ -5117,7 +5207,11 @@ ships_destroyed: number;
 /**
  * Ships of yours destroyed ([`EntryKind::ShipLost`]).
  */
-ships_lost: number; opening_balance: number | null; latest_balance: number | null; net: number }
+ships_lost: number; opening_balance: number | null; latest_balance: number | null; net: number; 
+/**
+ * What it adds up to ([`crate::digest`]).
+ */
+digest: Digest }
 /**
  * One stay on a shard.
  */
@@ -5287,6 +5381,14 @@ interior: InteriorBrush[];
  */
 install: string | null }
 export type ShipSlotView = { count_min: number; count_max: number; ships: string[]; factions: string[] }
+/**
+ * The time seated in one ship.
+ */
+export type ShipTime = { class_name: string; ms: number; 
+/**
+ * How often it was destroyed.
+ */
+lost: number }
 export type ShipView = { key: string; kind: ItemKindView; geid: string | null; place: PlaceView | null; holders: HolderView[]; 
 /**
  * `owned` | `rented` | `bricked` | `unowned`.

@@ -21,6 +21,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use svc_log::{BodyPart, MoneyChange, ObjectiveChange, TradeSide, Zone};
 
+use crate::digest::Digest;
 use crate::time::Millis;
 
 /// Most timeline entries one session keeps; the oldest are dropped first
@@ -473,6 +474,8 @@ pub struct SessionSummary {
     pub latest_balance: Option<i64>,
     #[cfg_attr(feature = "specta", specta(type = f64))]
     pub net: i64,
+    /// What it adds up to ([`crate::digest`]).
+    pub digest: Digest,
 }
 
 impl Session {
@@ -557,6 +560,7 @@ impl Session {
             opening_balance: self.wallet.opening.map(|s| s.balance),
             latest_balance: self.wallet.latest.map(|s| s.balance),
             net: self.wallet.net,
+            digest: self.digest(),
         }
     }
 }

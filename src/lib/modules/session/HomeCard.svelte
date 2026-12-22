@@ -1,22 +1,26 @@
 <script lang="ts">
-  // Session Log on Home: what is true right now while a session runs, the
-  // last session once it is over, and what the last seven days add up to.
-  // Reads the session store only (frontend rules 1, 2); the store's reads
-  // are local memory and disk reads Rust-side, so Home starts no fetch.
+  // Session Log on Home, in the shape of the Game status hero beside it: the
+  // ship you fly (or flew last) as the picture, one large figure, and the
+  // balance of the last 30 days as the ground it stands on. While a session
+  // runs it says what is true now; otherwise what the last one came to.
+  //
+  // Reads the session store only (frontend rules 1, 2): local memory and one
+  // small file Rust-side, and the ship's picture from what was downloaded
+  // before, so Home starts no fetch. Draws its own frame (frameless).
   import { onMount } from "svelte";
+  import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
-  import { loadNames, sessionStore, watchSession } from "$lib/state/session.svelte";
+  import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
+  import { count, dayTime, duration, namesFrom, readSession, signed } from "./model";
   import {
-    amount,
-    count,
-    dayTime,
-    duration,
-    namesFrom,
-    readSession,
-    sessionLength,
-    signed,
+    balanceLine,
+    compact,
+    defaultChannel,
+    isShort,
+    ofChannel,
+    played,
     stretchOf,
-  } from "./model";
+  } from "./stretch";
 
   // A live session's figures grow; nothing else here needs a clock.
   let now = $state(Date.now());
@@ -39,129 +43,254 @@
   );
 
   const history = $derived(sessionStore.history);
-  /** The newest finished session. */
-  const last = $derived(history?.[0] ?? null);
-  const week = $derived(history ? stretchOf(history, now) : null);
+  const running = $derived(sessionStore.running);
+  /** The newest session that came to something, else the newest. */
+  const last = $derived(history?.find((s) => !isShort(s, now)) ?? history?.[0] ?? null);
+  /** What the card is about. */
+  const shown = $derived(live && running ? running : last);
+
+  const channel = $derived(shown?.channel ?? defaultChannel(history ?? []));
+  const month = $derived(
+    stretchOf(
+      ofChannel([...(running ? [running] : []), ...(history ?? [])], channel),
+      "30",
+      now,
+    ),
+  );
+
+  // The ship sat in now, else the one flown longest in the session.
+  const shipClass = $derived.by(() => {
+    if (live) {
+      for (let i = live.timeline.length - 1; i >= 0; i--) {
+        const kind = live.timeline[i].kind;
+        if (kind.type === "vehicle_entered") return kind.class_name;
+      }
+      return null;
+    }
+    return shown?.digest.ships.find((s) => s.ms > 60_000)?.class_name ?? null;
+  });
+  $effect(() => {
+    if (shipClass) void loadShips(channel, [shipClass]);
+  });
+  const ship = $derived(shipClass ? sessionStore.ship(shipClass) : null);
+
+  const W = 400;
+  const H = 64;
+  const line = $derived(balanceLine(month.balance, month.from, month.to, W, H));
+  const balance = $derived(month.balance.at(-1)?.value ?? null);
 
   const sourcesOff = $derived(
     sessionStore.state != null && !sessionStore.state.log_enabled && !sessionStore.state.telemetry_enabled,
   );
+  const href = $derived(live ? "/session?s=now" : "/session");
 </script>
 
-{#if live && st}
-  <p class="label">
-    Running <span class="mono">{duration(sessionLength(live, now))}</span>
-  </p>
-  <div class="stat-tiles two now">
-    <div class="stat-tile">
-      {#if st.where}
-        <b>{st.where.leftAt != null ? (st.where.system ?? "Under way") : st.where.name}</b>
-      {:else}
-        <b class="quiet">–</b>
-      {/if}
-      <span>where</span>
-    </div>
-    <div class="stat-tile">
-      <b class:quiet={!st.ship.aboard && !st.ship.last} title={st.ship.aboard?.name}>
-        {st.ship.aboard ? st.ship.aboard.name : st.ship.last ? "On foot" : "–"}
-      </b>
-      <span>ship</span>
-    </div>
-    <div class="stat-tile">
-      {#if st.mission.running}
-        <b title={st.mission.running.title}><RichText text={st.mission.running.title} /></b>
-      {:else}
-        <b class="quiet">–</b>
-      {/if}
-      <span>mission</span>
-    </div>
-    <div class="stat-tile">
-      <b class:quiet={!live.wallet?.latest}>
-        {live.wallet?.latest ? amount(live.wallet.latest.balance) : "–"}
-      </b>
-      <span>aUEC{#if live.wallet?.opening}, net {signed(live.wallet.net)}{/if}</span>
-    </div>
-  </div>
-{:else if last}
-  <p class="label">
-    Last session <a href="/session?s={encodeURIComponent(last.id)}">{dayTime(last.started_at)}</a>
-  </p>
-  <div class="stat-tiles two">
-    <div class="stat-tile">
-      <b>{duration(sessionLength(last, last.ended_at ?? last.started_at))}</b><span>played</span>
-    </div>
-    <div class="stat-tile"><b>{last.missions_completed}</b><span>missions done</span></div>
-    <div class="stat-tile">
-      <b class:plus={last.net > 0}>{signed(last.net)}</b><span>aUEC net</span>
-    </div>
-    <div class="stat-tile">
-      <b class:quiet={last.latest_balance == null}>
-        {last.latest_balance != null ? amount(last.latest_balance) : "–"}
-      </b>
-      <span>aUEC balance</span>
-    </div>
-  </div>
-{:else if history}
-  <p class="dim">
-    {#if sourcesOff}
-      Nothing is read yet. Turn on Game.log or telemetry in
-      <a href="/settings/game-data">Settings</a>.
-    {:else}
-      No session yet. One starts when the game does.
-    {/if}
-  </p>
-{/if}
+<section class="hero" class:live={!!live}>
+  {#if ship?.picture}<img src={ship.picture} alt="" />{/if}
+  <div class="body">
+    <header>
+      <p class="label">Session</p>
+      {#if live}<span class="status-pill good"><i></i>Running</span>{/if}
+      <a class="open" {href}>Open <ArrowRight size={13} /></a>
+    </header>
 
-{#if week && week.sessions > 0}
-  <p class="label">Last 7 days <span class="beside">{count(week.sessions, "session")}</span></p>
-  <div class="stat-tiles week">
-    <div class="stat-tile"><b>{duration(week.played)}</b><span>played</span></div>
-    <div class="stat-tile"><b>{week.missions}</b><span>missions done</span></div>
-    <div class="stat-tile"><b class:plus={week.net > 0}>{signed(week.net)}</b><span>aUEC net</span></div>
+    {#if shown}
+      <a class="lead" href={live ? "/session?s=now" : `/session?s=${encodeURIComponent(shown.id)}`}>
+        {#if live && st}
+          <span class="fig">{duration(played(shown, now))}</span>
+          <span class="name">
+            {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.leftAt != null
+                ? (st.where.system ?? "Under way")
+                : st.where.name}{/if}
+          </span>
+        {:else}
+          <span class="fig">
+            {shown.opening_balance != null && shown.net !== 0 ? signed(shown.net) : duration(played(shown, now))}
+          </span>
+          <span class="name">{ship?.name ?? ""}</span>
+        {/if}
+      </a>
+      {#if live && st?.mission.running}
+        <p class="mission"><RichText text={st.mission.running.title} /></p>
+      {:else if !live}
+        <p class="mission dim">Last played {dayTime(shown.started_at)}</p>
+      {/if}
+      <div class="pills">
+        {#if live}
+          {#if shown.net !== 0}<span class="status-pill">{signed(shown.net)} aUEC</span>{/if}
+        {:else if shown.net !== 0}
+          <span class="status-pill">{duration(played(shown, now))}</span>
+        {/if}
+        {#if shown.missions_completed > 0}
+          <span class="status-pill">{count(shown.missions_completed, "mission")}</span>
+        {/if}
+        {#if shown.ships_destroyed > 0}
+          <span class="status-pill">{shown.ships_destroyed} destroyed</span>
+        {/if}
+      </div>
+    {:else if history}
+      <p class="dim">
+        {#if sourcesOff}
+          Nothing is read yet. Turn on Game.log or telemetry in
+          <a href="/settings/game-data">Settings</a>.
+        {:else}
+          No session yet. One starts when the game does.
+        {/if}
+      </p>
+    {/if}
   </div>
-{/if}
+
+  {#if line && balance !== null}
+    <a class="ground" href="/session" aria-label="The last 30 days">
+      <span class="now"><b>{compact(balance)}</b> aUEC</span>
+      <span class="gain"><b class:plus={month.totals.net > 0}>{signed(month.totals.net)}</b> in 30 days</span>
+      <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
+        <path class="area" d={line.area} />
+        <path class="line" d={line.line} />
+      </svg>
+    </a>
+  {/if}
+</section>
 
 <style>
-  p {
+  .hero {
+    --hue: var(--accent);
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    border: 1px solid color-mix(in srgb, var(--hue) 28%, var(--border));
+    border-radius: var(--radius-lg);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--hue) 11%, var(--bg-raised)),
+      var(--bg-raised) 60%
+    );
+    overflow: hidden;
+  }
+  .live {
+    --hue: var(--good);
+  }
+  img {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 74%;
+    height: 170px;
+    object-fit: cover;
+    -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 70%),
+      linear-gradient(180deg, #000 55%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(90deg, transparent 4%, #000 70%),
+      linear-gradient(180deg, #000 55%, transparent);
+    mask-composite: intersect;
+  }
+  .body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px 0;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+  }
+  .label,
+  .mission {
     margin: 0;
   }
-  .label {
+  .open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--bg-sunk) 62%, transparent);
+    font-size: var(--text-small);
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lead {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 12px;
+    text-decoration: none;
+    text-shadow: 0 1px 8px var(--bg-sunk);
   }
-  .label a,
-  .beside {
-    color: var(--text-dim);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  /* A figure is never cut: narrow cards wrap the tiles instead. */
-  .week .stat-tile {
-    flex-basis: 116px;
-  }
-  /* Names and balances need room: two tiles a row. */
-  .two .stat-tile {
-    flex-basis: 45%;
-  }
-  /* Names are text, not figures: smaller, one line, whole on hover. */
-  .now b {
-    font-size: 0.85rem;
-    line-height: 1.5rem;
-  }
-  /* The tile's label style reaches every span in it; a title is none. */
-  .now b :global(*) {
-    display: inline;
-    font: inherit;
-    color: inherit;
-    text-transform: none;
-    letter-spacing: 0;
+  .fig {
+    font-family: var(--font-display);
+    font-size: 2.2rem;
+    font-weight: var(--weight-bold);
+    line-height: 1;
+    color: color-mix(in srgb, var(--hue) 45%, var(--text-strong));
     white-space: nowrap;
   }
-  .quiet {
-    color: var(--text-faint);
+  .name {
+    min-height: 1.3em;
+    font-size: 1.05rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1.3;
+    color: var(--text-strong);
   }
-  .plus {
+  .mission {
+    font-size: var(--text-small);
+    color: var(--text);
+    text-shadow: 0 1px 6px var(--bg-sunk);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mission.dim {
+    color: var(--text-dim);
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 24px;
+  }
+  /* The balance is the card's floor: it runs to all three edges. */
+  .ground {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    margin-top: auto;
+    padding: 0 16px;
+    font-size: var(--text-small);
+    color: var(--text-dim);
+    text-decoration: none;
+  }
+  .ground b {
+    font-family: var(--font-mono);
+    font-weight: var(--weight-medium);
+    color: var(--text);
+  }
+  .ground b.plus {
     color: var(--good);
+  }
+  .ground svg {
+    grid-column: 1 / -1;
+    display: block;
+    width: calc(100% + 32px);
+    height: 64px;
+    margin: 0 -16px;
+  }
+  .area {
+    fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
   }
 </style>

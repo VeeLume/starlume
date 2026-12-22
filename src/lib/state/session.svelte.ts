@@ -8,11 +8,13 @@
 // Local only: no network, no gate. Its two sources have their own opt-ins
 // (`gamelog_enabled`, `telemetry_enabled`), which this store only reports.
 
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   commands,
   type Session,
   type SessionNames,
+  type SessionShipView,
   type SessionStateView,
   type SessionSummary,
 } from "$lib/bindings";
@@ -36,6 +38,15 @@ let _stale = $state<Record<string, boolean>>({});
 // the Contracts catalog's time column. `null` = not read yet.
 let _runMinutes = $state<Partial<Record<string, number>> | null>(null);
 let _unlistenRuns: Promise<UnlistenFn> | null = null;
+// Name and store picture of the ships flown, by class; `null` = no ship
+// list knows it. Asked once each.
+let _ships = $state<Record<string, SessionShip | null>>({});
+
+export interface SessionShip {
+  name: string;
+  /** A webview URL; `null` = no picture on disk. */
+  picture: string | null;
+}
 
 export const sessionStore = {
   /** `null` = not read yet. */
@@ -45,6 +56,14 @@ export const sessionStore = {
   /** The live session, or the last one seen in this run of the app. */
   get current(): Session | null {
     return _state?.current ?? null;
+  },
+  /** The running session as the history will list it; `null` = none runs. */
+  get running(): SessionSummary | null {
+    return _state?.current_summary ?? null;
+  },
+  /** A ship flown, by class: `undefined` = not asked yet, `null` = unknown. */
+  ship(className: string): SessionShip | null | undefined {
+    return _ships[className];
   },
   /** Finished sessions, newest first; `null` = not read yet. */
   get history() {
@@ -90,6 +109,25 @@ export async function loadHistory(): Promise<void> {
   } else {
     _error = result.error.message;
   }
+}
+
+const _shipsAsked = new Set<string>();
+
+/** Names and pictures for the ships with these classes. Kept on disk
+ *  Rust-side, so only a class never seen before touches the game data. */
+export async function loadShips(channel: string | null, classes: string[]): Promise<void> {
+  const rest = classes.filter((c) => !_shipsAsked.has(c));
+  if (rest.length === 0) return;
+  for (const c of rest) _shipsAsked.add(c);
+  const answer: Partial<Record<string, SessionShipView>> = await commands.sessionShips(channel, rest);
+  const ships: Record<string, SessionShip | null> = {};
+  for (const c of rest) {
+    const ship = answer[c];
+    ships[c] = ship
+      ? { name: ship.name, picture: ship.picture ? convertFileSrc(ship.picture) : null }
+      : null;
+  }
+  _ships = { ..._ships, ...ships };
 }
 
 /** Read one past session (cached; a finished session does not change,
@@ -150,6 +188,8 @@ export async function loadNames(session: Session): Promise<void> {
 /** The game data changed (loaded, wiped, a new build): every answer is asked
  *  again by the page that shows it; until then the old one stays. */
 function staleNames() {
+  // A ship the data did not know then may be known now.
+  for (const [c, ship] of Object.entries(_ships)) if (!ship) _shipsAsked.delete(c);
   _stale = Object.fromEntries(Object.keys(_names).map((channel) => [channel, true]));
 }
 
