@@ -116,5 +116,5 @@ it("lists each shelf of a scope once", () => {
 it("writes chances and craft times", () => {
   expect(fmtChance(0.019)).toBe("1.9%");
   expect(fmtChance(0.0001)).toBe("<0.1%");
-  expect([45, 720, 5400, 7200].map(fmtCraft)).toEqual(["45 s", "12 min", "1 h 30 min", "2 h"]);
+  expect([45, 90, 720, 5400, 7200].map(fmtCraft)).toEqual(["45 s", "1 min 30 s", "12 min", "1 h 30 min", "2 h"]);
 });

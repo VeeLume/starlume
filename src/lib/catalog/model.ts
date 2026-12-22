@@ -222,11 +222,17 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${fmtN(n)} 
 /** A chance as the loot tables give it: one decimal, so 0.4% isn't 0%. */
 export const fmtChance = (chance: number) => (chance > 0 && chance < 0.0005 ? "<0.1%" : `${(chance * 100).toFixed(1)}%`);
 
-/** How long a craft runs: "45 s", "12 min", "1 h 30 min". */
+/** How long a craft runs, to the second as Crafting has it: "45 s",
+ *  "1 min 30 s", "1 h 30 min". */
 export function fmtCraft(seconds: number): string {
   const s = Math.round(seconds);
-  if (s < 60) return `${s} s`;
-  const min = Math.round(s / 60);
-  if (min < 60) return `${min} min`;
-  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+  const parts: [number, string][] = [
+    [Math.floor(s / 3600), "h"],
+    [Math.floor((s % 3600) / 60), "min"],
+    [s % 60, "s"],
+  ];
+  return parts
+    .filter(([n]) => n)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(" ");
 }

@@ -49,6 +49,8 @@
   let ready = $state(false);
   let sheetOpen = $state(!!browse.values.sel);
   let sheetWidth = $state<number | null>(400);
+  /** How wide the rows are: a scrollbar takes its room from them only. */
+  let shelfWidth = $state(0);
 
   const channel = $derived(dataStore.channel);
   const myItems = $derived(settingsStore.current?.enabled_modules.includes("items") ?? false);
@@ -191,14 +193,16 @@
 <svelte:window {onkeydown} />
 
 {#snippet columns()}
-  <div class="cat-grid cols" aria-hidden="true">
-    <span></span><span>Item</span><span class="stat">Kind</span><span>Sources</span><span class="right">Lowest price</span>
-    {#if showHeld}<span class="held right">Held</span>{/if}<span></span>
+  <div class="colsrow" aria-hidden="true">
+    <div class="cat-grid cols" style:width={shelfWidth ? `${shelfWidth}px` : undefined}>
+      <span></span><span>Item</span><span class="stat">Kind</span><span>Sources</span><span class="right">Lowest price</span>
+      {#if showHeld}<span class="held right">Held</span>{/if}<span></span>
+    </div>
   </div>
 {/snippet}
 
 {#snippet section(h: GroupHeader<CatalogRow>)}
-  <div class="shelf"><h2>{h.label}</h2><span>{fmtN(onShelf.get(h.label) ?? 0)}</span></div>
+  <div class="shelf" bind:clientWidth={shelfWidth}><h2>{h.label}</h2><span>{fmtN(onShelf.get(h.label) ?? 0)}</span></div>
 {/snippet}
 
 {#snippet nothing()}
@@ -368,13 +372,13 @@
   /* The columns of the header row and of every ItemRow. */
   .work :global(.cat-grid) {
     display: grid;
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 111px 92px 20px;
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 20px;
     column-gap: 12px;
     align-items: center;
     padding: 0 10px;
   }
   .work.with-held :global(.cat-grid) {
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 111px 92px 40px 20px;
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 40px 20px;
   }
   /* Beside an open item in a small window what you hold makes way. */
   .listbox {
@@ -391,14 +395,15 @@
       display: none;
     }
   }
-  /* Over the scrolling rows: the list steps grouped rows in by 12px, and
-   * its scrollbar takes the same room here. */
-  .work :global(.cat-grid.cols) {
-    padding-left: 22px;
-    overflow: hidden;
-    scrollbar-gutter: stable;
-    height: 30px;
+  .colsrow {
+    flex-shrink: 0;
     border-bottom: 1px solid var(--border);
+  }
+  /* The list steps grouped rows in by 12px. */
+  .work :global(.cat-grid.cols) {
+    box-sizing: border-box;
+    padding-left: 22px;
+    height: 30px;
     font-family: var(--font-display);
     font-size: 0.7rem;
     letter-spacing: var(--label-tracking);
