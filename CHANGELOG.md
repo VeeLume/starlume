@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+Game data is rebuilt once on the first start after updating.
+
+- **Fixed: loot on Star Citizen 5.0**: 5.0 moved the rarity of loot, and
+  Starlume ignored it, so Plans showed wrong drop chances and items that
+  do not drop at a place.
+- **Fixed: the MDC and the Ursa Medivac** were missing from Ships on 5.0.
+
 ## [0.8.1] - 2026-12-19
 
 - **Fixed: your items on Star Citizen 5.0**: My Items, your stash and
