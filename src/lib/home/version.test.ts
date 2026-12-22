@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStatus, compareVersions, installChangelist, installVersion, upToDate } from "./version";
+import { compareVersions, installChangelist, installVersion, upToDate } from "./version";
 
 describe("version compare", () => {
   it("reads the install version without channel and build", () => {
@@ -12,18 +12,16 @@ describe("version compare", () => {
     expect(compareVersions("4.2", "4.10")).toBe(-1);
   });
 
-  it("calls a hotfix build of the announced version current", () => {
+  it("goes by the version, whatever the build", () => {
     expect(upToDate("4.10.2-live.12913470", "4.10.2")).toBe("current");
+    // The notes say "5.0" with build 13459838; the client that shipped is newer.
+    expect(upToDate("5.0.0-live.13468618", "5.0")).toBe("current");
     expect(upToDate("4.10.1-live.12800000", "4.10.2")).toBe("behind");
     expect(upToDate("4.11.0-live.13000000", "4.10.2")).toBe("ahead");
   });
 
-  it("tells a hotfix build from the noted one", () => {
+  it("reads the build out of the install version", () => {
     expect(installChangelist("4.10.2-live.12913470")).toBe("12913470");
     expect(installChangelist("4.10.2")).toBeNull();
-    expect(buildStatus("4.10.2-live.12913470", "4.10.2", "12881860")).toBe("hotfix");
-    expect(buildStatus("4.10.2-live.12881860", "4.10.2", "12881860")).toBe("current");
-    expect(buildStatus("4.10.2-live.12913470", "4.10.2", null)).toBe("current");
-    expect(buildStatus("4.10.1-live.12999999", "4.10.2", "12881860")).toBe("behind");
   });
 });
