@@ -12,10 +12,11 @@
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
   import GraphTip from "./GraphTip.svelte";
-  import { count, dayTime, duration, namesFrom, readSession, signed } from "./model";
+  import { amount, dayTime, duration, namesFrom, readSession } from "./model";
   import {
     balanceLine,
     compact,
+    daysAgo,
     defaultChannel,
     isShort,
     ofChannel,
@@ -81,6 +82,7 @@
   const H = 64;
   const line = $derived(balanceLine(month.balance, month.from, month.to, W, H));
   const balance = $derived(month.balance.at(-1)?.value ?? null);
+  const risen = $derived(month.risen ?? 0);
 
   const sourcesOff = $derived(
     sessionStore.state != null && !sessionStore.state.log_enabled && !sessionStore.state.telemetry_enabled,
@@ -92,45 +94,51 @@
   {#if ship?.picture}<img src={ship.picture} alt="" />{/if}
   <div class="body">
     <header>
-      <p class="label">Session</p>
-      {#if live}<span class="status-pill good"><i></i>Running</span>{/if}
+      {#if live}
+        <p class="label">Session</p>
+        <span class="status-pill good"><i></i>Running</span>
+      {:else}
+        <p class="label">Last session</p>
+        {#if shown}
+          <span class="when" title={dayTime(shown.started_at)}>{daysAgo(shown.started_at, now)}</span>
+        {/if}
+      {/if}
       <a class="open" {href}>Open <ArrowRight size={13} /></a>
     </header>
 
     {#if shown}
       <a class="lead" href={live ? "/session?s=now" : `/session?s=${encodeURIComponent(shown.id)}`}>
-        {#if live && st}
-          <span class="fig">{duration(played(shown, now))}</span>
-          <span class="name">
+        <span class="fig">{duration(played(shown, now))}</span>
+        <span class="name">
+          {#if live && st}
             {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.leftAt != null
                 ? (st.where.system ?? "Under way")
                 : st.where.name}{/if}
-          </span>
-        {:else}
-          <span class="fig">
-            {shown.opening_balance != null && shown.net !== 0 ? signed(shown.net) : duration(played(shown, now))}
-          </span>
-          <span class="name">{ship?.name ?? ""}</span>
-        {/if}
+          {:else}
+            {ship?.name ?? ""}
+          {/if}
+        </span>
       </a>
-      {#if live && st?.mission.running}
-        <p class="mission"><RichText text={st.mission.running.title} /></p>
-      {:else if !live}
-        <p class="mission dim">Last played {dayTime(shown.started_at)}</p>
+      {#if live}
+        <!-- Always there: a mission coming or going moves nothing. -->
+        <p class="mission">
+          {#if st?.mission.running}<RichText text={st.mission.running.title} />{/if}
+        </p>
       {/if}
-      <div class="pills">
-        {#if live}
-          {#if shown.net !== 0}<span class="status-pill">{signed(shown.net)} aUEC</span>{/if}
-        {:else if shown.net !== 0}
-          <span class="status-pill">{duration(played(shown, now))}</span>
+      <dl class="facts">
+        {#if shown.net !== 0}
+          <div>
+            <dt>{shown.net > 0 ? "Earned" : "Spent"}</dt>
+            <dd class:plus={shown.net > 0}>{amount(Math.abs(shown.net))} <small>aUEC</small></dd>
+          </div>
         {/if}
         {#if shown.missions_completed > 0}
-          <span class="status-pill">{count(shown.missions_completed, "mission")}</span>
+          <div><dt>Missions</dt><dd>{shown.missions_completed}</dd></div>
         {/if}
         {#if shown.ships_destroyed > 0}
-          <span class="status-pill">{shown.ships_destroyed} destroyed</span>
+          <div><dt>Destroyed</dt><dd>{shown.ships_destroyed}</dd></div>
         {/if}
-      </div>
+      </dl>
     {:else if history}
       <p class="dim">
         {#if sourcesOff}
@@ -145,8 +153,8 @@
 
   {#if line && balance !== null}
     <a class="ground" bind:this={ground} href="/session" aria-label="The last 30 days">
-      <span class="now"><b>{compact(balance)}</b> aUEC</span>
-      <span class="gain"><b class:plus={month.totals.net > 0}>{signed(month.totals.net)}</b> in 30 days</span>
+      <span>Balance <b>{compact(balance)}</b></span>
+      <span><b class:plus={risen > 0}>{risen > 0 ? "+" : ""}{compact(risen)}</b> in 30 days</span>
       <span class="graph">
         <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
           <path class="area" d={line.area} />
@@ -246,6 +254,8 @@
     color: var(--text-strong);
   }
   .mission {
+    min-height: 1.5em;
+    line-height: 1.5;
     font-size: var(--text-small);
     color: var(--text);
     text-shadow: 0 1px 6px var(--bg-sunk);
@@ -253,14 +263,40 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .mission.dim {
+  .when {
+    font-size: var(--text-small);
     color: var(--text-dim);
+    text-shadow: 0 1px 6px var(--bg-sunk);
   }
-  .pills {
+  /* Each figure under its own word. */
+  .facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    min-height: 24px;
+    gap: 6px 26px;
+    min-height: 40px;
+    margin: 8px 0 4px;
+  }
+  .facts dt {
+    font-size: var(--text-small);
+    line-height: 1.3;
+    color: var(--text-dim);
+  }
+  .facts dd {
+    margin: 1px 0 0;
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: var(--weight-medium);
+    line-height: 1.3;
+    color: var(--text-strong);
+  }
+  .facts dd.plus {
+    color: var(--good);
+  }
+  .facts small {
+    font-family: var(--font-sans);
+    font-size: var(--text-small);
+    font-weight: var(--weight-normal);
+    color: var(--text-dim);
   }
   /* The balance is the card's floor: it runs to all three edges. */
   .ground {

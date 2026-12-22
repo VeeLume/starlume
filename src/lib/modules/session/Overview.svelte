@@ -96,7 +96,7 @@
       id: "balance",
       label: "Balance",
       value: latest === null ? "–" : compact(latest),
-      under: latest === null ? "not read" : signed(t.net),
+      under: latest === null ? "not read" : signed(stretch.risen ?? 0),
       change: null,
     },
     {

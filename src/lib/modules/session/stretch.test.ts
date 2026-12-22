@@ -6,6 +6,7 @@ import {
   byDay,
   channels,
   compact,
+  daysAgo,
   dayStart,
   defaultChannel,
   isShort,
@@ -175,7 +176,27 @@ describe("standouts", () => {
   });
 });
 
+describe("the balance", () => {
+  it("rises by what changed between the sessions too", () => {
+    const history = [
+      session(at(1), 1, { opening_balance: 9000, latest_balance: 8900, net: -100 }),
+      session(at(3), 1, { opening_balance: 1000, latest_balance: 1000 }),
+    ];
+    expect(stretchOf(history, "7", NOW).risen).toBe(7900);
+    expect(stretchOf([], "7", NOW).risen).toBeNull();
+  });
+});
+
 describe("the session list", () => {
+  it("says how long ago by the calendar, not by hours", () => {
+    expect([at(0, 1), at(1, 23), at(13)].map((t) => daysAgo(t, NOW))).toEqual([
+      "today",
+      "yesterday",
+      "13 days ago",
+    ]);
+    expect(daysAgo(at(200), NOW)).not.toContain("ago");
+  });
+
   it("keeps the channels apart, LIVE first", () => {
     const history = [session(at(1), 1, { channel: "PTU" }), session(at(2), 1), session(at(3), 1, { channel: null })];
     expect(channels(history)).toEqual(["PTU", "LIVE"]);

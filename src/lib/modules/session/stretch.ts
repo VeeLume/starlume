@@ -132,6 +132,10 @@ export interface Stretch {
   unit: "day" | "week" | "month";
   /** The balance over it, oldest first. */
   balance: { at: number; value: number }[];
+  /** From the first reading of it to the last, so also what changed while
+   *  nothing was recorded (`totals.net` is the sessions alone); `null` =
+   *  never read. */
+  risen: number | null;
   /** By what they paid, most first. */
   contracts: ContractSum[];
   /** By time, longest first. */
@@ -289,6 +293,7 @@ export function stretchOf(history: SessionSummary[], span: Span, now: number): S
     before,
     ...bucketsOf(sessions, from, to, now),
     balance,
+    risen: balance.length > 0 ? balance[balance.length - 1].value - balance[0].value : null,
     contracts: sameTitle([...contracts.values()])
       .map(({ timed, ms, timedPaid, ...c }) => ({
         ...c,
@@ -346,6 +351,15 @@ export function standouts(stretch: Stretch, now: number): Standouts {
     contract: top(stretch.contracts, (c) => c.paid),
     ship: stretch.ships[0]?.ms ? stretch.ships[0] : null,
   };
+}
+
+/** "today", "yesterday", "13 days ago"; a date once that says more. */
+export function daysAgo(at: number, now: number): string {
+  // Rounded: a day is an hour longer or shorter when the clocks change.
+  const days = Math.round((dayStart(now) - dayStart(at)) / DAY);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return days <= 60 ? `${days} days ago` : dateOf(at);
 }
 
 /** One day of the session list. */
