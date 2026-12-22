@@ -252,15 +252,17 @@ fn assign_families(
     }
 }
 
-struct Signals {
+/// What says two items are one item in another colour; the item catalog
+/// ([`crate::catalog`]) folds by the same means.
+pub(crate) struct Signals {
     /// Everything a family has to share.
-    guard: String,
-    model: Option<String>,
-    stem: Option<String>,
+    pub(crate) guard: String,
+    pub(crate) model: Option<String>,
+    pub(crate) stem: Option<String>,
 }
 
 /// Indices per family, each ascending, in order of their first member.
-fn group_families(signals: &[Signals]) -> Vec<Vec<usize>> {
+pub(crate) fn group_families(signals: &[Signals]) -> Vec<Vec<usize>> {
     fn root(parent: &mut [usize], i: usize) -> usize {
         let mut r = i;
         while parent[r] != r {

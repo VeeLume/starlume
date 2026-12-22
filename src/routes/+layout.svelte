@@ -18,7 +18,7 @@
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
   import { Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
-  import { House, Layers, Library, Newspaper, Settings } from "lucide-svelte";
+  import { House, Layers, Library, Newspaper, PackageSearch, Settings } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import { checkForUpdates } from "$lib/updater";
@@ -71,6 +71,14 @@
       .filter((d) => settingsStore.current?.enabled_modules.includes(d.id))
       .flatMap((d) => d.nav ?? []),
   );
+  // Items is the app's own reference page (module rule 4) and stands right
+  // before My Items, or last without it. Unreleased until it can plan.
+  const gameNav = $derived.by(() => {
+    const rows = moduleNav.filter((e) => !e.section).map((e) => ({ path: e.href, label: e.label, icon: e.icon }));
+    if (!SHOW_UNRELEASED) return rows;
+    const at = rows.findIndex((r) => r.path === "/items");
+    return rows.toSpliced(at < 0 ? rows.length : at, 0, { path: "/catalog", label: "Items", icon: PackageSearch });
+  });
   /** A module's count at the end of its row (friends online), by path. */
   const navBadge = $derived(new Map(moduleNav.map((e) => [e.href, e.badge?.() ?? null])));
   const navGroups: NavGroup[] = $derived(
@@ -80,7 +88,7 @@
         { path: "/news", label: "News", icon: Newspaper },
         ...moduleNav.filter((e) => e.section === "news").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
       ],
-      moduleNav.filter((e) => !e.section).map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
+      gameNav,
       [
         ...moduleNav.filter((e) => e.section === "companion").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
         // The overlay over the game: shell-level (its layers come from

@@ -163,6 +163,17 @@ impl UexService {
         }
     }
 
+    /// [`Self::snapshot`] without the ship lists, for a question about
+    /// items only. No network.
+    pub fn item_snapshot(&self) -> Snapshot {
+        Snapshot {
+            item_prices: self.rows(Feed::ItemPrices),
+            terminals: self.rows(Feed::Terminals),
+            market: self.rows(Feed::Marketplace),
+            ..Snapshot::default()
+        }
+    }
+
     fn rows<T: DeserializeOwned>(&self, feed: Feed) -> Vec<T> {
         app_kit::load_json(&self.feed_path(feed))
     }

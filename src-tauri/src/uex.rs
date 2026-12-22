@@ -101,8 +101,9 @@ async fn refresh(app: &AppHandle) -> Result<(), AppError> {
     }
 }
 
-/// Only Ships shows these prices, so someone without it fetches none
-/// (module rule 2: lightweight for someone who wants one module).
+/// The background keeps prices fresh for Ships only (module rule 2:
+/// lightweight for someone who wants one module). Without it the Items page
+/// fetches what is due when it opens.
 fn module_enabled(state: &AppState) -> bool {
     state
         .settings

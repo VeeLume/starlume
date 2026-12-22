@@ -553,7 +553,7 @@ async fn last_place(app: &AppHandle) -> Option<String> {
 /// What players ask for an item on the UEX marketplace: the cheapest
 /// average among the rows of players selling it (any crafted tier), with
 /// every listing counted. `None` when nobody lists it.
-fn market_offer(
+pub(crate) fn market_offer(
     index: &svc_uex::Index,
     item: &str,
     name: &str,

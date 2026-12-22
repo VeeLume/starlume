@@ -26,6 +26,7 @@ mod activity;
 mod auth;
 mod bus;
 mod capture;
+mod catalog;
 mod commlinks;
 mod crafting;
 mod data;
