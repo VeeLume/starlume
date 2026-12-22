@@ -54,6 +54,7 @@ pub mod hud;
 pub mod legality;
 pub mod loot;
 pub mod mining;
+pub mod mission_ships;
 pub mod missions;
 pub mod names;
 pub mod quality;
@@ -87,6 +88,7 @@ pub use crafting::{CraftingIndex, CraftingProperty};
 pub use legality::{JurisdictionRef, LegalityEntry, LegalityKind};
 pub use loot::{LootDrop, LootIndex, LootPlace};
 pub use mining::{ElementEntry, GadgetEntry, LaserEntry, MiningIndex, ModuleEntry, RulesetEntry};
+pub use mission_ships::{MissionShip, MissionShips};
 pub use missions::{
     BpPoolEntry, BpPoolReward, CargoLeg, ChainGate, CrimestatRisk, EncounterKind, EventLadder,
     EventReward, ItemReward, MissionCategory, MissionDifficulty, MissionEncounter, MissionEntry,
@@ -205,6 +207,7 @@ pub struct DataService {
     /// `build key → the blueprint catalog`, once Crafting has asked.
     blueprints: Mutex<HashMap<String, Arc<BlueprintIndex>>>,
     loot: Mutex<HashMap<String, Arc<LootIndex>>>,
+    mission_ships: Mutex<HashMap<String, Arc<MissionShips>>>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the
     /// same changelist included) serialize on this and the losers pick up
@@ -228,6 +231,7 @@ impl DataService {
             visuals: Mutex::new(HashMap::new()),
             blueprints: Mutex::new(HashMap::new()),
             loot: Mutex::new(HashMap::new()),
+            mission_ships: Mutex::new(HashMap::new()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),
         }
@@ -349,6 +353,23 @@ impl DataService {
         Some(loot)
     }
 
+    /// The ships missions spawn in an install's build: from memory, else
+    /// from their snapshot. **Never parses**; `None` until a cook has
+    /// written it.
+    pub fn mission_ships(&self, install: &InstallRef) -> Option<Arc<MissionShips>> {
+        let key = install.build_key();
+        if let Some(ships) = self.mission_ships.lock().unwrap().get(&key) {
+            return Some(Arc::clone(ships));
+        }
+        let dir = self.build_dir(install);
+        let ships = Arc::new(cache::try_load_mission_ships(&dir, install)?);
+        self.mission_ships
+            .lock()
+            .unwrap()
+            .insert(key, Arc::clone(&ships));
+        Some(ships)
+    }
+
     /// Run the full load waterfall for an install, on a dedicated
     /// 32 MiB-stack thread (see module docs). Blocking — the shell wraps
     /// this in `spawn_blocking`. Idempotent: if the bundle is already in
@@ -404,6 +425,7 @@ impl DataService {
         self.visuals.lock().unwrap().clear();
         self.blueprints.lock().unwrap().clear();
         self.loot.lock().unwrap().clear();
+        self.mission_ships.lock().unwrap().clear();
         let mut loaded = self.loaded.lock().unwrap();
         if !loaded.is_empty() {
             tracing::debug!(builds = loaded.len(), "evicting cooked data");
@@ -420,6 +442,10 @@ impl DataService {
                 self.visuals.lock().unwrap().remove(&install.build_key());
                 self.blueprints.lock().unwrap().remove(&install.build_key());
                 self.loot.lock().unwrap().remove(&install.build_key());
+                self.mission_ships
+                    .lock()
+                    .unwrap()
+                    .remove(&install.build_key());
                 remove_dir_if_present(&self.build_dir(install))
             }
             None => {
@@ -754,17 +780,14 @@ fn load_blocking(
         if let Some(assets) = &assets {
             hud::cook_in_load(dir, install, assets, &datacore);
         }
-        let (cooked, visuals, blueprints, loot) =
-            cook(datacore, asset_data, assets.as_ref(), progress);
+        let (cooked, beside) = cook(datacore, asset_data, assets.as_ref(), progress);
         progress(Stage::Saving);
         if let Some(assets) = &assets {
-            cache::save_asset_index(dir, assets, &visuals);
+            cache::save_asset_index(dir, assets, &beside.visuals);
         }
         drop(assets);
         cache::save_processed(dir, install, &cooked);
-        cache::save_visuals(dir, install, visuals);
-        cache::save_blueprints(dir, install, blueprints);
-        cache::save_loot(dir, install, loot);
+        beside.save(dir, install);
         tracing::info!(
             channel = %install.channel_key,
             elapsed_ms = start.elapsed().as_millis(),
@@ -793,14 +816,12 @@ fn load_blocking(
     // The p4k stays open through the cook for the rock meshes.
     progress(Stage::Cooking);
     hud::cook_in_load(dir, install, &assets, &datacore);
-    let (cooked, visuals, blueprints, loot) = cook(datacore, asset_data, Some(&assets), progress);
+    let (cooked, beside) = cook(datacore, asset_data, Some(&assets), progress);
     progress(Stage::Saving);
-    cache::save_asset_index(dir, &assets, &visuals);
+    cache::save_asset_index(dir, &assets, &beside.visuals);
     drop(assets);
     cache::save_processed(dir, install, &cooked);
-    cache::save_visuals(dir, install, visuals);
-    cache::save_blueprints(dir, install, blueprints);
-    cache::save_loot(dir, install, loot);
+    beside.save(dir, install);
 
     tracing::info!(
         channel = %install.channel_key,
@@ -810,27 +831,45 @@ fn load_blocking(
     Ok(cooked)
 }
 
+/// What a cook makes beside the bundle: saved on its own, loaded when
+/// something asks, never kept with it in memory.
+struct Beside {
+    visuals: ships::ShipVisuals,
+    blueprints: BlueprintIndex,
+    loot: LootIndex,
+    mission_ships: MissionShips,
+}
+
+impl Beside {
+    fn save(self, dir: &std::path::Path, install: &InstallRef) {
+        cache::save_visuals(dir, install, self.visuals);
+        cache::save_blueprints(dir, install, self.blueprints);
+        cache::save_loot(dir, install, self.loot);
+        cache::save_mission_ships(dir, install, self.mission_ships);
+    }
+}
+
 /// Build the cooked bundle and **consume the Datacore** — the raw parse
 /// must not outlive the cook ("no raw DataCore after the cook",
 /// CLAUDE.md; the by-value
 /// signature enforces it).
 ///
 /// `assets` is the live p4k when the caller has it open: the rock meshes
-/// (mining) are read from it, and the refinery placements walk it. The ship holo's recipes and the blueprint
-/// catalog come back beside the bundle: they are saved on their own and
-/// don't stay in memory.
+/// (mining) are read from it, and the refinery placements walk it.
 fn cook(
     datacore: Datacore,
     asset_data: AssetData,
     assets: Option<&AssetSource>,
     progress: &impl Fn(Stage),
-) -> (CookedData, ships::ShipVisuals, BlueprintIndex, LootIndex) {
+) -> (CookedData, Beside) {
     progress(Stage::Cooking);
     let foundations = build_foundations(&datacore);
     // Missions cook off the same parse, reusing the foundations' item /
     // resource indices (cheap relative to the parse; ~2-3s of the cook).
-    let missions = missions::build_missions(
+    let contracts = sc_holotable::missions::Missions::build(&datacore);
+    let (missions, entry_of) = missions::build_missions(
         &datacore,
+        &contracts,
         &foundations.items,
         &foundations.resources,
         &asset_data.locale,
@@ -857,6 +896,15 @@ fn cook(
     let blueprints =
         blueprints::build_blueprints(&datacore, &foundations, &asset_data.locale, &missions);
     let loot = loot::build_loot(&datacore, &foundations, &asset_data.locale, assets);
+    let mission_ships = mission_ships::build_mission_ships(
+        &datacore,
+        &foundations,
+        &asset_data.locale,
+        &contracts,
+        &entry_of,
+        &ships,
+    );
+    drop(contracts);
     let holotable = sc_holotable::HolotableSnapshot::from_foundations(&foundations);
     drop(datacore);
     let cooked = CookedData {
@@ -870,7 +918,13 @@ fn cook(
         ships,
         refining,
     };
-    (cooked, visuals, blueprints, loot)
+    let beside = Beside {
+        visuals,
+        blueprints,
+        loot,
+        mission_ships,
+    };
+    (cooked, beside)
 }
 
 #[cfg(test)]

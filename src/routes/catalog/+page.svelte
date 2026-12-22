@@ -6,11 +6,11 @@
   // opens beside the list and closes with ✕ or Esc. Plan and Bookmark end every
   // item's row and the opened item's header. Reference data, so the
   // page is the app's own; what you hold and which blueprints you own are
-  // laid over it while their modules are on.
+  // laid over it while their modules are on. The header and the loading are
+  // the layout's.
   import { onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { Placeholder, Surface, createBrowseState, createExpansion, type GroupHeader, type Status } from "@veelume/ui";
-  import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import ItemPane from "$lib/components/catalog/ItemPane.svelte";
   import ItemRow from "$lib/components/catalog/ItemRow.svelte";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
@@ -33,7 +33,7 @@
   } from "$lib/catalog/model";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
-  import { itemCatalog, loadItemCatalog, loadItemDetail, refreshPrices, watchItemCatalog } from "$lib/state/itemCatalog.svelte";
+  import { itemCatalog, loadItemDetail } from "$lib/state/itemCatalog.svelte";
   import { itemsStore, listenForItemsChanges, loadFinder } from "$lib/state/items.svelte";
   import { loadPlans, plansStore } from "$lib/state/plans.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
@@ -48,7 +48,6 @@
   const v = $derived(browse.values);
   const expanded = createExpansion("many");
 
-  let ready = $state(false);
   let sheetOpen = $state(!!browse.values.sel);
   let sheetWidth = $state<number | null>(400);
   /** How wide the rows are: a scrollbar takes its room from them only. */
@@ -58,30 +57,21 @@
   const myItems = $derived(settingsStore.current?.enabled_modules.includes("items") ?? false);
   const plans = $derived(settingsStore.current?.enabled_modules.includes("plans") ?? false);
 
-  // The statuses count too: a new build under the same channel is a new list.
-  $effect(() => {
-    void dataStore.statuses;
-    if (channel) void loadItemCatalog(channel);
-  });
   $effect(() => {
     if (channel && myItems && !itemsStore.finder) void loadFinder(channel);
   });
 
   onMount(() => {
-    const unwatch = watchItemCatalog();
     let gone = false;
     let unlisten: UnlistenFn | undefined;
     if (plans) void loadPlans();
     void (async () => {
       await Promise.all([ensureChannel(), loadMarks()]);
-      ready = true;
       if (myItems) unlisten = await listenForItemsChanges(() => dataStore.channel);
       if (gone) unlisten?.();
-      else void refreshPrices();
     })();
     return () => {
       gone = true;
-      unwatch();
       unlisten?.();
     };
   });
@@ -183,11 +173,7 @@
     else if (v.in) setWords({ in: "" });
   }
 
-  // ── Header ────────────────────────────────────────────────────────────────
-  const total = $derived(items.filter((x) => hasSource(x, "")).length);
-  const build = $derived(dataStore.statuses.find((s) => s.channel === channel));
-  /** "4.10.2-live.12881860" → "4.10.2". */
-  const release = $derived(build?.version.split("-")[0] ?? "");
+  // ── The sources ─────────────────────────────────────────────────────────────
   /** A source nothing in this scope has gets no chip; typing never moves one. */
   const chips = $derived(SOURCES.filter((s) => s === v.source || scoped.some((x) => hasSource(x, s))));
   const setSource = (s: string) => browse.set("source", v.source === s ? "" : s);
@@ -218,108 +204,56 @@
   </div>
 {/snippet}
 
-{#if ready && !channel}
-  <NoGameData />
-{:else}
-  <div class="page">
-    <header class="pagehead">
-      <h1>Items</h1>
-      {#if itemCatalog.items}<span class="n">{fmtN(total)}</span>{/if}
-      <span class="grow"></span>
-      {#if itemCatalog.prices && !itemCatalog.prices.fetchedAt}
-        {#if itemCatalog.prices.online}
-          <span class="note">{itemCatalog.prices.error ? "Shop prices could not be read" : "Reading shop prices…"}</span>
-        {:else}
-          <a class="note" href="/settings/online">Shop prices need online mode</a>
-        {/if}
+<div class="fieldrow">
+  <WordField words={fieldWords} q={v.q} placeholder="Type, size, grade, maker or name" {suggestions} onq={(text) => browse.set("q", text)} {onback} />
+</div>
+
+<div class="sources" role="group" aria-label="Source">
+  {#each chips as s (s)}
+    {@const look = SOURCE_LOOK[s]}
+    {@const Icon = look.icon}
+    <button type="button" class="chip" class:on={v.source === s} style="--hue: {look.hue}" aria-pressed={v.source === s} onclick={() => setSource(s)}>
+      <Icon size={15} />{SOURCE_NAME[s]}<span>{fmtN(matching.filter((x) => hasSource(x, s)).length)}</span>
+    </button>
+  {/each}
+  <span class="grow"></span>
+  <button type="button" class="chip" class:on={v.source === UNKNOWN} aria-pressed={v.source === UNKNOWN} onclick={() => setSource(UNKNOWN)}>
+    No known source<span>{fmtN(matching.filter((x) => hasSource(x, UNKNOWN)).length)}</span>
+  </button>
+</div>
+
+{#if plans && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
+
+<div class="work" class:with-held={showHeld} class:with-plans={plans}>
+  <Surface.Supporting
+    title="Item"
+    open={sheetOpen}
+    onopen={(next) => (sheetOpen = next)}
+    width={sheetWidth}
+    onresize={(w) => (sheetWidth = w)}
+  >
+    {#snippet main()}
+      <div class="listbox">
+        <Surface.Root {descriptor} {browse} selected={opened?.key ?? null} class="min-h-0 flex-1">
+          <Surface.List {status} header={columns} group={section} empty={nothing}>
+            {#snippet row(r: CatalogRow)}
+              <ItemRow row={r} selected={lit(r)} held={showHeld} {plans} onclick={() => pick(r)} />
+            {/snippet}
+          </Surface.List>
+        </Surface.Root>
+      </div>
+    {/snippet}
+    {#snippet pane()}
+      {#if opened}
+        <ItemPane shelved={opened} {detail} />
+      {:else}
+        <Placeholder>Pick an item to see where it comes from.</Placeholder>
       {/if}
-      {#if channel}<span class="n">{channel.toUpperCase()} {release}</span>{/if}
-    </header>
-
-    <div class="fieldrow">
-      <WordField words={fieldWords} q={v.q} placeholder="Type, size, grade, maker or name" {suggestions} onq={(text) => browse.set("q", text)} {onback} />
-    </div>
-
-    <div class="sources" role="group" aria-label="Source">
-      {#each chips as s (s)}
-        {@const look = SOURCE_LOOK[s]}
-        {@const Icon = look.icon}
-        <button type="button" class="chip" class:on={v.source === s} style="--hue: {look.hue}" aria-pressed={v.source === s} onclick={() => setSource(s)}>
-          <Icon size={15} />{SOURCE_NAME[s]}<span>{fmtN(matching.filter((x) => hasSource(x, s)).length)}</span>
-        </button>
-      {/each}
-      <span class="grow"></span>
-      <button type="button" class="chip" class:on={v.source === UNKNOWN} aria-pressed={v.source === UNKNOWN} onclick={() => setSource(UNKNOWN)}>
-        No known source<span>{fmtN(matching.filter((x) => hasSource(x, UNKNOWN)).length)}</span>
-      </button>
-    </div>
-
-    {#if itemCatalog.error}<p class="error">{itemCatalog.error}</p>{/if}
-    {#if plans && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
-
-    <div class="work" class:with-held={showHeld} class:with-plans={plans}>
-      <Surface.Supporting
-        title="Item"
-        open={sheetOpen}
-        onopen={(next) => (sheetOpen = next)}
-        width={sheetWidth}
-        onresize={(w) => (sheetWidth = w)}
-      >
-        {#snippet main()}
-          <div class="listbox">
-            <Surface.Root {descriptor} {browse} selected={opened?.key ?? null} class="min-h-0 flex-1">
-              <Surface.List {status} header={columns} group={section} empty={nothing}>
-                {#snippet row(r: CatalogRow)}
-                  <ItemRow row={r} selected={lit(r)} held={showHeld} {plans} onclick={() => pick(r)} />
-                {/snippet}
-              </Surface.List>
-            </Surface.Root>
-          </div>
-        {/snippet}
-        {#snippet pane()}
-          {#if opened}
-            <ItemPane shelved={opened} {detail} />
-          {:else}
-            <Placeholder>Pick an item to see where it comes from.</Placeholder>
-          {/if}
-        {/snippet}
-      </Surface.Supporting>
-    </div>
-  </div>
-{/if}
+    {/snippet}
+  </Surface.Supporting>
+</div>
 
 <style>
-  .page {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    height: 100%;
-    min-height: 0;
-  }
-  .pagehead {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-  }
-  h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: var(--weight-bold);
-    color: var(--text-strong);
-  }
-  .n {
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    color: var(--text-faint);
-  }
-  .note {
-    font-size: var(--text-small);
-    color: var(--text-dim);
-  }
-  a.note {
-    color: var(--accent);
-  }
   .grow {
     flex: 1;
   }
@@ -380,13 +314,13 @@
   /* The columns of the header row and of every ItemRow. */
   .work :global(.cat-grid) {
     display: grid;
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px var(--end);
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 134px 92px var(--end);
     column-gap: 12px;
     align-items: center;
     padding: 0 10px;
   }
   .work.with-held :global(.cat-grid) {
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 40px var(--end);
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 134px 92px 40px var(--end);
   }
   /* Beside an open item in a small window what you hold makes way. */
   .listbox {
@@ -397,7 +331,7 @@
   }
   @container (max-width: 639px) {
     .work.with-held :global(.cat-grid) {
-      grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 111px 92px var(--end);
+      grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 134px 92px var(--end);
     }
     .work :global(.cat-grid > .held) {
       display: none;

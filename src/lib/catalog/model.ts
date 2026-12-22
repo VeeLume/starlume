@@ -66,13 +66,14 @@ export const shelfOrder = (name: string) => ORDER.get(name) ?? ORDER.size;
 export const shelvesOf = (scope: string) => [...new Map(Object.values(SHELVES).map((s) => [s.name, s])).values()].filter((s) => s.scope === scope);
 
 /** The sources, in the order a row shows them. */
-export const SOURCES: CatalogSource[] = ["shop", "market", "craft", "reward", "loot"];
+export const SOURCES: CatalogSource[] = ["shop", "market", "craft", "reward", "loot", "ship"];
 export const SOURCE_NAME: Record<CatalogSource, string> = {
   shop: "Shops",
   market: "Player market",
   craft: "Crafting",
   reward: "Mission rewards",
   loot: "Loot",
+  ship: "Mission ships",
 };
 /** The filter for what nothing is known to give. */
 export const UNKNOWN = "none";

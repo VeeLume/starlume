@@ -105,6 +105,58 @@ fn cook_from_real_install() {
             .all(|d| !d.is_empty() && d.len() <= svc_data::loot::PER_ITEM)
     );
 
+    // ── Ships missions spawn (the Items page) ─────────────────────────
+    let spawned = service
+        .mission_ships(&install)
+        .expect("the cook writes the mission ships");
+    let items = cooked.holotable.items.as_ref().unwrap();
+    let mut kinds: std::collections::BTreeMap<&str, (std::collections::HashSet<&str>, usize)> =
+        Default::default();
+    for ship in &spawned.ships {
+        for (part, _) in &ship.parts {
+            let item = items.get(&part.parse().unwrap()).expect("a known part");
+            let kind = kinds.entry(item.item_type.as_dcb_str()).or_default();
+            kind.0.insert(part);
+            kind.1 += 1;
+        }
+    }
+    eprintln!(
+        "mission ships: {} ships, {} missions; parts by kind (distinct, over ships): {:?}",
+        spawned.ships.len(),
+        spawned.missions.len(),
+        kinds
+            .iter()
+            .map(|(k, (d, n))| (*k, d.len(), *n))
+            .collect::<Vec<_>>()
+    );
+    for ship in spawned
+        .ships
+        .iter()
+        .filter(|s| s.name.contains("Cutlass Black"))
+    {
+        eprintln!(
+            "  {} ({:?}): {} loadouts, {} parts, {} missions",
+            ship.name,
+            ship.role,
+            ship.loadouts,
+            ship.parts.len(),
+            ship.missions.len()
+        );
+    }
+    assert!(spawned.ships.len() > 50, "missions spawn many ships");
+    let known: std::collections::HashSet<&str> = cooked
+        .missions
+        .iter()
+        .map(|m| m.mission_id.as_str())
+        .collect();
+    assert!(
+        spawned.missions.iter().all(|m| known.contains(m.as_str())),
+        "every mission is a catalog entry"
+    );
+    assert!(spawned.ships.iter().all(|s| !s.missions.is_empty()
+        && !s.parts.is_empty()
+        && s.parts.iter().all(|(_, n)| (1..=s.loadouts).contains(n))));
+
     // ── Mission minutes (Plans' earn steps, CIG's time_to_complete) ────
     let blueprints = service
         .blueprints(&install)

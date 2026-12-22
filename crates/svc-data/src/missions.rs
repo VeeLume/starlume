@@ -438,11 +438,11 @@ pub struct CargoLeg {
 /// come from the foundations build the caller already paid for.
 pub(crate) fn build_missions(
     datacore: &Datacore,
+    missions: &Missions,
     items: &Items,
     resources: &Resources,
     locale: &LocaleMap,
-) -> Vec<MissionEntry> {
-    let missions = Missions::build(datacore);
+) -> (Vec<MissionEntry>, HashMap<Guid, String>) {
     // The engine's own reward curve, read from the DCB
     // (`GameMode.SC_Default.uecCurve`) — drives the payout estimates.
     // Validated exact against live payouts; the runtime rep bonus and party
@@ -450,7 +450,7 @@ pub(crate) fn build_missions(
     // just means estimates come back `None`.
     let curve = UecCurve::build(datacore);
     let pools = &missions.blueprints;
-    let grantors = grantors_by_tag(&missions);
+    let grantors = grantors_by_tag(missions);
 
     // Collapse raw expansions into displayed missions. The key is the
     // player-meaningful identity: title + description + reward identity
@@ -474,12 +474,13 @@ pub(crate) fn build_missions(
             m.description_key.clone(),
             reward_signature(m),
             payout_signature(m),
-            build_encounters(m, &missions, items, locale),
+            build_encounters(m, missions, items, locale),
         );
         groups.entry(key).or_default().push(m);
     }
 
     let mut out = Vec::with_capacity(groups.len());
+    let mut entry_of = HashMap::new();
     for ((.., encounters), members) in groups {
         // Members share title/description/rewards/payout/encounters; the
         // first is the representative. Localities are what vary →
@@ -487,7 +488,8 @@ pub(crate) fn build_missions(
         let members = members.as_slice();
         let rep = members[0];
         let r = &rep.rewards;
-        let facts = build_facts(members, &missions);
+        let facts = build_facts(members, missions);
+        entry_of.extend(members.iter().map(|m| (m.id, rep.id.to_string())));
 
         let payout = MissionPayout {
             calculated: matches!(r.uec, RewardAmount::Calculated),
@@ -502,7 +504,7 @@ pub(crate) fn build_missions(
             // estimate for them; the UI shows "calculated".
             estimate: curve
                 .as_ref()
-                .filter(|_| !is_event(rep, &missions, locale))
+                .filter(|_| !is_event(rep, missions, locale))
                 .and_then(|c| rep.estimate_uec(c)),
             buy_in: rep.buy_in,
             time_to_complete: rep.time_to_complete,
@@ -541,7 +543,7 @@ pub(crate) fn build_missions(
         let event_rewards = r
             .event_points
             .iter()
-            .filter_map(|ep| event_reward(ep, &missions, locale))
+            .filter_map(|ep| event_reward(ep, missions, locale))
             .collect();
 
         // Blueprint rewards: union of distinct pools across members.
@@ -591,8 +593,8 @@ pub(crate) fn build_missions(
             debug_name: rep.debug_name.clone(),
             description: missions.description_text(rep, locale),
             description_key: rep.description_key.as_ref().map(|k| k.as_str().to_string()),
-            category: build_category(rep, &missions, locale),
-            faction: build_faction(rep, &missions, locale),
+            category: build_category(rep, missions, locale),
+            faction: build_faction(rep, missions, locale),
             difficulty: rep.difficulty.map(|d| MissionDifficulty {
                 mechanical_skill: d.mechanical_skill,
                 mental_load: d.mental_load,
@@ -626,10 +628,10 @@ pub(crate) fn build_missions(
             item_rewards,
             blueprint_rewards,
             event_rewards,
-            rep_required: build_rep_required(rep, &missions, locale),
-            chain_required: build_chain(rep, &missions, locale),
-            chain_gates: build_gates(rep, &missions, &grantors, locale),
-            locations: build_locations(members, &missions, locale),
+            rep_required: build_rep_required(rep, missions, locale),
+            chain_required: build_chain(rep, missions, locale),
+            chain_gates: build_gates(rep, missions, &grantors, locale),
+            locations: build_locations(members, missions, locale),
             encounters,
             cargo,
             placeholders: missions.unresolved_markers(rep, locale),
@@ -652,7 +654,7 @@ pub(crate) fn build_missions(
             .cmp(b.title.as_deref().unwrap_or(&b.debug_name))
             .then_with(|| a.mission_id.cmp(&b.mission_id))
     });
-    out
+    (out, entry_of)
 }
 
 /// Within-pool divergence + crimestat for one collapsed entry. The

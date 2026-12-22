@@ -1,15 +1,20 @@
 // The Items page's data (frontend rule "stores own data"): the list with each
-// item's sources, and the items opened so far. Reference data plus cached
+// item's sources, the ships missions spawn, and the items opened so far.
+// Reference data plus cached
 // prices, so a visit reads it again only when the build or the prices
 // changed; the old list stays on screen while it does (rule 2).
 
 import { listen } from "@tauri-apps/api/event";
 import { commands, type CatalogDetailView, type CatalogItemView, type UexStatusView } from "$lib/bindings";
 import { shelve, type Shelved } from "$lib/catalog/model";
+import { shipsOf, type Ship } from "$lib/catalog/ships";
 import { dataStore } from "./data.svelte";
 
 // Raw: six thousand items replaced whole, never edited.
 let _items = $state.raw<Shelved[] | null>(null);
+let _ships = $state.raw<Ship[] | null>(null);
+/** How many items have a source: what the page counts. */
+const _listed = $derived(_items ? _items.filter((x) => x.item.sources.length).length : null);
 let _details = $state.raw<Record<string, CatalogDetailView>>({});
 let _prices = $state<UexStatusView | null>(null);
 let _loading = $state(false);
@@ -26,6 +31,14 @@ export const itemCatalog = {
   /** The list on its shelves; null until the first load. */
   get items() {
     return _items;
+  },
+  /** How many of them have a known source; null until the first load. */
+  get listed() {
+    return _listed;
+  },
+  /** The ships missions spawn; null until the first load. */
+  get ships() {
+    return _ships;
   },
   /** Where the shop prices stand; null until asked. */
   get prices() {
@@ -63,6 +76,7 @@ export async function loadItemCatalog(channel: string): Promise<void> {
   if (channel !== _channel) {
     _channel = channel;
     _items = null;
+    _ships = null;
     _details = {};
     _from = "";
   }
@@ -76,17 +90,18 @@ export async function loadItemCatalog(channel: string): Promise<void> {
     _loading = false;
     return;
   }
-  const result = await commands.catalogItems(channel);
+  const [items, ships] = await Promise.all([commands.catalogItems(channel), commands.catalogShips(channel)]);
   if (mine !== _req) return;
   _loading = false;
-  if (result.status === "ok") {
-    _error = "";
-    _from = from;
-    _details = {};
-    _items = shelve(result.data.items);
-  } else {
-    _error = result.error.message;
+  if (items.status === "error" || ships.status === "error") {
+    _error = items.status === "error" ? items.error.message : ships.status === "error" ? ships.error.message : "";
+    return;
   }
+  _error = "";
+  _from = from;
+  _details = {};
+  _items = shelve(items.data.items);
+  _ships = shipsOf(ships.data);
 }
 
 /** Read one item's sources in full. */

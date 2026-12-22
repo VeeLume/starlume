@@ -143,6 +143,9 @@
   }
   .name {
     all: unset;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
