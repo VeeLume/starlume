@@ -1,17 +1,18 @@
 //! The Items page: every item a player can get, with where it comes from.
 //! App framework (CONTRIBUTING module rule 4): svc-data folds the items,
 //! this joins what each can be got from, namely the cached UEX prices, the
-//! recipes, the missions' item rewards and the loot tables. Everything read
-//! here is on disk already, so no command touches the network.
+//! recipes, the missions' item rewards, the loot tables and the ships
+//! missions spawn, which have a tab of their own. Everything read here is
+//! on disk already, so no command touches the network.
 //!
 //! What you hold and whether you own a blueprint are the modules' to add,
 //! on the page.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use svc_data::catalog::{self, Listed};
-use svc_data::{BlueprintIndex, CookedData, LootIndex};
+use svc_data::{BlueprintIndex, CookedData, LootIndex, MissionShip, MissionShips};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
@@ -27,6 +28,8 @@ pub enum CatalogSource {
     Craft,
     Reward,
     Loot,
+    /// Carried by a ship some mission can spawn.
+    Ship,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -76,6 +79,8 @@ pub struct CatalogDetailView {
     pub rewards: Vec<String>,
     /// Best chance first.
     pub loot: Vec<CatalogLootView>,
+    /// The ships missions spawn that carry it, the most missions first.
+    pub ships: Vec<CatalogCarrierView>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -124,12 +129,82 @@ pub struct CatalogLootView {
     pub chance: f32,
 }
 
+/// A ship missions spawn that carries the opened item.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogCarrierView {
+    /// The ship, as the Mission ships tab lists it.
+    pub name: String,
+    /// How many of its `loadouts` carry the item.
+    pub carrying: u32,
+    pub loadouts: u32,
+    pub missions: u32,
+}
+
+/// The Mission ships tab. Ships point into `parts` and `missions`: a part
+/// is on many ships and a mission spawns many.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogShipsView {
+    /// By name.
+    pub ships: Vec<CatalogShipView>,
+    pub parts: Vec<CatalogPartView>,
+    /// Each title of a faction once.
+    pub missions: Vec<CatalogMissionView>,
+    /// When the shop prices were fetched, Unix seconds; null: never, so
+    /// nothing is known to be sold or not.
+    pub prices_at: Option<f64>,
+}
+
+/// Every record of one ship that a mission can spawn.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogShipView {
+    pub name: String,
+    pub role: Option<String>,
+    /// How many loadouts the game has of it.
+    pub loadouts: u32,
+    pub parts: Vec<CatalogShipPartView>,
+    /// Indexes into the view's `missions`.
+    pub missions: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogShipPartView {
+    /// Index into the view's `parts`.
+    pub part: u32,
+    /// How many of the ship's loadouts carry it.
+    pub carrying: u32,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPartView {
+    /// The item's first record: what `/catalog?sel=` opens.
+    pub guid: String,
+    pub name: String,
+    pub item_type: String,
+    /// Its size, "S2".
+    pub stat: Option<String>,
+    /// The cheapest shop's price, aUEC; null: no shop sells it.
+    pub price: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogMissionView {
+    pub title: String,
+    pub faction: Option<String>,
+}
+
 /// The game data a catalog question reads. A build cooked before the
-/// recipes or the loot existed answers without them.
+/// recipes, the loot or the mission ships existed answers without them.
 struct Reference {
     cooked: Arc<CookedData>,
     blueprints: Option<Arc<BlueprintIndex>>,
     loot: Option<Arc<LootIndex>>,
+    ships: Option<Arc<MissionShips>>,
 }
 
 async fn reference(app: &AppHandle, channel: &str) -> Result<Reference, AppError> {
@@ -140,6 +215,7 @@ async fn reference(app: &AppHandle, channel: &str) -> Result<Reference, AppError
         cooked,
         blueprints: data.blueprints(&install),
         loot: data.loot(&install),
+        ships: data.mission_ships(&install),
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))
@@ -188,8 +264,68 @@ fn place_beside(terminal: &str, place: &str) -> String {
         .to_owned()
 }
 
+/// Every title a mission shows, once per faction, and where each of
+/// `spawned`'s missions is in it.
+fn mission_titles(
+    cooked: &CookedData,
+    spawned: &MissionShips,
+) -> (Vec<CatalogMissionView>, Vec<u32>) {
+    let by_id: HashMap<&str, &svc_data::MissionEntry> = cooked
+        .missions
+        .iter()
+        .map(|m| (m.mission_id.as_str(), m))
+        .collect();
+    let mut views: Vec<CatalogMissionView> = Vec::new();
+    let mut slot: HashMap<CatalogMissionView, u32> = HashMap::new();
+    let at = spawned
+        .missions
+        .iter()
+        .map(|id| {
+            let entry = by_id.get(id.as_str());
+            let view = CatalogMissionView {
+                title: entry
+                    .map_or(catalog::UNTITLED, |m| catalog::mission_title(m))
+                    .to_owned(),
+                faction: entry.and_then(|m| m.faction.as_ref()?.name.clone()),
+            };
+            *slot.entry(view.clone()).or_insert_with(|| {
+                views.push(view);
+                views.len() as u32 - 1
+            })
+        })
+        .collect();
+    (views, at)
+}
+
+/// The missions of a ship as `at` places them, each once.
+fn missions_of(ship: &MissionShip, at: &[u32]) -> Vec<u32> {
+    let mut out: Vec<u32> = ship.missions.iter().map(|m| at[*m as usize]).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// How many of a ship's loadouts carry any of `guids`. Two records of one
+/// item can sit in one loadout, so never more than there are.
+fn carrying(ship: &MissionShip, guids: &[String]) -> u32 {
+    let sum: u32 = ship
+        .parts
+        .iter()
+        .filter(|(part, _)| guids.contains(part))
+        .map(|(_, n)| n)
+        .sum();
+    sum.min(ship.loadouts)
+}
+
 fn list(r: &Reference, prices: &svc_uex::Index) -> Vec<CatalogItemView> {
     let rewards = catalog::rewards(&r.cooked);
+    let carried: HashSet<&str> = r
+        .ships
+        .iter()
+        .flat_map(|s| &s.ships)
+        .flat_map(|s| &s.parts)
+        .map(|(part, _)| part.as_str())
+        .collect();
     catalog::catalog(&r.cooked, r.blueprints.as_deref())
         .into_iter()
         .filter_map(|i| {
@@ -205,6 +341,7 @@ fn list(r: &Reference, prices: &svc_uex::Index) -> Vec<CatalogItemView> {
                     CatalogSource::Loot,
                     any(&|g| r.loot.as_ref().is_some_and(|l| !l.get(g).is_empty())),
                 ),
+                (CatalogSource::Ship, any(&|g| carried.contains(g))),
             ]
             .into_iter()
             .filter_map(|(source, has)| has.then_some(source))
@@ -249,6 +386,111 @@ pub(crate) async fn catalog_items(
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// The ships missions spawn, with the parts they carry. **No network, no
+/// gate.**
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn catalog_ships(
+    app: AppHandle,
+    channel: String,
+) -> Result<CatalogShipsView, AppError> {
+    let r = reference(&app, &channel).await?;
+    let uex = app.state::<AppState>().uex.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = uex.item_snapshot();
+        let prices_at = uex.fetched_at().map(|t| t as f64);
+        ships(&r, &svc_uex::Index::new(&snapshot), prices_at)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+fn ships(r: &Reference, prices: &svc_uex::Index, prices_at: Option<f64>) -> CatalogShipsView {
+    let empty = MissionShips::default();
+    let spawned = r.ships.as_deref().unwrap_or(&empty);
+    let (missions, at) = mission_titles(&r.cooked, spawned);
+    let items = catalog::catalog(&r.cooked, r.blueprints.as_deref());
+    let item_of: HashMap<&str, usize> = items
+        .iter()
+        .enumerate()
+        .flat_map(|(i, item)| item.guids.iter().map(move |g| (g.as_str(), i)))
+        .collect();
+    let mut parts: Vec<CatalogPartView> = Vec::new();
+    let mut slot: HashMap<usize, u32> = HashMap::new();
+    let ships = spawned
+        .ships
+        .iter()
+        .map(|ship| {
+            let mut on: Vec<CatalogShipPartView> = Vec::new();
+            for (guid, _) in &ship.parts {
+                // A part without a readable name is in no list.
+                let Some(&i) = item_of.get(guid.as_str()) else {
+                    continue;
+                };
+                let item = &items[i];
+                let part = *slot.entry(i).or_insert_with(|| {
+                    parts.push(CatalogPartView {
+                        guid: item.guids[0].clone(),
+                        name: item.name.clone(),
+                        item_type: item.item_type.clone(),
+                        stat: item.stat.clone(),
+                        price: shops_of(prices, &item.guids, &item.name)
+                            .first()
+                            .map(|o| o.price),
+                    });
+                    parts.len() as u32 - 1
+                });
+                if !on.iter().any(|p| p.part == part) {
+                    on.push(CatalogShipPartView {
+                        part,
+                        carrying: carrying(ship, &item.guids),
+                    });
+                }
+            }
+            CatalogShipView {
+                name: ship.name.clone(),
+                role: ship.role.clone(),
+                loadouts: ship.loadouts,
+                parts: on,
+                missions: missions_of(ship, &at),
+            }
+        })
+        .collect();
+    CatalogShipsView {
+        ships,
+        parts,
+        missions,
+        prices_at,
+    }
+}
+
+/// The ships that carry any of `guids`, the most missions first.
+fn carriers(r: &Reference, guids: &[String]) -> Vec<CatalogCarrierView> {
+    let Some(spawned) = r.ships.as_deref() else {
+        return Vec::new();
+    };
+    let (_, at) = mission_titles(&r.cooked, spawned);
+    let mut out: Vec<CatalogCarrierView> = spawned
+        .ships
+        .iter()
+        .filter_map(|ship| {
+            let carrying = carrying(ship, guids);
+            (carrying > 0).then(|| CatalogCarrierView {
+                name: ship.name.clone(),
+                carrying,
+                loadouts: ship.loadouts,
+                missions: missions_of(ship, &at).len() as u32,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.missions
+            .cmp(&a.missions)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
 }
 
 /// One item of the list, opened: `guids` and `name` as its row carries
@@ -333,6 +575,7 @@ fn detail(
                 chance: l.chance,
             })
             .collect(),
+        ships: carriers(r, guids),
     }
 }
 
@@ -351,5 +594,21 @@ mod tests {
             "New Babbage"
         );
         assert_eq!(place_beside("Somewhere", ""), "");
+    }
+
+    #[test]
+    fn a_ship_counts_each_title_and_loadout_once() {
+        let ship = MissionShip {
+            name: "Drake Buccaneer".into(),
+            role: None,
+            loadouts: 3,
+            parts: vec![("a".into(), 2), ("a-twin".into(), 2), ("b".into(), 1)],
+            missions: vec![0, 1, 2],
+        };
+        // Missions 0 and 2 read the same to a player.
+        assert_eq!(missions_of(&ship, &[4, 1, 4]), [1, 4]);
+        assert_eq!(carrying(&ship, &["a".into(), "a-twin".into()]), 3);
+        assert_eq!(carrying(&ship, &["b".into()]), 1);
+        assert_eq!(carrying(&ship, &["c".into()]), 0);
     }
 }

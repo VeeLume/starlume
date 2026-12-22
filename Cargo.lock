@@ -4587,6 +4587,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-acquisitions"
+version = "0.0.0"
+source = "git+https://github.com/VeeLume/sc-holotable.git?tag=sc-holotable%2Fv0.65.0#b6ba205a815e717b6e3d3a3b59a9a8e46cbc6e47"
+dependencies = [
+ "sc-crafting",
+ "sc-extract",
+ "sc-loot",
+ "sc-missions",
+ "sc-vehicles",
+ "serde",
+ "tracing",
+]
+
+[[package]]
 name = "sc-crafting"
 version = "0.0.0"
 source = "git+https://github.com/VeeLume/sc-holotable.git?tag=sc-holotable%2Fv0.65.0#b6ba205a815e717b6e3d3a3b59a9a8e46cbc6e47"
@@ -4691,6 +4705,7 @@ name = "sc-holotable"
 version = "0.0.0"
 source = "git+https://github.com/VeeLume/sc-holotable.git?tag=sc-holotable%2Fv0.65.0#b6ba205a815e717b6e3d3a3b59a9a8e46cbc6e47"
 dependencies = [
+ "sc-acquisitions",
  "sc-crafting",
  "sc-discovery",
  "sc-extract",

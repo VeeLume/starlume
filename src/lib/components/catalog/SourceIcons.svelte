@@ -20,7 +20,7 @@
 <style>
   .ways {
     display: grid;
-    grid-template-columns: repeat(5, 19px);
+    grid-template-columns: repeat(6, 19px);
     gap: 4px;
   }
   i {

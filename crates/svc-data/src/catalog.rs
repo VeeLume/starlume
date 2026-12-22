@@ -124,7 +124,7 @@ pub struct LootAt {
 }
 
 /// Display text on one line: names carry stray line breaks and spaces.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.replace("\\n", " ")
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -132,7 +132,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// A name a player would read: not a placeholder, not an unresolved key.
-fn readable(name: &str) -> bool {
+pub(crate) fn readable(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('@')
         && !name.starts_with("PH - ")
@@ -575,16 +575,21 @@ pub fn facts(
         .unwrap_or_default()
 }
 
+/// What a mission without a readable title goes by.
+pub const UNTITLED: &str = "Untitled contract";
+
+pub fn mission_title(m: &crate::MissionEntry) -> &str {
+    m.title
+        .as_deref()
+        .filter(|t| readable(t))
+        .unwrap_or(UNTITLED)
+}
+
 /// Item GUID → the titles of the missions that hand it out, each once.
-/// A mission without a readable title counts under "Untitled contract".
 pub fn rewards(cooked: &CookedData) -> HashMap<&str, Vec<&str>> {
     let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
     for m in &cooked.missions {
-        let title = m
-            .title
-            .as_deref()
-            .filter(|t| readable(t))
-            .unwrap_or("Untitled contract");
+        let title = mission_title(m);
         for r in &m.item_rewards {
             let titles = out.entry(r.entity_guid.as_str()).or_default();
             if !titles.contains(&title) {

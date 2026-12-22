@@ -95,4 +95,5 @@ export const SOURCE_LOOK: Record<CatalogSource, Look> = {
   craft: { icon: Hammer, hue: ROSE },
   reward: { icon: Medal, hue: SAND },
   loot: { icon: Package, hue: APRICOT },
+  ship: { icon: Rocket, hue: APRICOT },
 };

@@ -1002,8 +1002,9 @@ mod probe {
             .hydrate(&AssetConfig::standard())
             .expect("datacore from the snapshot");
         let foundations = sc_holotable::build_foundations(&datacore);
-        let missions = crate::missions::build_missions(
+        let (missions, _) = crate::missions::build_missions(
             &datacore,
+            &sc_holotable::missions::Missions::build(&datacore),
             &foundations.items,
             &foundations.resources,
             &asset_data.locale,

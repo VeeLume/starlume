@@ -82,7 +82,9 @@ use serde::{Deserialize, Serialize};
 /// ([`crate::missions::MissionRef::adds`]); a doubled gate once.
 /// rev 35: sc-holotable v0.65: the loot index reads 5.0's loot themes, and
 /// the MDC and Ursa Medivac are player vehicles again.
-pub const STARLUME_COOK_REV: u32 = 35;
+/// rev 36: the ships missions spawn, written beside the cook
+/// ([`crate::mission_ships::MissionShips`]).
+pub const STARLUME_COOK_REV: u32 = 36;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

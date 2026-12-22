@@ -678,6 +678,18 @@ async catalogItem(channel: string, guids: string[], name: string) : Promise<Resu
 }
 },
 /**
+ * The ships missions spawn, with the parts they carry. **No network, no
+ * gate.**
+ */
+async catalogShips(channel: string) : Promise<Result<CatalogShipsView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalog_ships", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -2313,6 +2325,18 @@ rock: ScanReadingView | null;
  */
 note: string | null }
 export type CargoLegView = { commodity: string | null; commodity_guid: string | null; min_scu: number; max_scu: number; max_box: number }
+/**
+ * A ship missions spawn that carries the opened item.
+ */
+export type CatalogCarrierView = { 
+/**
+ * The ship, as the Mission ships tab lists it.
+ */
+name: string; 
+/**
+ * How many of its `loadouts` carry the item.
+ */
+carrying: number; loadouts: number; missions: number }
 export type CatalogCraftView = { blueprint: string; 
 /**
  * What the Crafting page opens (`/crafting?sel=`).
@@ -2337,7 +2361,11 @@ rewards: string[];
 /**
  * Best chance first.
  */
-loot: CatalogLootView[] }
+loot: CatalogLootView[]; 
+/**
+ * The ships missions spawn that carry it, the most missions first.
+ */
+ships: CatalogCarrierView[] }
 export type CatalogFactView = { label: string; value: string }
 /**
  * One item of the list. Colourways share `family`.
@@ -2377,6 +2405,59 @@ export type CatalogMarketView = {
  * aUEC, the average asked.
  */
 price: number; listings: number }
+export type CatalogMissionView = { title: string; faction: string | null }
+export type CatalogPartView = { 
+/**
+ * The item's first record: what `/catalog?sel=` opens.
+ */
+guid: string; name: string; itemType: string; 
+/**
+ * Its size, "S2".
+ */
+stat: string | null; 
+/**
+ * The cheapest shop's price, aUEC; null: no shop sells it.
+ */
+price: number | null }
+export type CatalogShipPartView = { 
+/**
+ * Index into the view's `parts`.
+ */
+part: number; 
+/**
+ * How many of the ship's loadouts carry it.
+ */
+carrying: number }
+/**
+ * Every record of one ship that a mission can spawn.
+ */
+export type CatalogShipView = { name: string; role: string | null; 
+/**
+ * How many loadouts the game has of it.
+ */
+loadouts: number; parts: CatalogShipPartView[]; 
+/**
+ * Indexes into the view's `missions`.
+ */
+missions: number[] }
+/**
+ * The Mission ships tab. Ships point into `parts` and `missions`: a part
+ * is on many ships and a mission spawns many.
+ */
+export type CatalogShipsView = { 
+/**
+ * By name.
+ */
+ships: CatalogShipView[]; parts: CatalogPartView[]; 
+/**
+ * Each title of a faction once.
+ */
+missions: CatalogMissionView[]; 
+/**
+ * When the shop prices were fetched, Unix seconds; null: never, so
+ * nothing is known to be sold or not.
+ */
+pricesAt: number | null }
 export type CatalogShopView = { terminal: string; 
 /**
  * The nearest place the terminal's own name doesn't say; empty when
@@ -2390,7 +2471,11 @@ price: number }
 /**
  * A way to get an item, in the order the page shows them.
  */
-export type CatalogSource = "shop" | "market" | "craft" | "reward" | "loot"
+export type CatalogSource = "shop" | "market" | "craft" | "reward" | "loot" | 
+/**
+ * Carried by a ship some mission can spawn.
+ */
+"ship"
 export type CatalogView = { items: CatalogItemView[]; 
 /**
  * When the shop prices were fetched, Unix seconds; null: never, so no
