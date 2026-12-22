@@ -54,6 +54,7 @@ mod plans;
 mod plans_contracts;
 mod presence;
 mod sc;
+mod scfriends;
 mod session;
 mod session_names;
 mod session_ships;

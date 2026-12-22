@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { Button, Settings, Switch } from "@veelume/ui";
+  import { Button, Select, Settings, Switch } from "@veelume/ui";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import { settingsStore, applySettings, loadSettings } from "$lib/state/settings.svelte";
   import {
@@ -21,6 +21,19 @@
       !!settings?.grpc_enabled &&
       (settings?.grpc_features.includes("blueprints") ?? false),
   );
+
+  // The friends timers only apply while Friends reads.
+  const friendsEnabled = $derived(
+    !!settings?.online_enabled &&
+      !!settings?.grpc_enabled &&
+      settings.grpc_features.includes("friends") &&
+      settings.enabled_modules.includes("friends"),
+  );
+  const minutes = (steps: number[], now: number) =>
+    // A value set elsewhere stays pickable.
+    [...new Set([...steps, now])]
+      .sort((a, b) => a - b)
+      .map((m) => ({ value: String(m), label: m === 1 ? "Every minute" : `Every ${m} minutes` }));
 
   const fetchedLabel = $derived(
     blueprintsStore.fetchedAt
@@ -140,6 +153,33 @@
             label="Update text patching on change"
             checked={settings.blueprints_auto_langpatch ?? true}
             onchange={(v) => apply({ blueprints_auto_langpatch: v })}
+          />
+        </Settings.Row>
+      </Settings.Section>
+    {/if}
+
+    {#if friendsEnabled}
+      <Settings.Section title="Friends">
+        <Settings.Row
+          label="While Starlume is open"
+          hint="How often to check who is online. Coming back to the window checks at once when the last check is older than this."
+        >
+          <Select
+            label="While Starlume is open"
+            options={minutes([2, 5, 10, 15, 30], settings.friends_visible_minutes)}
+            value={String(settings.friends_visible_minutes)}
+            onchange={(v) => apply({ friends_visible_minutes: Number(v) })}
+          />
+        </Settings.Row>
+        <Settings.Row
+          label="Minimized or in the tray"
+          hint="Only while a friend has notifications on; without one it doesn't check at all."
+        >
+          <Select
+            label="Minimized or in the tray"
+            options={minutes([5, 10, 15, 30, 60], settings.friends_hidden_minutes)}
+            value={String(settings.friends_hidden_minutes)}
+            onchange={(v) => apply({ friends_hidden_minutes: Number(v) })}
           />
         </Settings.Row>
       </Settings.Section>

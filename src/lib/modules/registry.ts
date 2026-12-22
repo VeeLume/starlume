@@ -16,6 +16,7 @@ import { shipsModule } from "./ships/descriptor";
 import { craftingModule } from "./crafting/descriptor";
 import { sessionModule } from "./session/descriptor";
 import { discordModule } from "./discord/descriptor";
+import { friendsModule } from "./friends/descriptor";
 import { plansModule } from "./plans/descriptor";
 import { SHOW_UNRELEASED } from "$lib/unreleased";
 
@@ -31,6 +32,7 @@ export const moduleRegistry: ModuleDescriptor[] = [
   contractsModule,
   // Alongside the game (`section: "companion"`).
   sessionModule,
+  friendsModule,
   // Rich Presence waits on telemetry captures to reshape it (Valerie,
   // 2026-11-24): dev builds only.
   ...(SHOW_UNRELEASED ? [discordModule] : []),

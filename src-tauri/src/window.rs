@@ -68,6 +68,14 @@ pub fn show(app: &AppHandle) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    // Who is online may be long out of date.
+    crate::scfriends::nudge();
+}
+
+/// Whether the main window can be seen: built, not in the tray, not minimized.
+pub fn is_shown(app: &AppHandle) -> bool {
+    app.get_webview_window(MAIN)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {

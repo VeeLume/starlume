@@ -191,6 +191,22 @@ impl Module for Discord {
     }
 }
 
+/// Friends — who of your in-game friends is online (when to ask and what
+/// changed in `scfriends.rs`, reading svc-dossier).
+struct Friends;
+
+impl Module for Friends {
+    fn id(&self) -> &'static str {
+        crate::scfriends::MODULE_ID
+    }
+    fn name(&self) -> &'static str {
+        "Friends"
+    }
+    fn description(&self) -> &'static str {
+        "Who of your in-game friends is online, in the menu or in the universe, and a notification when someone you pick comes online"
+    }
+}
+
 /// All modules offered by this build, enabled or not. Unreleased modules
 /// (Discord) exist only in debug builds — the Rust half of the frontend's
 /// `$lib/unreleased` gate (v0.1.0 scope decision; the Dev Tracker shipped in
@@ -207,6 +223,7 @@ pub(crate) fn registry() -> &'static [&'static dyn Module] {
             &Crafting,
             &Contracts,
             &SessionLog,
+            &Friends,
             &Discord,
             &Plans,
         ]
@@ -220,6 +237,7 @@ pub(crate) fn registry() -> &'static [&'static dyn Module] {
             &Crafting,
             &Contracts,
             &SessionLog,
+            &Friends,
             &Plans,
         ]
     }
