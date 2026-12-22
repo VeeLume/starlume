@@ -11,8 +11,9 @@
   //
   // Hovering a day says its figures in the line above the chart, which is
   // always there: nothing opens, moves or resizes.
+  import BalanceTip from "./BalanceTip.svelte";
   import { amount, day, signed } from "./model";
-  import { balanceLine, compact, hours, perHour, trend, type Bucket, type Stretch } from "./stretch";
+  import { balanceLine, compact, hours, perHour, tipAt, trend, type Bucket, type Stretch } from "./stretch";
 
   let {
     stretch,
@@ -89,6 +90,7 @@
     );
   });
 
+  let plot = $state<HTMLElement | null>(null);
   let hovered = $state<number | null>(null);
   const over = $derived(hovered === null ? null : (stretch.buckets[hovered] ?? null));
   const spanLabel = (b: Bucket) =>
@@ -122,7 +124,7 @@
   </p>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="plot" onpointerleave={() => (hovered = null)}>
+  <div class="plot" bind:this={plot} onpointerleave={() => (hovered = null)}>
     <div class="draw">
       {#each scale as s (s.at)}
         <span class="rule" style:top="{s.at * 100}%"></span>
@@ -141,6 +143,10 @@
             <path class="line" d={line.line} />
           </svg>
           <i class="end" style:left="{(line.end.x / W) * 100}%" style:top="{(line.end.y / H) * 100}%"></i>
+          <BalanceTip
+            host={plot}
+            read={(pos) => tipAt(stretch.balance, stretch.from, stretch.to, pos)}
+          />
         {:else}
           <p class="nothing">No balance was read in this time. It comes with the game's telemetry.</p>
         {/if}

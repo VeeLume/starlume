@@ -21,6 +21,7 @@ import type {
   SessionNames,
   WalletChange,
 } from "$lib/bindings";
+import type { Reading } from "./BalanceTip.svelte";
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -1176,6 +1177,8 @@ export interface WalletLine {
   /** The opening balance's height. */
   base: number;
   ticks: Tick[];
+  /** A balance's height in the box. */
+  yOf: (balance: number) => number;
 }
 
 /** A round time near the middle of the span, when one exists. */
@@ -1223,7 +1226,21 @@ export function walletLine(
   const middle = middleTick(start, end);
   if (middle) ticks.push(middle);
   ticks.push({ label: session.live ? `now ${clock(end)}` : clock(end), pos: 1 });
-  return { step, area: `${step} V${base} H0 Z`, base, ticks };
+  return { step, area: `${step} V${base} H0 Z`, base, ticks, yOf: y };
+}
+
+/** The balance at a share of the line's width, for the tip on it. */
+export function walletAt(session: Session, now: number, pos: number, height: number): Reading | null {
+  const line = walletLine(session, now, 1000, height);
+  if (!line) return null;
+  const { changes, opening, latest } = session.wallet;
+  const start = session.started_at;
+  const end = Math.max(session.ended_at ?? (session.live ? now : session.last_activity_at), start + 1);
+  const at = start + pos * (end - start);
+  const value =
+    changes.findLast((c) => c.at <= at)?.to ?? changes[0]?.from ?? opening?.balance ?? latest?.balance;
+  if (value == null) return null;
+  return { value, when: clock(at), x: pos, y: line.yOf(value) / height };
 }
 
 // ── History ─────────────────────────────────────────────────────────────────

@@ -12,8 +12,11 @@
 //     read as a rise.
 
 import type { MoneyCause, SessionSummary } from "$lib/bindings";
+import type { Reading } from "./BalanceTip.svelte";
+import { day as dateOf, dayTime } from "./model";
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 const DAY = 24 * HOUR;
 
 /** The timeframes the page offers, in days; `all` is the whole history. */
@@ -100,8 +103,8 @@ export interface ContractSum {
   paid: number;
   /** Average minutes from accepting to completing; `null` = none timed. */
   minutes: number | null;
-  /** Paid per hour spent on it (accept to done); `null` = none timed. */
-  hourly: number | null;
+  /** Paid per minute spent on it (accept to done); `null` = none timed. */
+  perMinute: number | null;
 }
 
 export interface ShipSum {
@@ -239,7 +242,7 @@ export function stretchOf(history: SessionSummary[], span: Span, now: number): S
   }
 
   const balance: Stretch["balance"] = [];
-  const contracts = new Map<string, ContractSum & { timed: number; ms: number; timedPaid: number }>();
+  const contracts = new Map<string, ContractTime>();
   const ships = new Map<string, ShipSum>();
   const flows = new Map<MoneyCause, number>();
   for (const s of [...sessions].reverse()) {
@@ -254,7 +257,7 @@ export function stretchOf(history: SessionSummary[], span: Span, now: number): S
         completed: 0,
         paid: 0,
         minutes: null,
-        hourly: null,
+        perMinute: null,
         timed: 0,
         ms: 0,
         timedPaid: 0,
@@ -286,11 +289,11 @@ export function stretchOf(history: SessionSummary[], span: Span, now: number): S
     before,
     ...bucketsOf(sessions, from, to, now),
     balance,
-    contracts: [...contracts.values()]
+    contracts: sameTitle([...contracts.values()])
       .map(({ timed, ms, timedPaid, ...c }) => ({
         ...c,
         minutes: timed > 0 ? ms / timed / 60_000 : null,
-        hourly: ms > 0 && timedPaid > 0 ? timedPaid / (ms / HOUR) : null,
+        perMinute: ms > 0 && timedPaid > 0 ? timedPaid / (ms / MINUTE) : null,
       }))
       .sort((a, b) => b.paid - a.paid || b.completed - a.completed),
     ships: [...ships.values()].sort((a, b) => b.ms - a.ms),
@@ -298,16 +301,39 @@ export function stretchOf(history: SessionSummary[], span: Span, now: number): S
   };
 }
 
-/** Runs before a contract's hourly pay counts as more than luck. */
-const PROVEN_RUNS = 3;
+type ContractTime = ContractSum & { timed: number; ms: number; timedPaid: number };
+
+/** The game has several records behind one title (a variant per place or
+ *  target); the player took one contract, so they count as one. */
+function sameTitle(list: ContractTime[]): ContractTime[] {
+  const out = new Map<string, ContractTime>();
+  for (const c of list) {
+    const key = c.title ?? c.key;
+    const sum = out.get(key);
+    if (!sum) {
+      out.set(key, { ...c });
+      continue;
+    }
+    for (const of of ["completed", "paid", "timed", "ms", "timedPaid"] as const) sum[of] += c[of];
+  }
+  return [...out.values()];
+}
+
+/** The contracts by what they paid for the time on them, best first; those
+ *  without a timed run have no place in it. */
+export function byPay(contracts: ContractSum[]): (ContractSum & { perMinute: number })[] {
+  return contracts
+    .flatMap((c) => (c.perMinute === null ? [] : [{ ...c, perMinute: c.perMinute }]))
+    .sort((a, b) => b.perMinute - a.perMinute);
+}
 
 /** What stands out in a stretch; `null` where nothing does. */
 export interface Standouts {
   /** The session that made the most. */
   best: SessionSummary | null;
   longest: SessionSummary | null;
-  /** The contract that paid best for the time on it, proven by a few runs. */
-  contract: (ContractSum & { hourly: number }) | null;
+  /** The contract that paid the most in all. */
+  contract: ContractSum | null;
   ship: ShipSum | null;
 }
 
@@ -317,12 +343,7 @@ export function standouts(stretch: Stretch, now: number): Standouts {
   return {
     best: top(stretch.sessions, (s) => s.net),
     longest: top(stretch.sessions, (s) => played(s, now)),
-    contract: top(
-      stretch.contracts.flatMap((c) =>
-        c.hourly !== null && c.completed >= PROVEN_RUNS ? [{ ...c, hourly: c.hourly }] : [],
-      ),
-      (c) => c.hourly,
-    ),
+    contract: top(stretch.contracts, (c) => c.paid),
     ship: stretch.ships[0]?.ms ? stretch.ships[0] : null,
   };
 }
@@ -406,4 +427,51 @@ export function balanceLine(
   const last = points[points.length - 1];
   const end = { x: x(last.at), y: y(last.value) };
   return { line, area: `${line} V${height} H0 Z`, end, min, max };
+}
+
+/** The balance at a moment: the reading beside it when one is within
+ *  `reach`, else the last one before it, which held until the next. Outside
+ *  the readings it is the first or the last of them. */
+export function readingAt(
+  points: { at: number; value: number }[],
+  at: number,
+  reach = 0,
+): { at: number; value: number; read: boolean } | null {
+  if (points.length === 0) return null;
+  const next = points.findIndex((p) => p.at >= at);
+  if (next === 0) return { ...points[0], read: true };
+  if (next === -1) return { ...points[points.length - 1], read: true };
+  const [a, b] = [points[next - 1], points[next]];
+  const near = at - a.at < b.at - at ? a : b;
+  if (Math.abs(near.at - at) <= reach) return { ...near, read: true };
+  return { at, value: a.value, read: false };
+}
+
+/** How far the tip reaches for a reading, as a share of the width. */
+const TIP_REACH = 0.015;
+
+/** The same at a share of a drawing `balanceLine` made, for the tip on it. */
+export function tipAt(
+  points: { at: number; value: number }[],
+  from: number,
+  to: number,
+  pos: number,
+): Reading | null {
+  const got = readingAt(points, from + pos * (to - from), TIP_REACH * (to - from));
+  if (!got) return null;
+  const values = points.map((p) => p.value);
+  const [min, max] = [Math.min(...values), Math.max(...values)];
+  // The dot stays on the line, which runs straight to the next reading.
+  const next = points.find((p) => p.at > got.at);
+  const last = points.findLast((p) => p.at <= got.at);
+  const drawn =
+    !got.read && next && last
+      ? last.value + ((next.value - last.value) * (got.at - last.at)) / (next.at - last.at)
+      : got.value;
+  return {
+    value: got.value,
+    when: got.read ? dayTime(got.at) : dateOf(got.at),
+    x: Math.min(1, Math.max(0, (got.at - from) / (to - from))),
+    y: max === min ? 0.5 : (max - drawn) / (max - min),
+  };
 }

@@ -6,9 +6,9 @@
   import type { MoneyCause, SessionSummary } from "$lib/bindings";
   import { commands } from "$lib/bindings";
   import { loadShips, sessionStore } from "$lib/state/session.svelte";
-  import { amount, dayTime, duration, signed } from "./model";
+  import { amount, count, dayTime, duration, signed } from "./model";
   import StretchChart, { type Measure } from "./StretchChart.svelte";
-  import { compact, hours, perHour, played, standouts, type Stretch, type Totals } from "./stretch";
+  import { byPay, compact, hours, perHour, played, standouts, type Stretch, type Totals } from "./stretch";
 
   let {
     stretch,
@@ -33,7 +33,7 @@
 
   const t = $derived(stretch.totals);
   const top = $derived(standouts(stretch, now));
-  const contracts = $derived(stretch.contracts.filter((c) => c.paid > 0).slice(0, LISTED));
+  const contracts = $derived(byPay(stretch.contracts).slice(0, LISTED));
   const ships = $derived(stretch.ships.filter((s) => s.ms >= 60_000).slice(0, LISTED));
 
   $effect(() => {
@@ -47,7 +47,8 @@
   let names = $state<Record<string, string>>({});
   $effect(() => {
     const unknownShips = ships.map((s) => s.className).filter((c) => sessionStore.ship(c) === null);
-    const untitled = contracts.flatMap((c) => (!c.title && c.contract ? [c.contract] : []));
+    const listed = top.contract ? [...contracts, top.contract] : contracts;
+    const untitled = listed.flatMap((c) => (!c.title && c.contract ? [c.contract] : []));
     const rest = [...unknownShips, ...untitled].filter((n) => !(n in names));
     if (rest.length === 0) return;
     void commands
@@ -139,7 +140,7 @@
   const flows = $derived(stretch.flows.filter((f) => f.net !== 0));
   const widest = $derived(Math.max(1, ...flows.map((f) => Math.abs(f.net))));
   const longest = $derived(Math.max(1, ...ships.map((s) => s.ms)));
-  const paidMost = $derived(Math.max(1, ...contracts.map((c) => c.paid)));
+  const paidBest = $derived(Math.max(1, ...contracts.map((c) => c.perMinute)));
 
   const when = (s: SessionSummary) => dayTime(s.started_at);
   const minutes = (m: number) => (m < 1 ? "<1 min" : `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} min`);
@@ -187,10 +188,10 @@
       {/if}
       {#if top.contract}
         <article class="card" style:--hue="var(--hue-rose)">
-          <p class="label">Best pay for the time</p>
+          <p class="label">Paid the most</p>
           <b><RichText text={titleOf(top.contract)} /></b>
           <span class="sub">
-            <em>{compact(top.contract.hourly)}</em> an hour over {top.contract.completed} runs
+            <em>{compact(top.contract.paid)}</em> over {count(top.contract.completed, "run")}
           </span>
         </article>
       {/if}
@@ -213,14 +214,14 @@
     <div class="split">
       {#if contracts.length > 0}
         <section class="box" style:--hue="var(--hue-rose)">
-          <header><h3>Contracts that paid</h3><span>runs</span><span>a run</span><span>aUEC</span></header>
+          <header><h3>Contracts by pay per minute</h3><span>runs</span><span>a run</span><span>aUEC/min</span></header>
           {#each contracts as c (c.key)}
             <div class="ln con">
               <span class="nm"><RichText text={titleOf(c)} /></span>
               <span class="n">{c.completed}</span>
               <span class="n">{c.minutes === null ? "–" : minutes(c.minutes)}</span>
-              <span class="n v">{amount(c.paid)}</span>
-              <i style:width="{(c.paid / paidMost) * 100}%"></i>
+              <span class="n v">{amount(Math.round(c.perMinute))}</span>
+              <i style:width="{(c.perMinute / paidBest) * 100}%"></i>
             </div>
           {/each}
         </section>

@@ -29,6 +29,7 @@
   } from "@veelume/ui";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import type { Session } from "$lib/bindings";
+  import BalanceTip from "./BalanceTip.svelte";
   import { channelHue } from "$lib/channels";
   import {
     loadNames,
@@ -49,6 +50,7 @@
     readSession,
     sessionLength,
     signed,
+    walletAt,
     walletLine,
     type Facet,
     type LogRow,
@@ -151,6 +153,7 @@
   // The wallet line's box, in SVG user units (stretched to the box's width).
   const GRAPH_W = 300;
   const GRAPH_H = 36;
+  let graph = $state<HTMLElement | null>(null);
   const line = $derived(shown ? walletLine(shown, now, GRAPH_W, GRAPH_H) : null);
 
   const wallet = $derived(shown?.wallet ?? null);
@@ -430,16 +433,22 @@
       {/if}
       <div class="ss-graph">
         {#if line}
-          <svg
-            viewBox="0 0 {GRAPH_W} {GRAPH_H}"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="The balance over the session, {wallet ? count(wallet.changes.length, 'change') : ''}"
-          >
-            <line class="base" x1="0" y1={line.base} x2={GRAPH_W} y2={line.base} />
-            <path class="area" d={line.area} />
-            <path class="step" d={line.step} />
-          </svg>
+          <div class="drawing" bind:this={graph}>
+            <svg
+              viewBox="0 0 {GRAPH_W} {GRAPH_H}"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="The balance over the session, {wallet ? count(wallet.changes.length, 'change') : ''}"
+            >
+              <line class="base" x1="0" y1={line.base} x2={GRAPH_W} y2={line.base} />
+              <path class="area" d={line.area} />
+              <path class="step" d={line.step} />
+            </svg>
+            <BalanceTip
+              host={graph}
+              read={(pos) => (shown ? walletAt(shown, now, pos, GRAPH_H) : null)}
+            />
+          </div>
           <div class="ticks" aria-hidden="true">
             {#each line.ticks as t (t.pos)}
               <span
@@ -828,6 +837,9 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
+  }
+  .drawing {
+    position: relative;
   }
   .ss-graph svg {
     display: block;

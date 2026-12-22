@@ -23,6 +23,7 @@ import {
   signedAuec,
   tally,
   unanswered,
+  walletAt,
   walletLine,
   type LogRow,
 } from "./model";
@@ -721,6 +722,15 @@ describe("walletLine", () => {
     expect(line.ticks).toHaveLength(3);
     expect(line.ticks[1].pos).toBeGreaterThanOrEqual(0.3);
     expect(line.ticks[1].pos).toBeLessThanOrEqual(0.7);
+  });
+
+  it("reads the balance held at a moment", () => {
+    const s = session([], [change(T0 + 30 * MIN, 125_000, 100_000, null)], {
+      live: false,
+      ended_at: T0 + 60 * MIN,
+    });
+    expect(walletAt(s, T0, 0.25, 36)).toMatchObject({ value: 125_000, x: 0.25, when: clock(T0 + 15 * MIN) });
+    expect(walletAt(s, T0, 0.75, 36)).toMatchObject({ value: 100_000, y: 34 / 36 });
   });
 
   it("says now on a running session's last tick", () => {

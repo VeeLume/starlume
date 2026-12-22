@@ -11,6 +11,7 @@
   import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
+  import BalanceTip from "./BalanceTip.svelte";
   import { count, dayTime, duration, namesFrom, readSession, signed } from "./model";
   import {
     balanceLine,
@@ -20,6 +21,7 @@
     ofChannel,
     played,
     stretchOf,
+    tipAt,
   } from "./stretch";
 
   // A live session's figures grow; nothing else here needs a clock.
@@ -74,6 +76,7 @@
   });
   const ship = $derived(shipClass ? sessionStore.ship(shipClass) : null);
 
+  let ground = $state<HTMLElement | null>(null);
   const W = 400;
   const H = 64;
   const line = $derived(balanceLine(month.balance, month.from, month.to, W, H));
@@ -141,13 +144,16 @@
   </div>
 
   {#if line && balance !== null}
-    <a class="ground" href="/session" aria-label="The last 30 days">
+    <a class="ground" bind:this={ground} href="/session" aria-label="The last 30 days">
       <span class="now"><b>{compact(balance)}</b> aUEC</span>
       <span class="gain"><b class:plus={month.totals.net > 0}>{signed(month.totals.net)}</b> in 30 days</span>
-      <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
-        <path class="area" d={line.area} />
-        <path class="line" d={line.line} />
-      </svg>
+      <span class="graph">
+        <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
+          <path class="area" d={line.area} />
+          <path class="line" d={line.line} />
+        </svg>
+        <BalanceTip host={ground} read={(pos) => tipAt(month.balance, month.from, month.to, pos)} />
+      </span>
     </a>
   {/if}
 </section>
@@ -276,12 +282,16 @@
   .ground b.plus {
     color: var(--good);
   }
-  .ground svg {
+  .graph {
+    position: relative;
     grid-column: 1 / -1;
-    display: block;
-    width: calc(100% + 32px);
     height: 64px;
     margin: 0 -16px;
+  }
+  .graph svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .area {
     fill: color-mix(in srgb, var(--accent) 16%, transparent);

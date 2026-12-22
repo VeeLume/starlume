@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Digest, SessionSummary } from "$lib/bindings";
 import {
   balanceLine,
+  byPay,
   byDay,
   channels,
   compact,
@@ -11,8 +12,10 @@ import {
   ofChannel,
   perHour,
   plainTitle,
+  readingAt,
   standouts,
   stretchOf,
+  tipAt,
   totalsOf,
   trend,
 } from "./stretch";
@@ -114,7 +117,7 @@ describe("stretchOf", () => {
       session(at(2), 1, { digest: { contracts: [run("Hunt_E", null, 3, 300, 10)] } }),
     ];
     expect(stretchOf(history, "7", NOW).contracts).toEqual([
-      { key: "Hunt_E", title: "Hunt", contract: "Hunt_E", completed: 4, paid: 400, minutes: 5, hourly: 1200 },
+      { key: "Hunt_E", title: "Hunt", contract: "Hunt_E", completed: 4, paid: 400, minutes: 5, perMinute: 20 },
     ]);
   });
 
@@ -143,11 +146,27 @@ describe("rates", () => {
 });
 
 describe("standouts", () => {
-  it("names a contract only after a few runs of it", () => {
-    const one = run("Once", "Once", 1, 9000, 1);
-    const often = run("Often", "Often", 3, 300, 30);
-    const s = session(at(1), 1, { digest: { contracts: [one, often] } });
-    expect(standouts(stretchOf([s], "7", NOW), NOW).contract?.key).toBe("Often");
+  it("names the contract that paid the most, whatever its time", () => {
+    const quick = run("Quick", "Quick", 1, 900, 1);
+    const often = run("Often", "Often", 3, 3000, 30);
+    const untimed = { ...run("Unseen", "Unseen", 2, 100, 0), timed: 0, timed_paid: 0 };
+    const s = session(at(1), 1, { digest: { contracts: [quick, often, untimed] } });
+    const stretch = stretchOf([s], "7", NOW);
+    expect(standouts(stretch, NOW).contract?.key).toBe("Often");
+    // The ranking is the other way round, and needs a time.
+    expect(byPay(stretch.contracts).map((c) => [c.key, c.perMinute])).toEqual([
+      ["Quick", 900],
+      ["Often", 100],
+    ]);
+  });
+
+  it("counts the variants behind one title as one contract", () => {
+    const s = session(at(1), 1, {
+      digest: { contracts: [run("Hunt_A", "Hunt", 3, 300, 6), run("Hunt_B", "Hunt", 1, 100, 2)] },
+    });
+    const [only, ...rest] = stretchOf([s], "7", NOW).contracts;
+    expect(rest).toEqual([]);
+    expect([only.completed, only.paid, only.minutes, only.perMinute]).toEqual([4, 400, 2, 50]);
   });
 
   it("has no best session when none made anything", () => {
@@ -183,6 +202,20 @@ describe("drawing", () => {
     expect(l?.line).toBe("M0 50 L25 50 L75 0");
     expect(l?.end).toEqual({ x: 75, y: 0 });
     expect(balanceLine([], 0, 100, 100, 50)).toBeNull();
+  });
+
+  it("holds a balance until the next reading, and takes one close by", () => {
+    const points = [
+      { at: 10, value: 5 },
+      { at: 20, value: 7 },
+      { at: 40, value: 9 },
+    ];
+    expect(readingAt(points, 30, 2)).toEqual({ at: 30, value: 7, read: false });
+    expect(readingAt(points, 39, 2)).toEqual({ at: 40, value: 9, read: true });
+    expect([readingAt(points, 1)?.at, readingAt(points, 99)?.at]).toEqual([10, 40]);
+    expect(readingAt([], 1)).toBeNull();
+    // Said as last read, drawn on the line's way to the next.
+    expect(tipAt(points, 0, 50, 0.6)).toMatchObject({ value: 7, x: 0.6, y: 0.25 });
   });
 
   it("shortens an amount the same way in every language", () => {
