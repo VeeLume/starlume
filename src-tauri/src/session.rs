@@ -42,9 +42,9 @@
 //!   [`CHECKPOINT_EVERY`] and on exit. The log can rebuild its own half
 //!   after a restart; the telemetry half (the wallet) exists nowhere else.
 //!
-//! **Retention:** the newest [`HISTORY_CAP`] sessions, the newest
-//! [`CAPTURE_CAP`] with their capture; the rest is deleted when a session
-//! is filed.
+//! **Retention:** the newest [`HISTORY_CAP`] sessions; an older one is
+//! deleted, with its capture, when a session is filed. How many captures
+//! are kept is a matter of their size alone (`crate::capture`).
 //!
 //! **Reading a past session again** ([`session_reread`]): a newer reader
 //! finds more in an old log. The session's log is found by its first lines
@@ -78,9 +78,6 @@ pub(crate) const SESSION_CHANGED_EVENT: &str = "session:changed";
 
 /// Most finished sessions kept on disk.
 const HISTORY_CAP: usize = 1000;
-/// Captures kept (the newest sessions'): a stream recording is megabytes
-/// where a session is some 40 KB.
-const CAPTURE_CAP: usize = 100;
 /// The least time between two writes of the live session.
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(60);
 /// How much of a seed is remembered to recognise a batch it already held.
@@ -98,9 +95,8 @@ struct SessionChange {
 /// The sessions directory.
 struct Store {
     dir: PathBuf,
-    /// Sessions kept ([`HISTORY_CAP`]), and how many of them keep their
-    /// capture ([`CAPTURE_CAP`]).
-    keep: (usize, usize),
+    /// Sessions kept ([`HISTORY_CAP`]).
+    keep: usize,
 }
 
 fn write_compact<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -113,7 +109,7 @@ impl Store {
     fn at_data_root() -> Self {
         Self {
             dir: app_kit::app_data_root().join("sessions"),
-            keep: (HISTORY_CAP, CAPTURE_CAP),
+            keep: HISTORY_CAP,
         }
     }
 
@@ -220,13 +216,11 @@ impl Store {
         index.retain(|s| s.id != session.id);
         index.push(session.summary());
         index.sort_by_key(|s| std::cmp::Reverse(s.started_at));
-        for dropped in index.drain(self.keep.0.min(index.len())..) {
+        for dropped in index.drain(self.keep.min(index.len())..) {
             if let Some(old) = self.session_path(&dropped.id) {
                 let _ = std::fs::remove_file(old);
             }
-        }
-        for old in index.iter().skip(self.keep.1) {
-            if let Some(capture) = self.capture_dir(&old.id)
+            if let Some(capture) = self.capture_dir(&dropped.id)
                 && capture.is_dir()
             {
                 let _ = std::fs::remove_dir_all(capture);
@@ -1111,7 +1105,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store {
             dir: dir.path().join("sessions"),
-            keep: (6, 4),
+            keep: 6,
         };
         (dir, store)
     }
@@ -1203,7 +1197,7 @@ mod tests {
     fn the_history_keeps_the_newest_sessions_and_deletes_the_rest() {
         let (_dir, store) = store();
         let template = finished(13);
-        let (sessions, captures) = store.keep;
+        let sessions = store.keep;
         for i in 0..(sessions as i64 + 3) {
             let mut session = template.clone();
             session.started_at += i * 86_400_000;
@@ -1221,15 +1215,14 @@ mod tests {
         let files = std::fs::read_dir(&store.dir).unwrap().count();
         assert_eq!(
             files,
-            sessions + captures + 2,
-            "the sessions, the newest ones' captures, the index and the runs"
+            2 * sessions + 2,
+            "the sessions, each with its capture, the index and the runs"
         );
         assert!(
             index
                 .iter()
-                .take(captures)
                 .all(|s| store.capture_dir(&s.id).unwrap().is_dir()),
-            "the newest keep their capture"
+            "a kept session keeps its capture"
         );
         assert_eq!(store.runs().len(), sessions, "the runs of the kept ones");
     }
