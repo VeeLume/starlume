@@ -14,7 +14,7 @@
   const PILLS: Record<string, { text: string; tone: "good" | "warn" | "" }> = {
     "up-to-date": { text: "Text patched", tone: "good" },
     stale: { text: "Text re-patch pending", tone: "warn" },
-    foreign: { text: "Text patch paused — modified by another tool", tone: "warn" },
+    foreign: { text: "Text patch paused, modified by another tool", tone: "warn" },
     unpatched: { text: "Text not patched", tone: "" },
   };
 

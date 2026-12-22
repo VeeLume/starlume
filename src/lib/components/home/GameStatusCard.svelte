@@ -2,9 +2,9 @@
   // Home's "can I play?" hero (a frameless card): one row per installed
   // channel over the LIVE patch-note image — the channel in its hue, the
   // version large (the first row also names the patch), and the checks as
-  // pills: game data ready, where the build stands against the LIVE notes
-  // (a newer build of the noted version is a hotfix that shipped after
-  // them), and each enabled module's decoration (Text Patching's state).
+  // pills: game data ready, where the version stands against the LIVE notes,
+  // and each enabled module's decoration (Text Patching's state, what a
+  // hotfix changed).
   // The footer holds "Open launcher" beside Patch notes (the launcher
   // can't be told to press Play — launcher.rs — and picks the channel
   // itself), or "Running" while the game runs; an install whose build the
@@ -21,7 +21,7 @@
   import { activityFor, activityLabel } from "$lib/state/activities.svelte";
   import { installStatuses } from "$lib/home/installStatus";
   import { openPatchNote, patchNotesStore, watchPatchNotes } from "$lib/state/patchnotes.svelte";
-  import { buildStatus, installChangelist, installVersion, type BuildStatus } from "$lib/home/version";
+  import { installChangelist, installVersion, upToDate, type UpToDate } from "$lib/home/version";
   import { channelHue } from "$lib/channels";
 
   const installs = $derived(scStore.status?.installs ?? []);
@@ -43,20 +43,18 @@
         // Only LIVE compares with the LIVE notes.
         patch:
           key === "live" && latest?.version
-            ? buildStatus(install.version, latest.version, latest.changelist)
+            ? upToDate(install.version, latest.version)
             : null,
       };
     }),
   );
 
-  const patchText = (s: BuildStatus, build: string | null): string =>
+  const patchText = (s: UpToDate): string =>
     s === "current"
-      ? `Current · ${latest?.version}`
+      ? "Up to date"
       : s === "behind"
         ? `${latest?.version} is out`
-        : s === "hotfix"
-          ? `Hotfix build${build ? ` ${build}` : ""}`
-          : `Newer than the notes (${latest?.version})`;
+        : `Newer than the notes (${latest?.version})`;
 
   // The launcher state changes outside Starlume: re-read on focus (frontend
   // rule 5) and after opening it.
@@ -111,15 +109,12 @@
           {:else if row.ready != null}
             <span class="status-pill" class:good={row.ready}><i></i>{row.ready ? "Game data ready" : "Game data not prepared yet"}</span>
           {/if}
-          {#if row.patch}
+          <!-- The launcher knows of newer builds; the notes only of versions. -->
+          {#if row.patch && !(row.patch === "current" && updateNeeded(row.key, row.label))}
             <span
               class="status-pill"
               class:good={row.patch === "current"}
-              class:warn={row.patch === "behind"}
-              class:hotfix={row.patch === "hotfix"}
-              title={row.patch === "hotfix"
-                ? `Build ${row.build} is newer than the build in the ${latest?.version} notes (${latest?.changelist}): a hotfix shipped after them.`
-                : undefined}><i></i>{patchText(row.patch, row.build)}</span
+              class:warn={row.patch === "behind"}><i></i>{patchText(row.patch)}</span
             >
           {/if}
           {#each decorations as d (d.key)}
@@ -128,7 +123,7 @@
           {#if updateNeeded(row.key, row.label)}
             <span class="status-pill warn" title="The launcher has a newer build for this channel"><i></i>Update in launcher</span>
           {/if}
-          {#if row.build && row.patch !== "hotfix"}<span class="build">build {row.build}</span>{/if}
+          {#if row.build}<span class="build">build {row.build}</span>{/if}
         </div>
         {#each decorations as d (d.key)}
           {#if d.detail}<d.detail channelKey={row.key} />{/if}
@@ -237,11 +232,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
-  }
-  .status-pill.hotfix {
-    --dot: var(--hue-hotfix);
-    color: color-mix(in srgb, var(--hue-hotfix) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--hue-hotfix) 40%, transparent);
   }
   .build {
     font-family: var(--font-mono);
