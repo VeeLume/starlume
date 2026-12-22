@@ -20,7 +20,7 @@ use mod_plans::steps::{
     PartFacts, PlanBoard, PlanPlace, PlanStep, QualityBand, RecipeFacts, ShipRead, SlotNeed,
 };
 use mod_plans::{
-    BlueprintGoal, CraftGoal, Goal, LoadoutGoal, MissionGoal, Plan, PlansState, RankGoal,
+    BlueprintGoal, CraftGoal, Goal, ItemGoal, LoadoutGoal, MissionGoal, Plan, PlansState, RankGoal,
 };
 use svc_data::RecordCollection;
 use tauri::{AppHandle, Emitter, Manager};
@@ -149,6 +149,67 @@ pub(crate) fn plans_add_blueprint(
     change(&app, |state| {
         add_goal(state, Goal::Blueprint(BlueprintGoal { blueprint }), parked);
     })
+}
+
+/// Plan to own one more of an item than you do now, as a goal or, `parked`,
+/// a bookmark. `items` is every record GUID that is this item.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn plans_add_item(
+    app: AppHandle,
+    channel: String,
+    items: Vec<String>,
+    name: String,
+    parked: bool,
+) -> Result<Vec<Plan>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    let inventory = app.state::<AppState>().dossier.cached_inventory();
+    tauri::async_runtime::spawn_blocking(move || {
+        let owned = inventory
+            .as_ref()
+            .map(|inv| owned_copies(&mod_items::finder(inv, &cooked)))
+            .unwrap_or_default();
+        let have: u32 = items.iter().filter_map(|i| owned.get(i)).sum();
+        change(&app, |state| {
+            add_goal(
+                state,
+                Goal::Item(ItemGoal {
+                    items,
+                    name,
+                    count: have + 1,
+                }),
+                parked,
+            );
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+/// Change how many of its item an item plan wants.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn plans_set_item(
+    app: AppHandle,
+    id: String,
+    count: u32,
+) -> Result<Vec<Plan>, AppError> {
+    change(&app, |state| state.set_item(&id, count))
+}
+
+/// How many of each item you own, by item GUID, wherever each copy is. A
+/// rented one is not yours, and one lost with a replaced ship is gone.
+fn owned_copies(finder: &mod_items::Finder) -> HashMap<String, u32> {
+    let mut out = HashMap::new();
+    for row in &finder.items {
+        if !matches!(
+            row.ownership,
+            mod_items::OwnershipState::Bricked | mod_items::OwnershipState::Rented
+        ) {
+            *out.entry(row.kind.guid.clone()).or_default() += row.stack.max(1);
+        }
+    }
+    out
 }
 
 /// Fold Crafting's old marks into Plans, once: a wanted blueprint becomes a
@@ -809,6 +870,7 @@ impl Gathered<'_> {
         let mut drive: Option<(String, svc_data::ships::Quantum)> = None;
 
         if let Some(finder) = &finder {
+            inputs.owned = owned_copies(finder);
             for row in &finder.items {
                 if row.ownership == mod_items::OwnershipState::Bricked {
                     continue;
@@ -845,6 +907,7 @@ impl Gathered<'_> {
             }
         }
 
+        let index = svc_uex::Index::new(&self.prices);
         let saved = crate::ships::saved_loadouts();
         let bands = cooked.quality_bands();
         for plan in &state.plans {
@@ -863,7 +926,7 @@ impl Gathered<'_> {
                         }
                         // A loadout this build cannot resolve derives nothing:
                         // the plan says so instead of reading as done.
-                        if let Some(facts) = self.loadout_facts(saved, ship, &sites) {
+                        if let Some(facts) = self.loadout_facts(saved, ship, &index, &sites) {
                             for bp in facts.parts.iter().filter_map(|p| p.blueprint.as_ref()) {
                                 self.recipe_into(&mut inputs, bp, &bands, finder.as_ref(), &sites);
                             }
@@ -905,6 +968,14 @@ impl Gathered<'_> {
                         finder.as_ref(),
                         &sites,
                     );
+                }
+                Goal::Item(goal) => {
+                    if let Some(facts) = self.item_facts(goal, &index, &sites) {
+                        if let Some(bp) = &facts.blueprint {
+                            self.recipe_into(&mut inputs, bp, &bands, finder.as_ref(), &sites);
+                        }
+                        inputs.items.insert(plan.id.clone(), facts);
+                    }
                 }
                 // Gathered for all of them at once, below.
                 Goal::Rank(_) | Goal::Mission(_) | Goal::Unknown => {}
@@ -1003,6 +1074,7 @@ impl Gathered<'_> {
         &self,
         saved: &mod_ships::SavedLoadout,
         ship: String,
+        index: &svc_uex::Index,
         sites: &Sites,
     ) -> Option<LoadoutFacts> {
         let cooked = self.cooked;
@@ -1073,37 +1145,109 @@ impl Gathered<'_> {
             (None, true) => ShipRead::NotOwned,
         };
 
-        let index = svc_uex::Index::new(&self.prices);
         for (path, item) in wants {
             let name = cooked.item_name(&item).unwrap_or_else(|| item.clone());
-            let offers = index
-                .item(&item, &name)
-                .buy
+            let fitted = live
+                .as_ref()
+                .is_some_and(|l| item_at(l, path).as_ref() == Some(&item));
+            facts.parts.push(PartFacts {
+                fitted,
+                ..self.sources(std::slice::from_ref(&item), name, index, sites)
+            });
+        }
+        Some(facts)
+    }
+
+    /// Where an item plan's item can be had, the missions that hand it out
+    /// included. `None`: this build has no such item.
+    fn item_facts(
+        &self,
+        goal: &ItemGoal,
+        index: &svc_uex::Index,
+        sites: &Sites,
+    ) -> Option<PartFacts> {
+        let name = goal.items.iter().find_map(|i| self.cooked.item_name(i))?;
+        Some(PartFacts {
+            rewards: self
+                .cooked
+                .missions
+                .iter()
+                .filter(|m| {
+                    m.item_rewards
+                        .iter()
+                        .any(|r| goal.items.contains(&r.entity_guid))
+                })
+                .map(|m| self.grant(m, sites))
+                .collect(),
+            ..self.sources(&goal.items, name, index, sites)
+        })
+    }
+
+    /// Where an item can be bought, crafted and looted, over every record
+    /// that is it.
+    fn sources(
+        &self,
+        items: &[String],
+        name: String,
+        index: &svc_uex::Index,
+        sites: &Sites,
+    ) -> PartFacts {
+        PartFacts {
+            item: items.first().cloned().unwrap_or_default(),
+            fitted: false,
+            offers: crate::catalog::shops_of(index, items, &name)
                 .into_iter()
                 .map(|o| Offer {
                     at: self.terminal_place(&o, sites),
                     shop: o.terminal,
                     price: o.price,
                 })
-                .collect();
-            facts.parts.push(PartFacts {
-                fitted: live
-                    .as_ref()
-                    .is_some_and(|l| item_at(l, path).as_ref() == Some(&item)),
-                blueprint: self.blueprints.and_then(|i| {
-                    i.blueprints
-                        .iter()
-                        .find(|b| b.entity_guid.as_deref() == Some(item.as_str()))
-                        .map(|b| b.guid.clone())
-                }),
-                market: market_offer(&index, &item, &name),
-                loot: self.loot.and_then(|l| loot_offer(l, &item, cooked, sites)),
-                item,
-                name,
-                offers,
-            });
+                .collect(),
+            blueprint: self.blueprints.and_then(|i| {
+                i.blueprints
+                    .iter()
+                    .find(|b| b.entity_guid.as_ref().is_some_and(|e| items.contains(e)))
+                    .map(|b| b.guid.clone())
+            }),
+            market: items
+                .iter()
+                .filter_map(|i| market_offer(index, i, &name))
+                .max_by_key(|m| m.listings),
+            loot: self.loot.and_then(|l| {
+                items
+                    .iter()
+                    .filter_map(|i| loot_offer(l, i, self.cooked, sites))
+                    .max_by(|a, b| a.chance.total_cmp(&b.chance))
+            }),
+            rewards: Vec::new(),
+            name,
         }
-        Some(facts)
+    }
+
+    /// A mission as something it gives is reached by it: its name, time and
+    /// places.
+    fn grant(&self, m: &svc_data::MissionEntry, sites: &Sites) -> Grant {
+        Grant {
+            mission: m.mission_id.clone(),
+            draw: None,
+            title: crate::plans_contracts::title_of(m),
+            time: crate::plans_contracts::time_of(m, &self.your_minutes),
+            at: m
+                .locations
+                .iter()
+                .map(|region| {
+                    let name = if region.name.is_empty() {
+                        &region.system
+                    } else {
+                        &region.name
+                    };
+                    PlanPlace {
+                        name: name.clone(),
+                        site: sites.of_names([region.name.as_str()]),
+                    }
+                })
+                .collect(),
+        }
     }
 
     /// Where a UEX offer is: its city, station or outpost when the map
@@ -1156,36 +1300,18 @@ impl Gathered<'_> {
                     .missions
                     .iter()
                     .find(|m| m.mission_id == g.mission_id);
-                Grant {
-                    mission: g.mission_id.clone(),
-                    draw: mission.and_then(|m| {
-                        crate::plans_contracts::draw_of(m, blueprint, &|g| {
+                match mission {
+                    Some(m) => Grant {
+                        draw: crate::plans_contracts::draw_of(m, blueprint, &|g| {
                             self.owned_blueprints.contains(g) || self.hand_owned.contains(g)
-                        })
-                    }),
-                    title: mission
-                        .map(crate::plans_contracts::title_of)
-                        .unwrap_or_else(|| g.title.clone()),
-                    time: mission
-                        .and_then(|m| crate::plans_contracts::time_of(m, &self.your_minutes)),
-                    at: mission
-                        .map(|m| {
-                            m.locations
-                                .iter()
-                                .map(|region| {
-                                    let name = if region.name.is_empty() {
-                                        &region.system
-                                    } else {
-                                        &region.name
-                                    };
-                                    PlanPlace {
-                                        name: name.clone(),
-                                        site: sites.of_names([region.name.as_str()]),
-                                    }
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                        }),
+                        ..self.grant(m, sites)
+                    },
+                    None => Grant {
+                        mission: g.mission_id.clone(),
+                        title: g.title.clone(),
+                        ..Grant::default()
+                    },
                 }
             })
             .collect();

@@ -10,6 +10,7 @@
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
   import { craftingStore } from "$lib/state/crafting.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
+  import ItemPlan from "./ItemPlan.svelte";
 
   let { shelved, detail }: { shelved: Shelved; detail: CatalogDetailView | undefined } = $props();
 
@@ -85,6 +86,7 @@
       <h2>{shelved.item.name}</h2>
       <p>{shelved.shelf.one}</p>
     </div>
+    <ItemPlan item={shelved.item} />
   </header>
   {#if detail}
     {#if detail.facts.length}
@@ -133,7 +135,7 @@
   }
   header {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     padding-bottom: 14px;

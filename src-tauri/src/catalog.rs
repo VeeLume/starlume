@@ -147,7 +147,11 @@ async fn reference(app: &AppHandle, channel: &str) -> Result<Reference, AppError
 
 /// The shops selling any record of an item, cheapest first. UEX knows some
 /// records only by name, so two of them can answer with the same shop.
-fn shops_of(prices: &svc_uex::Index, guids: &[String], name: &str) -> Vec<svc_uex::Offer> {
+pub(crate) fn shops_of(
+    prices: &svc_uex::Index,
+    guids: &[String],
+    name: &str,
+) -> Vec<svc_uex::Offer> {
     let mut seen: HashSet<(String, u64)> = HashSet::new();
     let mut out: Vec<svc_uex::Offer> = guids
         .iter()

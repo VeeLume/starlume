@@ -17,6 +17,6 @@ pub mod session;
 pub mod steps;
 
 pub use model::{
-    BlueprintGoal, CraftGoal, Goal, LoadoutGoal, MissionGoal, PartSource, Plan, PlansState,
-    ProjectGoal, RankGoal,
+    BlueprintGoal, CraftGoal, Goal, ItemGoal, LoadoutGoal, MissionGoal, PartSource, Plan,
+    PlansState, ProjectGoal, RankGoal,
 };

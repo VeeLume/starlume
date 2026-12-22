@@ -1319,6 +1319,29 @@ async plansAddBlueprint(blueprint: string, parked: boolean) : Promise<Result<Pla
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Plan to own one more of an item than you do now, as a goal or, `parked`,
+ * a bookmark. `items` is every record GUID that is this item.
+ */
+async plansAddItem(channel: string, items: string[], name: string, parked: boolean) : Promise<Result<Plan[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plans_add_item", { channel, items, name, parked }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Change how many of its item an item plan wants.
+ */
+async plansSetItem(id: string, count: number) : Promise<Result<Plan[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plans_set_item", { id, count }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async plansRemove(id: string) : Promise<Result<Plan[], AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("plans_remove", { id }) };
@@ -3090,7 +3113,11 @@ export type Goal =
  * blueprint you want to craft is a [`Goal::Craft`], which earns it
  * first.
  */
-({ kind: "blueprint" } & BlueprintGoal) | { kind: "unknown" }
+({ kind: "blueprint" } & BlueprintGoal) | 
+/**
+ * A number of one item to own, however it is come by.
+ */
+({ kind: "item" } & ItemGoal) | { kind: "unknown" }
 export type GrantingMissionView = { missionId: string; title: string }
 export type GroupMember = { username: string; is_owner: boolean }
 /**
@@ -3306,6 +3333,15 @@ ship_weapon: ShipWeaponStatsView | null;
  * Combat stats when the item is a missile / torpedo.
  */
 missile: MissileStatsView | null }
+/**
+ * An item to own `count` of, those you have already included. The name is
+ * the one it was planned with, shown when this build has no such item.
+ */
+export type ItemGoal = { 
+/**
+ * Every record GUID that is this item: the game keeps some twice.
+ */
+items: string[]; name: string; count: number }
 export type ItemKindView = { guid: string; name: string; item_type: string; sub_type: string; size: number; grade: number }
 export type ItemPageView = { total: number; rows: ItemRowView[] }
 /**
@@ -4261,7 +4297,12 @@ chosen: PartSource | null;
 /**
  * The sources it has, in the panel's order (Store, Market, Craft).
  */
-options: SourceOption[] }
+options: SourceOption[]; 
+/**
+ * The quickest mission that hands it out: where it comes from while
+ * nothing is chosen.
+ */
+mission: string | null }
 /**
  * Where a part comes from (decision 'Plans pick one source per need with a
  * switch', 2026-11-16).
@@ -4454,7 +4495,11 @@ parked: boolean; notes: string;
  * The crafts in it: one for a craft plan, each entry of a project,
  * none for a loadout.
  */
-crafts: PlanCraft[] }
+crafts: PlanCraft[]; 
+/**
+ * An item plan's count; `None` for every other kind.
+ */
+item: PlanItem | null }
 /**
  * One craft of a plan, with the minimum quality of each material.
  */
@@ -4487,7 +4532,11 @@ missing: boolean;
  * The one quality every slot is set to; `None` when they differ.
  */
 quality: number | null; slots: PlanSlot[] }
-export type PlanKind = "loadout" | "craft" | "project" | "rank" | "mission" | "blueprint" | "unknown"
+/**
+ * How many of its item an item plan wants, and how many you own towards it.
+ */
+export type PlanItem = { count: number; have: number }
+export type PlanKind = "loadout" | "craft" | "project" | "rank" | "mission" | "blueprint" | "item" | "unknown"
 /**
  * A place by its display name, and the quantum-travel place it resolves to
  * when the shell could tell (the id is opaque here).

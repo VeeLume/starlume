@@ -24,6 +24,7 @@
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
   import { KIND_TEXT, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
+  import { SHOW_UNRELEASED } from "$lib/unreleased";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -40,6 +41,7 @@
     removeCraft,
     removePlan,
     renamePlan,
+    setItemPlan,
     setPartSource,
     setPlanNotes,
     setPrefer,
@@ -174,7 +176,7 @@
     renaming = false;
   });
   /** A plan's name where room is short (the Focus pills, step tags,
-   *  Components rows): your own name for it, else the ship or item
+   *  Items rows): your own name for it, else the ship or item
    *  without its maker ("Constellation Mk V Centaurus"). The full name is
    *  the tooltip. */
   function short(id: string): string {
@@ -194,7 +196,7 @@
     looting: "var(--hue-apricot)",
     crafting: "var(--hue-rose)",
   };
-  /** The Components panel's sources: id, the Prefer label, a row's. */
+  /** The Items panel's sources: id, the Prefer label, a row's. */
   const SOURCES: [PartSource, string, string][] = [
     ["store", "Store", "Store"],
     ["market", "Player market", "Market"],
@@ -205,7 +207,7 @@
    *  the blueprint's state for a craft, the best odds and place for loot. */
   function partFigure(c: PartChoice): { value: string; detail: string } | null {
     const o = c.options.find((x) => x.source === c.chosen);
-    if (!o) return null;
+    if (!o) return c.mission ? { value: "mission", detail: c.mission } : null;
     if (o.price != null) return { value: `${Math.round(o.price * c.count).toLocaleString("en-US")} aUEC`, detail: o.detail };
     if (o.source === "loot") {
       // "4.0% at Ruin Station": the odds lead, the place is the detail.
@@ -350,6 +352,7 @@
     rank: { shape: "mission", chip: "RANK" },
     mission: { shape: "mission", chip: "MISSION" },
     blueprint: { shape: "blueprint", chip: "BLUEPRINT" },
+    item: { shape: "crate", chip: "ITEM" },
     unknown: { shape: "blueprint", chip: "PLAN" },
   };
   const STEP_SHAPE: Record<StepKind, GlyphShape> = {
@@ -396,6 +399,12 @@
     tab = "active";
     picked = kind === "plan" ? id : (plansStore.loadoutOf(id)?.id ?? null);
   }
+
+  /** An item plan's item on the Items page, while that page shows. */
+  const itemLink = $derived.by(() => {
+    const goal = plansStore.plans?.find((p) => p.id === detail?.id)?.goal;
+    return SHOW_UNRELEASED && detail && !detail.missing && goal?.kind === "item" ? `/catalog?sel=${encodeURIComponent(goal.items[0])}` : null;
+  });
 
   function open() {
     if (target?.ship && target.loadout) {
@@ -591,6 +600,9 @@
             ><ArrowUpRight size={15} /></button
           >
         {/if}
+        {#if itemLink}
+          <a class="tool" title="Open the item" aria-label="Open the item" href={itemLink}><ArrowUpRight size={15} /></a>
+        {/if}
         <button type="button" class="tool bad" title="Remove the plan" aria-label="Remove the plan" onclick={() => (removing = d)}><Trash2 size={15} /></button>
       </div>
     </div>
@@ -612,6 +624,24 @@
         onchange={(e) => void setPlanNotes(d.id, e.currentTarget.value)}
       ></textarea>
     </div>
+    {#if d.item}
+      {@const { count, have } = d.item}
+      <div class="craft">
+        <div class="craft-head">
+          <!-- A bookmark counts nothing yet. -->
+          {#if !d.parked}<span class="dim small">{have} of {count} owned</span>{/if}
+          <span class="grow"></span>
+          <span class="count">
+            <span class="dim small">Count</span>
+            <span class="stepper">
+              <button type="button" aria-label="One less" disabled={count <= 1} onclick={() => void setItemPlan(d.id, count - 1)}>−</button>
+              <b class="mono">{count}</b>
+              <button type="button" aria-label="One more" onclick={() => void setItemPlan(d.id, count + 1)}>+</button>
+            </span>
+          </span>
+        </div>
+      </div>
+    {/if}
     {#if d.kind === "project" || d.crafts.length > 0}
       {#if d.kind === "project"}
         <div class="band-sec">
@@ -868,13 +898,13 @@
 
           {#if tab === "active"}
             <!-- What the plans need, across them all: one panel, two views
-                 (pass 9), so the column fits one screen. Components: where
-                 each part comes from (decision 'one source per need with a
+                 (pass 9), so the column fits one screen. Items: where each
+                 part or item comes from (decision 'one source per need with a
                  switch'). Materials: the ledger. -->
             <section class="panel">
               <div class="side-tabs" role="tablist" aria-label="Across your plans">
                 <button type="button" role="tab" class="side-tab" class:active={sideTab === "parts"} aria-selected={sideTab === "parts"} onclick={() => (sideTab = "parts")}
-                  >Components<span class="n">{board.parts.length}</span></button
+                  >Items<span class="n">{board.parts.length}</span></button
                 >
                 <button type="button" role="tab" class="side-tab" class:active={sideTab === "materials"} aria-selected={sideTab === "materials"} onclick={() => (sideTab = "materials")}
                   >Materials<span class="n">{board.ledger.length}</span></button
@@ -882,7 +912,7 @@
               </div>
               {#if sideTab === "parts"}
                 {#if board.parts.length === 0}
-                  <p class="dim none">No open plan needs a part.</p>
+                  <p class="dim none">No open plan needs an item.</p>
                 {:else}
               <div class="src-pref" role="radiogroup" aria-label="Prefer">
                 <span class="pick-label">Prefer</span>
@@ -897,7 +927,7 @@
                   <span class="part-text"
                     ><span class="part-name" title={c.name}>{c.count > 1 ? `${c.count} × ${c.name}` : c.name}</span><span
                       class="part-plans"
-                      title={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).join(", ")}</span
+                      title={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).filter((n) => n !== c.name).join(", ")}</span
                     ></span
                   >
                   <span class="src" role="radiogroup" aria-label="{c.name} from">
@@ -910,7 +940,8 @@
                         class:on={c.chosen === id}
                         aria-checked={c.chosen === id}
                         disabled={!has}
-                        onclick={() => void setPartSource(c.item, id)}>{short}</button
+                        title={c.mission && c.chosen === id ? "Take it from the mission again" : undefined}
+                        onclick={() => void setPartSource(c.item, c.mission && c.chosen === id ? null : id)}>{short}</button
                       >
                     {/each}
                   </span>
@@ -1052,6 +1083,7 @@
   .kind-loadout {
     --hue: var(--hue-rose);
   }
+  .kind-item,
   .kind-unknown {
     --hue: var(--hue-sky);
   }
@@ -1230,7 +1262,7 @@
     text-overflow: ellipsis;
   }
 
-  /* Components across plans: Prefer, then each part on two lines (name
+  /* Items across plans: Prefer, then each part on two lines (name
    * and plans, its sources under them), its figure beside both. */
   .src-pref {
     display: flex;

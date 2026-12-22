@@ -279,7 +279,7 @@ describe("a session focus", () => {
     ];
     const shopping = focusView(buys, tracks, { kind: "activity", track: "shopping" });
     expect(shopping.card.tiles.slice(1)).toEqual([
-      { value: "9", label: "parts to buy" },
+      { value: "9", label: "items to buy" },
       { value: "1.33 M", label: "aUEC" },
       { value: "2", label: "plans" },
     ]);
