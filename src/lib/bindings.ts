@@ -655,6 +655,29 @@ async miningReadScreenshot(channel: string, kind: CaptureKind, path: string) : P
 }
 },
 /**
+ * Every item the Items page lists, by name. **No network, no gate.**
+ */
+async catalogItems(channel: string) : Promise<Result<CatalogView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalog_items", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One item of the list, opened: `guids` and `name` as its row carries
+ * them. **No network, no gate.**
+ */
+async catalogItem(channel: string, guids: string[], name: string) : Promise<Result<CatalogDetailView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalog_item", { channel, guids, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -2227,6 +2250,90 @@ rock: ScanReadingView | null;
  */
 note: string | null }
 export type CargoLegView = { commodity: string | null; commodity_guid: string | null; min_scu: number; max_scu: number; max_box: number }
+export type CatalogCraftView = { blueprint: string; 
+/**
+ * What the Crafting page opens (`/crafting?sel=`).
+ */
+family: string; seconds: number | null; 
+/**
+ * How many missions give the blueprint.
+ */
+missions: number }
+/**
+ * One item opened: its facts and every source in full.
+ */
+export type CatalogDetailView = { facts: CatalogFactView[]; 
+/**
+ * Cheapest first.
+ */
+shops: CatalogShopView[]; market: CatalogMarketView | null; craft: CatalogCraftView | null; 
+/**
+ * Titles of the missions that hand it out.
+ */
+rewards: string[]; 
+/**
+ * Best chance first.
+ */
+loot: CatalogLootView[] }
+export type CatalogFactView = { label: string; value: string }
+/**
+ * One item of the list. Colourways share `family`.
+ */
+export type CatalogItemView = { 
+/**
+ * Every game record that is this item; the first names it in the URL.
+ */
+guids: string[]; name: string; itemType: string; 
+/**
+ * 1 (A) to 4 (D) on ship parts; 0 without one.
+ */
+grade: number; maker: string | null; 
+/**
+ * The list's column: a size, an armour class, a weapon type.
+ */
+stat: string | null; note: string | null; family: string; familyName: string; 
+/**
+ * What sets it apart in its family; null for the plain one.
+ */
+label: string | null; sources: CatalogSource[]; 
+/**
+ * The cheapest shop's price, else what players ask on average.
+ */
+price: number | null; 
+/**
+ * `price` is the player market's.
+ */
+asked: boolean }
+export type CatalogLootView = { place: string; containers: number; 
+/**
+ * The chance one container yields it, 0 to 1.
+ */
+chance: number }
+export type CatalogMarketView = { 
+/**
+ * aUEC, the average asked.
+ */
+price: number; listings: number }
+export type CatalogShopView = { terminal: string; 
+/**
+ * The nearest place the terminal's own name doesn't say; empty when
+ * unknown.
+ */
+place: string; 
+/**
+ * aUEC.
+ */
+price: number }
+/**
+ * A way to get an item, in the order the page shows them.
+ */
+export type CatalogSource = "shop" | "market" | "craft" | "reward" | "loot"
+export type CatalogView = { items: CatalogItemView[]; 
+/**
+ * When the shop prices were fetched, Unix seconds; null: never, so no
+ * item shows a shop or the player market.
+ */
+pricesAt: number | null }
 /**
  * Why the balance changed.
  */

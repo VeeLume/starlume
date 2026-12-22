@@ -46,6 +46,7 @@
 
 pub mod blueprints;
 pub mod builds;
+pub mod catalog;
 pub mod cooked;
 pub mod craft;
 pub mod crafting;
