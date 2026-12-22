@@ -1609,6 +1609,35 @@ async logout() : Promise<Result<null, AppError>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The friends as last read. **No network, no gate.**
+ */
+async scFriendsState() : Promise<ScFriendsView> {
+    return await TAURI_INVOKE("sc_friends_state");
+},
+/**
+ * Check now, by hand. **Gated** by `require_unofficial("friends")`.
+ */
+async scFriendsRefresh() : Promise<Result<ScFriendsView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("sc_friends_refresh") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Switch a friend's notifications. The first one starts the checks while
+ * Starlume is hidden, the last one off ends them.
+ */
+async scFriendsNotify(accountId: number, on: boolean) : Promise<Result<ScFriendsView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("sc_friends_notify", { accountId, on }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async listFriends() : Promise<Result<FriendUser[], AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_friends") };
@@ -1970,6 +1999,17 @@ session_capture_budget_mb?: number;
  * needs `online_enabled`. Off by default.
  */
 presence: PresenceSettings; 
+/**
+ * Friends: how often to ask who is online while the window can be seen,
+ * in minutes. Default 5. Held to a sane range where it is used
+ * (`scfriends.rs`).
+ */
+friends_visible_minutes: number; 
+/**
+ * The same while Starlume is minimized or in the tray, where it asks
+ * only if a friend has notifications on. Default 15.
+ */
+friends_hidden_minutes: number; 
 /**
  * The overlay over the game (`overlay.rs`, decision 01a20c94): one
  * click-through window shown while Star Citizen can be seen, closed
@@ -2860,6 +2900,10 @@ rotationBoosted: number[]; acceleration: AccelView; accelerationBoosted: AccelVi
  */
 hydrogenBurn: number[]; hydrogenCapacity: number }
 export type FriendGroup = { id: string; name: string; is_owner: boolean; members: GroupMember[] }
+/**
+ * Where an online friend is (`svc_dossier::friends::Place`).
+ */
+export type FriendPlace = "menu" | "universe" | "other"
 export type FriendUser = { user_id: string; username: string }
 export type GadgetRowView = { 
 /**
@@ -4902,6 +4946,40 @@ export type SavedLoadoutView = { id: string; name: string; loadout: LoadoutView;
  * The crew mate it belongs to; `null` for yours.
  */
 owner: string | null }
+export type ScFriend = { account_id: number; handle: string; name: string; 
+/**
+ * `null` = offline.
+ */
+place: FriendPlace | null; 
+/**
+ * When Starlume saw them come online, epoch ms; `null` = they already
+ * were, or it wasn't looking.
+ */
+since: number | null; 
+/**
+ * When they were last seen online, epoch ms, if Starlume saw them leave.
+ */
+last_seen: number | null; 
+/**
+ * Coming online and going offline notifies.
+ */
+notify: boolean }
+/**
+ * The Friends module as the frontend sees it.
+ */
+export type ScFriendsView = { 
+/**
+ * Online, the unofficial APIs and the feature are all on.
+ */
+allowed: boolean; friends: ScFriend[]; 
+/**
+ * When the list was read, epoch ms; `null` = not yet.
+ */
+read_at: number | null; 
+/**
+ * Why the last check failed; the list is then an older one.
+ */
+error: string | null }
 export type ScStatus = { installs: InstallView[]; 
 /**
  * Handle the RSI launcher is currently signed in as, if any.

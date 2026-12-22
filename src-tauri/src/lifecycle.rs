@@ -131,6 +131,10 @@ pub fn run() {
             // poll; idle when either is off).
             crate::devtracker::spawn_poller(app.handle());
 
+            // Who of your friends is online (module + gate checked per check;
+            // paused while hidden unless a friend's notifications are on).
+            crate::scfriends::spawn(app.handle());
+
             // Read RSI's LIVE patch notes now and then (online-gated; also on
             // a settled install change — a new build often means new notes).
             crate::patchnotes::spawn_refresher(app.handle());
@@ -191,6 +195,9 @@ pub fn run() {
                     window.app_handle().exit(0);
                 }
             }
+            // Back in front, from the taskbar too: check the friends list if
+            // the last check is too old.
+            WindowEvent::Focused(true) => crate::scfriends::nudge(),
             // There is no "minimize requested" event with a prevent API —
             // the standard Tauri pattern is to catch the resize into the
             // minimized state and hide instead. `window::show`

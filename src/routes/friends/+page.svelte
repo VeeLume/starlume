@@ -1,251 +1,278 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
-  import type { FriendGroup, FriendUser } from "$lib/bindings";
-  import { authStore, loadAuth } from "$lib/state/auth.svelte";
-  import { Button } from "@veelume/ui";
-  import { notify } from "$lib/state/notifications.svelte";
+  // Friends: your in-game friends, who is online first. The search is in the
+  // URL (frontend rule 7); the list is the store's (rules 1, 2), read
+  // Rust-side on its own timer (scfriends.rs).
+  import { onMount } from "svelte";
+  import { Bell, BellRing, RefreshCw } from "lucide-svelte";
+  import { Button, createBrowseState } from "@veelume/ui";
+  import type { ScFriend } from "$lib/bindings";
   import {
-    friendsStore,
-    refreshFriends,
-    mintFriendCode,
-    addFriend,
-    removeFriend,
-    createGroup,
-    joinGroup,
-    createInvite,
-    leaveGroup,
-  } from "$lib/state/friends.svelte";
+    refreshScFriends,
+    scFriendsStore,
+    setFriendNotify,
+    watchScFriends,
+  } from "$lib/state/scfriends.svelte";
+  import { postAge } from "$lib/modules/devtracker/time";
+  import FriendMark from "$lib/modules/friends/FriendMark.svelte";
+  import GateNotice from "$lib/modules/friends/GateNotice.svelte";
+  import ServerFriends from "$lib/modules/friends/ServerFriends.svelte";
+  import { PLACE, matching, offline, online, ownHandle, seen, since } from "$lib/modules/friends/model";
+  import { SHOW_UNRELEASED } from "$lib/unreleased";
 
-  // Data lives in friendsStore (renders instantly on revisit); this page
-  // only owns input fields + freshly minted codes. No push channel yet
-  // (v2 plan is "polling, not realtime"), so refresh on focus + slow poll.
-  const POLL_MS = 20_000;
-  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  onMount(() => watchScFriends());
 
-  function quietRefresh() {
-    if (authStore.current?.logged_in) void refreshFriends();
-  }
-
-  let friendCode = $state("");
-  let myFriendCode = $state("");
-  let newGroupName = $state("");
-  let joinCode = $state("");
-  /** group id → freshly minted invite code (shown inline until dismissed). */
-  let inviteCodes = $state<Record<string, string>>({});
-
-  const auth = $derived(authStore.current);
-
-  async function mint() {
-    const code = await mintFriendCode();
-    if (code) {
-      myFriendCode = code;
-      await navigator.clipboard.writeText(code).catch(() => {});
-    }
-  }
-
-  async function add() {
-    const code = friendCode.trim();
-    if (!code) return;
-    if (await addFriend(code)) {
-      friendCode = "";
-      notify({ level: "success", title: "Friend added", source: "friends" });
-    }
-  }
-
-  async function remove(friend: FriendUser) {
-    await removeFriend(friend.user_id);
-  }
-
-  async function create() {
-    const name = newGroupName.trim();
-    if (!name) return;
-    if (await createGroup(name)) newGroupName = "";
-  }
-
-  async function join() {
-    const code = joinCode.trim();
-    if (!code) return;
-    const group = await joinGroup(code);
-    if (group) {
-      joinCode = "";
-      notify({ level: "success", title: `Joined ${group.name}`, source: "friends" });
-    }
-  }
-
-  async function invite(groupId: string) {
-    const code = await createInvite(groupId);
-    if (code) {
-      inviteCodes = { ...inviteCodes, [groupId]: code };
-      await navigator.clipboard.writeText(code).catch(() => {});
-    }
-  }
-
-  async function leave(group: FriendGroup) {
-    await leaveGroup(group.id);
-  }
-
-  onMount(() => {
-    void (async () => {
-      await loadAuth();
-      void refreshFriends();
-    })();
-    pollTimer = setInterval(quietRefresh, POLL_MS);
-  });
-  onDestroy(() => clearInterval(pollTimer));
+  const browse = createBrowseState({ q: { kind: "text" } });
+  const view = $derived(scFriendsStore.view);
+  const now = $derived(scFriendsStore.now);
+  const friends = $derived(matching(view?.friends ?? [], browse.values.q));
+  const on = $derived(online(friends));
+  const off = $derived(offline(friends));
 </script>
 
-<svelte:window onfocus={quietRefresh} />
+{#snippet bell(f: ScFriend)}
+  <button
+    type="button"
+    class="bell"
+    class:on={f.notify}
+    aria-pressed={f.notify}
+    aria-label="Notifications for {f.name}"
+    title={f.notify
+      ? "Notifies you when they come online or go offline"
+      : "Notify me when they come online or go offline"}
+    onclick={() => void setFriendNotify(f.account_id, !f.notify)}
+  >
+    {#if f.notify}<BellRing size={15} />{:else}<Bell size={15} />{/if}
+  </button>
+{/snippet}
 
-<h1>Friends</h1>
+{#snippet who(f: ScFriend)}
+  <span class="who">
+    <b>{f.name}</b>
+    {#if ownHandle(f)}<small>{f.handle}</small>{/if}
+  </span>
+{/snippet}
 
-{#if !auth?.logged_in}
-  <p class="dim">Sign in (Settings → Account) to add friends and create groups.</p>
-{:else if !friendsStore.loaded}
-  <p class="dim">Loading…</p>
-{:else}
-  <section class="actions">
-    <Button variant="outline" onclick={mint}>My friend code</Button>
-    <form onsubmit={(e) => { e.preventDefault(); void add(); }}>
-      <input class="input" type="text" placeholder="Friend code" bind:value={friendCode} />
-      <Button type="submit">Add friend</Button>
-    </form>
-  </section>
-  {#if myFriendCode}
-    <p class="invite">
-      Your friend code: <code>{myFriendCode}</code> — copied to clipboard, valid 7 days.
-    </p>
-  {/if}
+<div class="page">
+  <header>
+    <h1>Friends</h1>
+    <span class="grow"></span>
+    {#if view?.allowed}
+      {#if view.read_at != null}
+        <span class="dim small" class:late={!scFriendsStore.current}>Checked {postAge(view.read_at, now)}</span>
+      {/if}
+      <Button variant="ghost" disabled={scFriendsStore.refreshing} onclick={() => void refreshScFriends()}>
+        <RefreshCw size={14} /> Check now
+      </Button>
+    {/if}
+  </header>
 
-  {#if friendsStore.friends.length === 0}
-    <p class="dim">No friends yet — swap friend codes to connect.</p>
-  {:else}
-    <ul class="friend-list">
-      {#each friendsStore.friends as f (f.user_id)}
-        <li>
-          {f.username}
-          <Button variant="ghost" onclick={() => remove(f)}>Remove</Button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  {#if scFriendsStore.error}<p class="error">{scFriendsStore.error}</p>{/if}
 
-  <h2>Groups</h2>
-  <p class="dim hint">For more than one friend at once — shared visibility for a whole circle.</p>
+  {#if view && !view.allowed}
+    <GateNotice />
+  {:else if view}
+    {#if view.error}<p class="error">{view.error}</p>{/if}
+    {#if view.read_at == null}
+      {#if !view.error}<p class="dim">Reading your friends list…</p>{/if}
+    {:else if view.friends.length === 0}
+      <p class="dim">Your in-game friends list is empty.</p>
+    {:else}
+      <input
+        class="input search"
+        type="search"
+        placeholder="Find a friend"
+        aria-label="Find a friend"
+        value={browse.values.q}
+        oninput={(e) => browse.set("q", e.currentTarget.value)}
+      />
 
-  <section class="actions">
-    <form onsubmit={(e) => { e.preventDefault(); void create(); }}>
-      <input class="input" type="text" placeholder="New group name" bind:value={newGroupName} maxlength="64" />
-      <Button type="submit">Create</Button>
-    </form>
-    <form onsubmit={(e) => { e.preventDefault(); void join(); }}>
-      <input class="input" type="text" placeholder="Invite code" bind:value={joinCode} />
-      <Button type="submit">Join</Button>
-    </form>
-  </section>
-
-  {#if friendsStore.groups.length === 0}
-    <p class="dim">No groups yet — create one, or join with a code from a friend.</p>
-  {:else}
-    {#each friendsStore.groups as g (g.id)}
-      <div class="card group">
-        <div class="group-head">
-          <span class="group-name">{g.name}</span>
-          <span class="dim">{g.members.length} member{g.members.length === 1 ? "" : "s"}</span>
-          <span class="spacer"></span>
-          <Button variant="outline" onclick={() => invite(g.id)}>Invite</Button>
-          <Button variant="ghost" onclick={() => leave(g)}>Leave</Button>
-        </div>
-        {#if inviteCodes[g.id]}
-          <p class="invite">
-            Invite code <code>{inviteCodes[g.id]}</code> — copied to clipboard, valid 7 days.
-          </p>
+      <section>
+        <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
+        {#if on.length}
+          <ul class="tiles">
+            {#each on as f (f.account_id)}
+              <li class="tile">
+                <FriendMark friend={f} size={38} />
+                <div class="text">
+                  {@render who(f)}
+                  <span class="where">
+                    {PLACE[f.place!]}{#if f.since}<small>{since(f)}</small>{/if}
+                  </span>
+                </div>
+                {@render bell(f)}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="dim">{browse.values.q ? "Nobody by that name." : "Nobody."}</p>
         {/if}
-        <ul>
-          {#each g.members as m (m.username)}
-            <li>{m.username}{m.is_owner ? " 👑" : ""}</li>
-          {/each}
-        </ul>
-      </div>
-    {/each}
-  {/if}
-{/if}
+      </section>
 
-{#if friendsStore.error}
-  <p class="error">{friendsStore.error}</p>
-{/if}
+      {#if off.length}
+        <section>
+          <h2 class="label">Offline <span class="n">{off.length}</span></h2>
+          <ul class="rows">
+            {#each off as f (f.account_id)}
+              <li>
+                <FriendMark friend={f} size={24} />
+                {@render who(f)}
+                {#if f.last_seen}<small class="seen">{seen(f, now)}</small>{/if}
+                {@render bell(f)}
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
+  {/if}
+
+  {#if SHOW_UNRELEASED}
+    <div class="server"><ServerFriends /></div>
+  {/if}
+</div>
 
 <style>
-  .actions {
+  .page {
+    container-type: inline-size;
     display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
-    margin-bottom: 20px;
+    flex-direction: column;
+    gap: 14px;
   }
-
-  form {
-    display: flex;
-    gap: 6px;
-  }
-
-  .group {
-    margin-bottom: 12px;
-    max-width: 480px;
-  }
-
-  .group-head {
+  header {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-height: 36px;
   }
-
-  .group-name {
-    font-weight: 600;
+  h1,
+  p {
+    margin: 0;
   }
-
-  .spacer {
+  .grow {
     flex: 1;
   }
-
-  .invite {
-    font-size: 13px;
-    color: var(--text-dim);
+  .small {
+    font-size: var(--text-small);
   }
-
-  .invite code {
-    color: var(--accent);
-    font-size: 14px;
+  .late {
+    color: var(--warn);
   }
-
+  .search {
+    width: min(100%, 280px);
+  }
+  h2 {
+    margin: 0 0 8px;
+  }
+  .n {
+    margin-left: 4px;
+    font-family: var(--font-mono);
+    letter-spacing: 0;
+    color: var(--text-faint);
+  }
   ul {
-    margin: 8px 0 0;
-    padding-left: 20px;
-    color: var(--text-dim);
-  }
-
-  .friend-list {
     list-style: none;
-    margin: 0 0 20px;
+    margin: 0;
     padding: 0;
-    max-width: 320px;
+    display: grid;
   }
-
-  .friend-list li {
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+  }
+  .tile {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 8px 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .who {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .who b,
+  .who small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Short of room, the handle gives way first. */
+  .who small {
+    flex-shrink: 1000;
+  }
+  .who b {
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  small {
+    font-size: var(--text-small);
+    color: var(--text-faint);
+  }
+  .where {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: var(--text-small);
+    color: var(--text-dim);
+  }
+  .rows {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    column-gap: 22px;
+  }
+  .rows li {
+    display: flex;
+    align-items: center;
     gap: 10px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--border);
+    min-width: 0;
+    height: 36px;
+    border-bottom: 1px solid var(--border-soft);
+    content-visibility: auto;
+    contain-intrinsic-height: 36px;
   }
-
-
-  h2 {
-    font-size: 16px;
-    margin: 24px 0 2px;
+  .rows b {
+    font-weight: var(--weight-normal);
+    color: var(--text-dim);
   }
-
-  .hint {
-    margin: 0 0 12px;
-    font-size: 13px;
+  .seen {
+    flex: none;
+  }
+  .bell {
+    all: unset;
+    box-sizing: border-box;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    color: var(--text-faint);
+  }
+  .bell:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .bell.on {
+    color: var(--accent);
+  }
+  .bell:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  .server {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
   }
 </style>

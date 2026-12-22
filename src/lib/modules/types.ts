@@ -51,6 +51,9 @@ export interface NavEntry {
    *  with what runs alongside the game (the Session Log, Discord, Text
    *  Patching). Default: the game tools. */
   section?: "news" | "companion";
+  /** A count at the row's end (friends online); read reactively, so it may
+   *  read a store. `null` = none. */
+  badge?: () => number | null;
 }
 
 /** A section a module contributes to the Me page — the unified place for

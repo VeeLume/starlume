@@ -9,7 +9,8 @@
 //! # Online-policy contract — READ THIS
 //!
 //! Every method that touches the network ([`DossierService::refresh_blueprints`],
-//! [`DossierService::refresh_inventory`], [`DossierService::refresh_standing`]) is ToS-grey and **must** be called only after the shell has passed the gate
+//! [`DossierService::refresh_inventory`], [`DossierService::refresh_standing`],
+//! [`friends::FriendsReader::read`]) is ToS-grey and **must** be called only after the shell has passed the gate
 //! `AppState::require_unofficial("<feature>")`. This crate cannot see settings, so it
 //! cannot gate itself — the gate lives at the call site, exactly like
 //! mod-langpatch's pack fetch behind `require_online()`. The cached reads
@@ -18,7 +19,9 @@
 //!
 //! # Posture
 //!
-//! Reads are **manual or startup-only, never polled** (the dossier posture).
+//! Reads are **manual or startup-only, never polled** (the dossier posture),
+//! with one exception: who of your friends is online ([`friends`]), which the
+//! backend tells only when asked.
 //! `refresh_*` mints a fresh launcher session (always on the live servers,
 //! `Env::Live`, whichever channel the launcher was last on: account data
 //! lives there), does one query, and drops the
@@ -30,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod friends;
 pub mod inventory;
 pub mod launcher;
 pub mod standing;

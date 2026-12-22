@@ -6,6 +6,7 @@
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { moduleRegistry } from "$lib/modules/registry";
   import { settingsStore, loadSettings } from "$lib/state/settings.svelte";
+  import { loadScFriends, watchScFriends } from "$lib/state/scfriends.svelte";
   import { authStore, loadAuth, listenForAuthChanges } from "$lib/state/auth.svelte";
   import { scStore, loadSc } from "$lib/state/sc.svelte";
   import { loadStatus, ensureChannel, refreshBuildsIfShown } from "$lib/state/data.svelte";
@@ -17,7 +18,7 @@
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
   import { Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
-  import { House, Layers, Library, Newspaper, Settings, Users } from "lucide-svelte";
+  import { House, Layers, Library, Newspaper, Settings } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import { checkForUpdates } from "$lib/updater";
@@ -62,15 +63,16 @@
   // Four groups, divided: what's going on (Home, News, and module pages
   // in the `news` section: the dev tracker, Plans), the game tools
   // (registry order), what runs alongside the game (the `companion`
-  // section: Session Log, Discord, Text Patching), then Friends + Catalogs
-  // (shell-level). Friends and
-  // Catalogs are unreleased. Kit NavItems — the shell owns active-state
+  // section: Session Log, Friends, Discord, Text Patching), then Catalogs
+  // (shell-level, unreleased). Kit NavItems — the shell owns active-state
   // matching; rows render through the rail's `item` snippet below.
   const moduleNav = $derived(
     moduleRegistry
       .filter((d) => settingsStore.current?.enabled_modules.includes(d.id))
       .flatMap((d) => d.nav ?? []),
   );
+  /** A module's count at the end of its row (friends online), by path. */
+  const navBadge = $derived(new Map(moduleNav.map((e) => [e.href, e.badge?.() ?? null])));
   const navGroups: NavGroup[] = $derived(
     [
       [
@@ -87,7 +89,6 @@
       ],
       SHOW_UNRELEASED
         ? [
-            { path: "/friends", label: "Friends", icon: Users },
             { path: "/data", label: "Catalogs", icon: Library },
           ]
         : [],
@@ -125,6 +126,12 @@
       img: null,
       muted: true,
     };
+  });
+
+  // Who is online: the sidebar's count (a local read; the checks run Rust-side).
+  const friendsOn = $derived(settingsStore.current?.enabled_modules.includes("friends") ?? false);
+  $effect(() => {
+    if (!bare && friendsOn) return watchScFriends();
   });
 
   onMount(() => {
@@ -191,6 +198,7 @@
     void syncNotifications();
     void syncActivities();
     void hydrateData();
+    if (friendsOn) void loadScFriends();
   }}
 />
 
@@ -226,6 +234,7 @@
     {/snippet}
     {#snippet item({ item: nav, active, showLabels })}
       {@const Icon = nav.icon}
+      {@const count = navBadge.get(nav.path)}
       <a
         href={nav.path}
         class="nav-row"
@@ -236,6 +245,7 @@
       >
         {#if Icon}<Icon size={16} />{/if}
         {#if showLabels}<span class="truncate">{nav.label}</span>{/if}
+        {#if count}<span class="nav-count">{count}</span>{/if}
       </a>
     {/snippet}
     {#snippet footer({ showLabels })}
@@ -333,6 +343,23 @@
     justify-content: center;
     width: 40px;
     padding: 0;
+  }
+
+  .nav-count {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    color: var(--good);
+  }
+  /* On the icon rail the count sits on the icon's corner. */
+  .icon-only {
+    position: relative;
+  }
+  .icon-only .nav-count {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    font-size: var(--text-badge);
   }
 
   .avatar-fallback {

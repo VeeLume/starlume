@@ -136,6 +136,13 @@ pub struct AppSettings {
     /// to the Discord app, which publishes it: a network call, so it also
     /// needs `online_enabled`. Off by default.
     pub presence: PresenceSettings,
+    /// Friends: how often to ask who is online while the window can be seen,
+    /// in minutes. Default 5. Held to a sane range where it is used
+    /// (`scfriends.rs`).
+    pub friends_visible_minutes: u32,
+    /// The same while Starlume is minimized or in the tray, where it asks
+    /// only if a friend has notifications on. Default 15.
+    pub friends_hidden_minutes: u32,
     /// The overlay over the game (`overlay.rs`, decision 01a20c94): one
     /// click-through window shown while Star Citizen can be seen, closed
     /// when the game ends. Default OFF. Its page is the sidebar's Overlay.
@@ -248,6 +255,8 @@ impl Default for AppSettings {
             session_capture: false,
             session_capture_budget_mb: default_capture_budget(),
             presence: PresenceSettings::default(),
+            friends_visible_minutes: 5,
+            friends_hidden_minutes: 15,
             overlay_enabled: false,
             overlay_keep_beside: true,
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
@@ -296,6 +305,11 @@ pub(crate) const GRPC_FEATURES: &[(&str, &str, &str)] = &[
         "standing",
         "Reputation and completed contracts",
         "Read your reputation with each faction and which contracts you have completed from CIG's backend, so Contracts can show what is open to you.",
+    ),
+    (
+        "friends",
+        "Friends online",
+        "Read your in-game friends list and who of them is online from CIG's backend, checked every few minutes.",
     ),
 ];
 
@@ -416,6 +430,7 @@ pub(crate) fn update_settings(
     crate::patchnotes::nudge();
     crate::commlinks::nudge();
     crate::uex::nudge();
+    crate::scfriends::nudge();
     // Start or stop the telemetry reader with its opt-in.
     crate::telemetry::sync(&app);
     // Start or stop the Game.log watcher with its opt-in.
