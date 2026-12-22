@@ -208,11 +208,7 @@ pub fn notify(app: &AppHandle, n: Notification) {
 
     // Native OS toast when nobody can see the in-app one (window hidden or
     // minimized — companion mode). User-toggleable, default on.
-    let window_visible = app
-        .get_webview_window("main")
-        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
-        .unwrap_or(false);
-    if window_visible {
+    if crate::window::is_shown(app) {
         return;
     }
     let native_enabled = app
