@@ -56,6 +56,7 @@ mod presence;
 mod sc;
 mod session;
 mod session_names;
+mod session_ships;
 mod settings;
 mod ships;
 mod state;

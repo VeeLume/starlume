@@ -5,7 +5,6 @@ import type {
   EntryKind,
   Session,
   SessionNames,
-  SessionSummary,
   WalletChange,
 } from "$lib/bindings";
 import {
@@ -22,10 +21,9 @@ import {
   sessionLength,
   signed,
   signedAuec,
-  stretchOf,
-  summaryParts,
   tally,
   unanswered,
+  walletAt,
   walletLine,
   type LogRow,
 } from "./model";
@@ -726,6 +724,15 @@ describe("walletLine", () => {
     expect(line.ticks[1].pos).toBeLessThanOrEqual(0.7);
   });
 
+  it("reads the balance held at a moment", () => {
+    const s = session([], [change(T0 + 30 * MIN, 125_000, 100_000, null)], {
+      live: false,
+      ended_at: T0 + 60 * MIN,
+    });
+    expect(walletAt(s, T0, 0.25, 36)).toMatchObject({ value: 125_000, dot: { x: 0.25 }, when: clock(T0 + 15 * MIN) });
+    expect(walletAt(s, T0, 0.75, 36)).toMatchObject({ value: 100_000, dot: { y: 34 / 36 } });
+  });
+
   it("says now on a running session's last tick", () => {
     const line = walletLine(session([]), T0 + 30 * MIN, 300, 36)!;
     expect(line.ticks.at(-1)?.label).toBe(`now ${clock(T0 + 30 * MIN)}`);
@@ -733,52 +740,9 @@ describe("walletLine", () => {
 });
 
 describe("history", () => {
-  const summary: SessionSummary = {
-    id: "2026-11-13T16-10-48.019Z",
-    started_at: T0,
-    ended_at: T0 + 115 * MIN,
-    channel: "LIVE",
-    branch: "sc-alpha-4.10.0",
-    build: "13165946",
-    sources: { log: true, telemetry: true },
-    shards: ["pub_euw1b_13165946_100"],
-    entries: 47,
-    missions_completed: 1,
-    ships_destroyed: 0,
-    ships_lost: 0,
-    opening_balance: 125_000,
-    latest_balance: 100_000,
-    net: -25_000,
-  };
-
-  it("gives a session's facts one at a time", () => {
-    expect(summaryParts(summary)).toEqual(["1 h 55 min", "1 mission completed", "1 shard"]);
-    expect(summaryParts({ ...summary, missions_completed: 0, shards: [] })).toEqual(["1 h 55 min"]);
-    expect(summaryParts({ ...summary, ships_destroyed: 12, ships_lost: 1, shards: [] })).toEqual([
-      "1 h 55 min",
-      "1 mission completed",
-      "12 kills",
-      "1 ship lost",
-    ]);
-  });
-
   it("says which source a session lacks", () => {
     expect(missingSources({ log: true, telemetry: true })).toBeNull();
     expect(missingSources({ log: false, telemetry: true })).toBe("telemetry only");
     expect(missingSources({ log: true, telemetry: false })).toBe("Game.log only");
-  });
-
-  it("sums the sessions of the last days", () => {
-    const DAY = 24 * 60 * MIN;
-    const now = T0 + 3 * DAY;
-    const old = { ...summary, started_at: T0 - 6 * DAY, ended_at: T0 - 6 * DAY + 30 * MIN };
-    const open = { ...summary, started_at: T0 + 2 * DAY, ended_at: null, missions_completed: 2, net: 40_000 };
-    expect(stretchOf([open, summary, old], now)).toEqual({
-      sessions: 2,
-      played: 115 * MIN,
-      missions: 3,
-      net: 15_000,
-    });
-    expect(stretchOf([], now)).toEqual({ sessions: 0, played: 0, missions: 0, net: 0 });
   });
 });

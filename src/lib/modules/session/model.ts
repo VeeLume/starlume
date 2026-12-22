@@ -19,9 +19,9 @@ import type {
   Session,
   SessionNameQuery,
   SessionNames,
-  SessionSummary,
   WalletChange,
 } from "$lib/bindings";
+import type { Reading } from "./GraphTip.svelte";
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -1177,6 +1177,8 @@ export interface WalletLine {
   /** The opening balance's height. */
   base: number;
   ticks: Tick[];
+  /** A balance's height in the box. */
+  yOf: (balance: number) => number;
 }
 
 /** A round time near the middle of the span, when one exists. */
@@ -1224,7 +1226,21 @@ export function walletLine(
   const middle = middleTick(start, end);
   if (middle) ticks.push(middle);
   ticks.push({ label: session.live ? `now ${clock(end)}` : clock(end), pos: 1 });
-  return { step, area: `${step} V${base} H0 Z`, base, ticks };
+  return { step, area: `${step} V${base} H0 Z`, base, ticks, yOf: y };
+}
+
+/** The balance at a share of the line's width, for the tip on it. */
+export function walletAt(session: Session, now: number, pos: number, height: number): Reading | null {
+  const line = walletLine(session, now, 1000, height);
+  if (!line) return null;
+  const { changes, opening, latest } = session.wallet;
+  const start = session.started_at;
+  const end = Math.max(session.ended_at ?? (session.live ? now : session.last_activity_at), start + 1);
+  const at = start + pos * (end - start);
+  const value =
+    changes.findLast((c) => c.at <= at)?.to ?? changes[0]?.from ?? opening?.balance ?? latest?.balance;
+  if (value == null) return null;
+  return { value, when: clock(at), dot: { x: pos, y: line.yOf(value) / height } };
 }
 
 // ── History ─────────────────────────────────────────────────────────────────
@@ -1235,44 +1251,4 @@ export function missingSources(sources: { log: boolean; telemetry: boolean }): s
   if (!sources.log) return "telemetry only";
   if (!sources.telemetry) return "Game.log only";
   return null;
-}
-
-/** A history row's quiet facts, each its own element. */
-export function summaryParts(s: SessionSummary): string[] {
-  const parts = [duration(sessionLength(s, s.started_at))];
-  if (s.missions_completed > 0) {
-    parts.push(`${count(s.missions_completed, "mission")} completed`);
-  }
-  if (s.ships_destroyed > 0) parts.push(count(s.ships_destroyed, "kill"));
-  if (s.ships_lost > 0) parts.push(`${count(s.ships_lost, "ship")} lost`);
-  if (s.shards.length > 0) parts.push(count(s.shards.length, "shard"));
-  return parts;
-}
-
-/** What the filed sessions of the last days add up to (Home's card). */
-export interface Stretch {
-  sessions: number;
-  /** Time played, in ms. */
-  played: number;
-  missions: number;
-  /** The balance's change over those sessions. */
-  net: number;
-}
-
-/** The sessions started in the `days` before `now`, summed. */
-export function stretchOf(
-  history: Pick<SessionSummary, "started_at" | "ended_at" | "missions_completed" | "net">[],
-  now: number,
-  days = 7,
-): Stretch {
-  const from = now - days * 86_400_000;
-  const out: Stretch = { sessions: 0, played: 0, missions: 0, net: 0 };
-  for (const s of history) {
-    if (s.started_at < from || s.started_at > now) continue;
-    out.sessions += 1;
-    out.played += Math.max(0, (s.ended_at ?? s.started_at) - s.started_at);
-    out.missions += s.missions_completed;
-    out.net += s.net;
-  }
-  return out;
 }

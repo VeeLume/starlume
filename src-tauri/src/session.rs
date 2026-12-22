@@ -42,8 +42,9 @@
 //!   [`CHECKPOINT_EVERY`] and on exit. The log can rebuild its own half
 //!   after a restart; the telemetry half (the wallet) exists nowhere else.
 //!
-//! **Retention:** the newest [`HISTORY_CAP`] sessions; older files are
-//! deleted when a session is filed.
+//! **Retention:** the newest [`HISTORY_CAP`] sessions, the newest
+//! [`CAPTURE_CAP`] with their capture; the rest is deleted when a session
+//! is filed.
 //!
 //! **Reading a past session again** ([`session_reread`]): a newer reader
 //! finds more in an old log. The session's log is found by its first lines
@@ -76,7 +77,10 @@ pub(crate) const MODULE_ID: &str = "session";
 pub(crate) const SESSION_CHANGED_EVENT: &str = "session:changed";
 
 /// Most finished sessions kept on disk.
-const HISTORY_CAP: usize = 100;
+const HISTORY_CAP: usize = 1000;
+/// Captures kept (the newest sessions'): a stream recording is megabytes
+/// where a session is some 40 KB.
+const CAPTURE_CAP: usize = 100;
 /// The least time between two writes of the live session.
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(60);
 /// How much of a seed is remembered to recognise a batch it already held.
@@ -94,6 +98,9 @@ struct SessionChange {
 /// The sessions directory.
 struct Store {
     dir: PathBuf,
+    /// Sessions kept ([`HISTORY_CAP`]), and how many of them keep their
+    /// capture ([`CAPTURE_CAP`]).
+    keep: (usize, usize),
 }
 
 fn write_compact<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -106,6 +113,7 @@ impl Store {
     fn at_data_root() -> Self {
         Self {
             dir: app_kit::app_data_root().join("sessions"),
+            keep: (HISTORY_CAP, CAPTURE_CAP),
         }
     }
 
@@ -166,9 +174,29 @@ impl Store {
         mod_session::is_session_id(id).then(|| self.dir.join(format!("{id}.capture")))
     }
 
-    /// The kept sessions, newest first.
+    /// The kept sessions, newest first. One whose digest an older version
+    /// built (or none did) gets it from its file, once.
     fn index(&self) -> Vec<SessionSummary> {
-        app_kit::load_json(&self.index_path())
+        let mut index: Vec<SessionSummary> = app_kit::load_json(&self.index_path());
+        let mut rebuilt = false;
+        for summary in &mut index {
+            if summary.digest.rev >= mod_session::DIGEST_REV {
+                continue;
+            }
+            // An unreadable file keeps an empty digest and is not read again.
+            summary.digest = self.get(&summary.id).map_or_else(
+                || mod_session::Digest {
+                    rev: mod_session::DIGEST_REV,
+                    ..Default::default()
+                },
+                |s| s.digest(),
+            );
+            rebuilt = true;
+        }
+        if rebuilt && let Err(e) = write_compact(&self.index_path(), &index) {
+            tracing::warn!("could not keep the session digests: {e}");
+        }
+        index
     }
 
     fn get(&self, id: &str) -> Option<Session> {
@@ -192,11 +220,15 @@ impl Store {
         index.retain(|s| s.id != session.id);
         index.push(session.summary());
         index.sort_by_key(|s| std::cmp::Reverse(s.started_at));
-        for dropped in index.drain(HISTORY_CAP.min(index.len())..) {
+        for dropped in index.drain(self.keep.0.min(index.len())..) {
             if let Some(old) = self.session_path(&dropped.id) {
                 let _ = std::fs::remove_file(old);
             }
-            if let Some(capture) = self.capture_dir(&dropped.id) {
+        }
+        for old in index.iter().skip(self.keep.1) {
+            if let Some(capture) = self.capture_dir(&old.id)
+                && capture.is_dir()
+            {
                 let _ = std::fs::remove_dir_all(capture);
             }
         }
@@ -599,6 +631,9 @@ pub struct SessionStateView {
     /// The live session, or the last one seen in this run of the app.
     /// While a replay runs (dev builds), the replayed session.
     pub current: Option<Session>,
+    /// `current` as the history will list it, while it is live: the sums
+    /// over a timeframe count the running session too.
+    pub current_summary: Option<SessionSummary>,
     /// The replay that stands in for the live session, if one runs.
     pub replay: Option<ReplayView>,
 }
@@ -651,12 +686,18 @@ pub(crate) async fn session_state(app: AppHandle) -> SessionStateView {
         log_enabled: gates.log,
         telemetry_enabled: gates.telemetry,
         current: HOST.lock().unwrap().reducer.current().cloned(),
+        current_summary: None,
         replay: None,
     };
     if let Some(r) = REPLAY.lock().unwrap().as_ref() {
         view.current = Some(r.shown.clone());
         view.replay = Some(r.view());
     }
+    view.current_summary = view
+        .current
+        .as_ref()
+        .filter(|s| s.live)
+        .map(Session::summary);
     view
 }
 
@@ -1070,6 +1111,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store {
             dir: dir.path().join("sessions"),
+            keep: (6, 4),
         };
         (dir, store)
     }
@@ -1161,14 +1203,16 @@ mod tests {
     fn the_history_keeps_the_newest_sessions_and_deletes_the_rest() {
         let (_dir, store) = store();
         let template = finished(13);
-        for i in 0..(HISTORY_CAP as i64 + 3) {
+        let (sessions, captures) = store.keep;
+        for i in 0..(sessions as i64 + 3) {
             let mut session = template.clone();
             session.started_at += i * 86_400_000;
             session.id = mod_session::session_id(session.started_at);
+            std::fs::create_dir_all(store.capture_dir(&session.id).unwrap()).unwrap();
             store.file(&session).unwrap();
         }
         let index = store.index();
-        assert_eq!(index.len(), HISTORY_CAP);
+        assert_eq!(index.len(), sessions);
         assert!(
             index.windows(2).all(|w| w[0].started_at > w[1].started_at),
             "newest first"
@@ -1177,10 +1221,32 @@ mod tests {
         let files = std::fs::read_dir(&store.dir).unwrap().count();
         assert_eq!(
             files,
-            HISTORY_CAP + 2,
-            "the sessions, the index and the runs"
+            sessions + captures + 2,
+            "the sessions, the newest ones' captures, the index and the runs"
         );
-        assert_eq!(store.runs().len(), HISTORY_CAP, "the runs of the kept ones");
+        assert!(
+            index
+                .iter()
+                .take(captures)
+                .all(|s| store.capture_dir(&s.id).unwrap().is_dir()),
+            "the newest keep their capture"
+        );
+        assert_eq!(store.runs().len(), sessions, "the runs of the kept ones");
+    }
+
+    #[test]
+    fn a_history_from_before_the_digests_gets_them_from_its_files() {
+        let (_dir, store) = store();
+        let session = finished(13);
+        store.file(&session).unwrap();
+        let mut old = store.index();
+        old[0].digest = mod_session::Digest::default();
+        write_compact(&store.index_path(), &old).unwrap();
+
+        assert_eq!(store.index()[0].digest, session.digest());
+        // Kept: the next read finds it built, with the file gone too.
+        std::fs::remove_file(store.session_path(&session.id).unwrap()).unwrap();
+        assert_eq!(store.index()[0].digest, session.digest());
     }
 
     fn live_host() -> Host {

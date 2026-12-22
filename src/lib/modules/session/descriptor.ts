@@ -26,5 +26,5 @@ export const sessionModule: ModuleDescriptor = {
     component: Setup,
   },
   nav: [{ href: "/session", label: "Session Log", icon: History, section: "companion" }],
-  homeCards: [{ id: "now", title: "Session", component: HomeCard, href: "/session" }],
+  homeCards: [{ id: "now", title: "Session", component: HomeCard, frameless: true }],
 };

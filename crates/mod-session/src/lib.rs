@@ -33,12 +33,14 @@
 //! Later consumers of the same model (Discord presence, a star-map trail,
 //! friends' presence) read it; none of them is built here.
 
+pub mod digest;
 pub mod model;
 pub mod names;
 pub mod reducer;
 pub mod time;
 pub mod wallet;
 
+pub use digest::{ContractTally, DIGEST_REV, Digest, MoneyCause, MoneyFlow, ShipTime};
 pub use model::{
     BalanceSample, Cause, ContractRun, Entry, EntryKind, MAX_TIMELINE, MAX_WALLET_CHANGES,
     MissionOutcome, RequestOutcome, Session, SessionSummary, ShardStay, Source, Sources, Wallet,
