@@ -32,6 +32,11 @@ pub struct Inputs {
     /// Parts you hold that are free to fit (not on a ship, not rented), by
     /// item GUID.
     pub parts: HashMap<String, Vec<HeldPart>>,
+    /// Every copy you own, by item GUID, also the ones fitted, worn or aboard
+    /// a ship: what an item plan counts.
+    pub owned: HashMap<String, u32>,
+    /// What an item plan's item can be had from, by plan id.
+    pub items: HashMap<String, PartFacts>,
     /// By saved loadout id.
     pub loadouts: HashMap<String, LoadoutFacts>,
     /// By blueprint GUID.
@@ -76,7 +81,7 @@ pub enum ShipRead {
     NotOwned,
 }
 
-/// One part the loadout swaps in.
+/// One part a loadout swaps in, or the item of an item plan.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartFacts {
     pub item: String,
@@ -90,6 +95,8 @@ pub struct PartFacts {
     pub market: Option<MarketOffer>,
     /// Where it drops in containers placed on the map, when anywhere.
     pub loot: Option<LootOffer>,
+    /// The missions that hand it out: how it is had when nothing above does.
+    pub rewards: Vec<Grant>,
 }
 
 /// Where a part drops: the best container fill and how widely it spreads.
@@ -456,6 +463,7 @@ pub enum PlanKind {
     Rank,
     Mission,
     Blueprint,
+    Item,
     Unknown,
 }
 
@@ -514,6 +522,17 @@ pub struct PlanBoard {
     /// The crafts in it: one for a craft plan, each entry of a project,
     /// none for a loadout.
     pub crafts: Vec<PlanCraft>,
+    /// An item plan's count; `None` for every other kind.
+    pub item: Option<PlanItem>,
+}
+
+/// How many of its item an item plan wants, and how many you own towards it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct PlanItem {
+    pub count: u32,
+    pub have: u32,
 }
 
 /// One craft of a plan, with the minimum quality of each material.
@@ -587,6 +606,9 @@ pub struct PartChoice {
     pub chosen: Option<PartSource>,
     /// The sources it has, in the panel's order (Store, Market, Craft).
     pub options: Vec<SourceOption>,
+    /// The quickest mission that hands it out: where it comes from while
+    /// nothing is chosen.
+    pub mission: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -625,9 +647,12 @@ fn sources_of(part: &PartFacts, inputs: &Inputs) -> Vec<PartSource> {
 /// The source a part is taken from: its own choice, else the preferred
 /// one, else a shop, a craft, the market, loot, in that order (a shop
 /// before a craft keeps what plans did before there was a choice; loot is
-/// luck, so it comes last).
+/// luck, so it comes last). A blueprint you do not own and no mission grants
+/// is a dead end: the craft comes after everything else.
 fn choose(state: &PlansState, part: &PartFacts, inputs: &Inputs) -> Option<PartSource> {
     let has = sources_of(part, inputs);
+    let recipe = part.blueprint.as_ref().and_then(|b| inputs.recipes.get(b));
+    let dead_end = recipe.is_some_and(|r| !r.owned && r.grants.is_empty());
     state
         .sources
         .get(&part.item)
@@ -642,8 +667,41 @@ fn choose(state: &PlansState, part: &PartFacts, inputs: &Inputs) -> Option<PartS
                 PartSource::Loot,
             ]
             .into_iter()
+            .filter(|s| !(dead_end && *s == PartSource::Craft))
             .find(|s| has.contains(s))
         })
+        .or_else(|| dead_end.then_some(PartSource::Craft))
+}
+
+/// Where an item plan's item is taken from. `None`: from the mission that
+/// hands it out, or nowhere. The mission is sure, so it goes before a drop
+/// and before a blueprint you do not own, unless either was asked for.
+fn choose_item(state: &PlansState, item: &PartFacts, inputs: &Inputs) -> Option<PartSource> {
+    let source = choose(state, item, inputs)?;
+    if item.rewards.is_empty()
+        || state.prefer == source
+        || state.sources.get(&item.item) == Some(&source)
+    {
+        return Some(source);
+    }
+    let sure = match source {
+        PartSource::Store | PartSource::Market => true,
+        PartSource::Loot => false,
+        PartSource::Craft => item
+            .blueprint
+            .as_ref()
+            .and_then(|b| inputs.recipes.get(b))
+            .is_some_and(|r| r.owned),
+    };
+    sure.then_some(source)
+}
+
+/// The quickest mission that hands an item out.
+fn quickest(rewards: &[Grant]) -> Option<&Grant> {
+    let minutes = |g: &Grant| g.time.map_or(f32::INFINITY, |t| t.minutes);
+    rewards
+        .iter()
+        .min_by(|a, b| minutes(a).total_cmp(&minutes(b)))
 }
 
 /// One craft a plan wants: a craft project, or a loadout part only a
@@ -739,6 +797,48 @@ struct LoadoutWork<'a> {
     parked: bool,
 }
 
+/// An item plan: what you own towards it, and the copies still to get.
+struct ItemWork<'a> {
+    plan: &'a str,
+    facts: &'a PartFacts,
+    count: PlanItem,
+    parts: Vec<Part<'a>>,
+}
+
+/// One more of a part a plan crafts, at the quality the recipe aims for.
+fn want_craft<'a>(
+    crafts: &mut Vec<Craft<'a>>,
+    plan: &'a str,
+    blueprint: &'a str,
+    recipe: &'a RecipeFacts,
+) {
+    match crafts
+        .iter_mut()
+        .find(|c| c.plan == plan && c.blueprint == blueprint)
+    {
+        Some(c) => {
+            c.count += 1;
+            c.left += 1;
+        }
+        None => crafts.push(Craft {
+            plan,
+            blueprint,
+            recipe,
+            count: 1,
+            left: 1,
+            mins: recipe
+                .slots
+                .iter()
+                .map(|s| s.aim.max(s.min_quality))
+                .collect(),
+            quality: Some(0),
+            parked: false,
+            demands: Vec::new(),
+            slot_demand: vec![None; recipe.slots.len()],
+        }),
+    }
+}
+
 /// Derive every plan's steps, stages and figures, and the ledger across
 /// them. `ores` answers where a material can be ship-mined at a quality.
 pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> OreSites) -> Board {
@@ -755,6 +855,7 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
         .collect();
 
     let mut loadouts: Vec<LoadoutWork> = Vec::new();
+    let mut items: Vec<ItemWork> = Vec::new();
     let mut crafts: Vec<Craft> = Vec::new();
     let mut demands: Vec<Demand> = Vec::new();
     let mut used: HashMap<&str, Vec<u32>> = HashMap::new();
@@ -780,31 +881,7 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                     if let (Some(PartSource::Craft), Some(bp)) = (source, &part.blueprint)
                         && let Some(recipe) = inputs.recipes.get(bp)
                     {
-                        match crafts
-                            .iter_mut()
-                            .find(|c| c.plan == plan.id && c.blueprint == bp)
-                        {
-                            Some(c) => {
-                                c.count += 1;
-                                c.left += 1;
-                            }
-                            None => crafts.push(Craft {
-                                plan: &plan.id,
-                                blueprint: bp,
-                                recipe,
-                                count: 1,
-                                left: 1,
-                                mins: recipe
-                                    .slots
-                                    .iter()
-                                    .map(|s| s.aim.max(s.min_quality))
-                                    .collect(),
-                                quality: Some(0),
-                                parked: false,
-                                demands: Vec::new(),
-                                slot_demand: vec![None; recipe.slots.len()],
-                            }),
-                        }
+                        want_craft(&mut crafts, &plan.id, bp, recipe);
                     }
                     work.parts.push(Part {
                         facts: part,
@@ -821,6 +898,46 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                 for goal in &project.crafts {
                     crafts.extend(start_craft(plan, goal, inputs, &mut pool, &mut used));
                 }
+            }
+            Goal::Item(goal) => {
+                let Some(facts) = inputs.items.get(&plan.id) else {
+                    continue;
+                };
+                let mut have = 0;
+                let mut parts = Vec::new();
+                if !plan.parked {
+                    // Every copy you own counts, wherever it is, and none is
+                    // reserved: a loadout can still fit it, and the plan
+                    // stays done.
+                    have = goal
+                        .items
+                        .iter()
+                        .filter_map(|i| inputs.owned.get(i))
+                        .sum::<u32>()
+                        .min(goal.count);
+                    for _ in have..goal.count {
+                        let source = choose_item(state, facts, inputs);
+                        if let (Some(PartSource::Craft), Some(bp)) = (source, &facts.blueprint)
+                            && let Some(recipe) = inputs.recipes.get(bp)
+                        {
+                            want_craft(&mut crafts, &plan.id, bp, recipe);
+                        }
+                        parts.push(Part {
+                            facts,
+                            held: None,
+                            source,
+                        });
+                    }
+                }
+                items.push(ItemWork {
+                    plan: &plan.id,
+                    facts,
+                    count: PlanItem {
+                        count: goal.count,
+                        have,
+                    },
+                    parts,
+                });
             }
             Goal::Rank(_) | Goal::Mission(_) | Goal::Blueprint(_) | Goal::Unknown => {}
         }
@@ -875,31 +992,39 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
 
     // Fit and buy, per loadout.
     let mut fits: Vec<(PlanStep, u32)> = Vec::new();
-    let mut finds: Vec<PlanStep> = Vec::new();
+    // One step a plan and part nothing sells or makes: (step, count).
+    let mut finds: Vec<(PlanStep, u32)> = Vec::new();
     let mut buys: Vec<PlanStep> = Vec::new();
     let mut buy_lines: Vec<Vec<(String, u32)>> = Vec::new();
     let mut market: Option<(PlanStep, Vec<(String, u32)>)> = None;
     // One step per looted part, whichever plans want it: (step, count).
     let mut loots: Vec<(PlanStep, u32)> = Vec::new();
     let mut parts: Vec<PartChoice> = Vec::new();
-    for work in loadouts.iter().filter(|w| !w.parked) {
-        for (n, part) in work.parts.iter().enumerate() {
+    // A loadout's parts and an item plan's copies are had the same way; only
+    // a loadout has a ship to fit them on.
+    let wanted = loadouts
+        .iter()
+        .filter(|w| !w.parked)
+        .map(|w| (w.plan, &w.parts, Some(w.facts)))
+        .chain(items.iter().map(|w| (w.plan, &w.parts, None)));
+    for (plan, needs, ship) in wanted {
+        for part in needs {
             let facts = part.facts;
             if facts.fitted {
                 continue;
             }
             if part.held.is_none() {
-                note_part(&mut parts, work.plan, part, inputs);
+                note_part(&mut parts, plan, part, inputs);
             }
-            if let Some(at) = &part.held {
+            if let (Some(at), Some(ship)) = (&part.held, ship) {
                 // Two ports wanting the same part from the same place are
                 // one step, counted.
-                let id = format!("fit:{}:{}:{}", work.plan, facts.item, at.name);
+                let id = format!("fit:{plan}:{}:{}", facts.item, at.name);
                 if let Some((_, count)) = fits.iter_mut().find(|(s, _)| s.id == id) {
                     *count += 1;
                     continue;
                 }
-                let no_ship = work.facts.read == ShipRead::NotOwned;
+                let no_ship = ship.read == ShipRead::NotOwned;
                 fits.push((
                     PlanStep {
                         mission: None,
@@ -908,11 +1033,11 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                         kind: StepKind::Fit,
                         title: facts.name.clone(),
                         detail: if no_ship {
-                            format!("Waits on the ship: you own no {}", work.facts.ship)
+                            format!("Waits on the ship: you own no {}", ship.ship)
                         } else {
                             String::new()
                         },
-                        plans: vec![work.plan.to_owned()],
+                        plans: vec![plan.to_owned()],
                         blocked: no_ship,
                         at: Some(at.clone()),
                         seconds: None,
@@ -963,8 +1088,8 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                 let step = &mut buys[at];
                 step.cost = Some(step.cost.unwrap_or(0.0) + offer.price);
                 step.sources = step.sources.min(facts.offers.len() as u32);
-                if !step.plans.iter().any(|p| p == work.plan) {
-                    step.plans.push(work.plan.to_owned());
+                if !step.plans.iter().any(|p| p == plan) {
+                    step.plans.push(plan.to_owned());
                 }
                 match buy_lines[at]
                     .iter_mut()
@@ -1003,8 +1128,8 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                 });
                 step.cost = Some(step.cost.unwrap_or(0.0) + offer.price);
                 step.sources += offer.listings;
-                if !step.plans.iter().any(|p| p == work.plan) {
-                    step.plans.push(work.plan.to_owned());
+                if !step.plans.iter().any(|p| p == plan) {
+                    step.plans.push(plan.to_owned());
                 }
                 match lines.iter_mut().find(|(name, _)| *name == facts.name) {
                     Some((_, count)) => *count += 1,
@@ -1015,8 +1140,8 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                 match loots.iter_mut().find(|(s, _)| s.id == id) {
                     Some((step, count)) => {
                         *count += 1;
-                        if !step.plans.iter().any(|p| p == work.plan) {
-                            step.plans.push(work.plan.to_owned());
+                        if !step.plans.iter().any(|p| p == plan) {
+                            step.plans.push(plan.to_owned());
                         }
                     }
                     None => loots.push((
@@ -1027,7 +1152,7 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                             kind: StepKind::Loot,
                             title: facts.name.clone(),
                             detail: loot_detail(offer),
-                            plans: vec![work.plan.to_owned()],
+                            plans: vec![plan.to_owned()],
                             blocked: false,
                             at: Some(offer.at.clone()),
                             seconds: None,
@@ -1044,26 +1169,53 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                     )),
                 }
             } else if part.source.is_none() {
-                finds.push(PlanStep {
-                    mission: None,
-                    rep: None,
-                    id: format!("find:{}:{}:{n}", work.plan, facts.item),
-                    kind: StepKind::Find,
-                    title: format!("Find the {}", facts.name),
-                    detail: "No shop is known to sell it and no blueprint makes it".to_owned(),
-                    plans: vec![work.plan.to_owned()],
-                    blocked: false,
-                    at: None,
-                    seconds: None,
-                    seconds_from: None,
-                    cost: None,
-                    odds: None,
-                    sources: 0,
-                    after: Vec::new(),
-                    parts: 0,
-                    rocks: None,
-                    scu: 0.0,
-                });
+                let id = format!("find:{plan}:{}", facts.item);
+                if let Some((_, count)) = finds.iter_mut().find(|(s, _)| s.id == id) {
+                    *count += 1;
+                    continue;
+                }
+                // A mission that hands it out beats looking for it.
+                let mission = quickest(&facts.rewards);
+                finds.push((
+                    PlanStep {
+                        mission: mission.map(|m| StepMission {
+                            id: m.mission.clone(),
+                            title: m.title.clone(),
+                        }),
+                        rep: None,
+                        id,
+                        kind: if mission.is_some() {
+                            StepKind::Run
+                        } else {
+                            StepKind::Find
+                        },
+                        title: facts.name.clone(),
+                        detail: match mission {
+                            Some(m) => m.title.clone(),
+                            None => {
+                                "No shop is known to sell it and no blueprint makes it".to_owned()
+                            }
+                        },
+                        plans: vec![plan.to_owned()],
+                        blocked: false,
+                        at: mission.and_then(|m| {
+                            m.at.iter()
+                                .find(|w| w.site.is_some())
+                                .or(m.at.first())
+                                .cloned()
+                        }),
+                        seconds: mission.and_then(|m| m.time).map(RunTime::seconds),
+                        seconds_from: mission.and_then(|m| m.time).map(|t| t.from),
+                        cost: None,
+                        odds: None,
+                        sources: facts.rewards.len() as u32,
+                        after: Vec::new(),
+                        parts: 0,
+                        rocks: None,
+                        scu: 0.0,
+                    },
+                    1,
+                ));
             }
         }
     }
@@ -1087,8 +1239,11 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
         if let [(name, 1)] = lines.as_slice() {
             step.title = format!("Buy the {name}");
             step.detail = shop;
+        } else if let [(name, n)] = lines.as_slice() {
+            step.title = format!("Buy {n} × {name}");
+            step.detail = shop;
         } else {
-            step.title = format!("Buy {count} parts at {shop}");
+            step.title = format!("Buy {count} items at {shop}");
             let list: Vec<String> = lines
                 .iter()
                 .map(|(name, c)| format!("{c} × {name}"))
@@ -1103,8 +1258,10 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
         step.parts = count;
         if let [(name, 1)] = lines.as_slice() {
             step.title = format!("Buy the {name} from a player");
+        } else if let [(name, n)] = lines.as_slice() {
+            step.title = format!("Buy {n} × {name} from players");
         } else {
-            step.title = format!("Buy {count} parts from players");
+            step.title = format!("Buy {count} items from players");
             step.detail = and(&lines
                 .iter()
                 .map(|(name, c)| format!("{c} × {name}"))
@@ -1122,7 +1279,19 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
         push(step);
     }
 
-    finds.into_iter().for_each(&mut push);
+    for (mut step, count) in finds {
+        step.parts = count;
+        let what = match count {
+            1 => format!("the {}", step.title),
+            n => format!("{n} × {}", step.title),
+        };
+        step.title = if step.mission.is_some() {
+            format!("Earn {what} from a mission")
+        } else {
+            format!("Find {what}")
+        };
+        push(step);
+    }
 
     // Blueprints to earn: one step a blueprint, whichever plans want it.
     let mut earns: Vec<PlanStep> = Vec::new();
@@ -1480,6 +1649,10 @@ pub fn derive(state: &PlansState, inputs: &Inputs, ores: &dyn Fn(&str, u32) -> O
                         "This build has no such blueprint",
                     ),
                 },
+                Goal::Item(goal) => match items.iter().find(|w| w.plan == plan.id) {
+                    Some(work) => item_board(work, &mine),
+                    None => missing(PlanKind::Item, &goal.name, "This build has no such item"),
+                },
                 Goal::Unknown => missing(PlanKind::Unknown, "Plan", "Made by a newer Starlume"),
             };
             board.id = plan.id.clone();
@@ -1600,6 +1773,7 @@ fn note_part(parts: &mut Vec<PartChoice>, plan: &str, part: &Part, inputs: &Inpu
         plans: vec![plan.to_owned()],
         chosen: part.source,
         options,
+        mission: quickest(&facts.rewards).map(|m| m.title.clone()),
     });
 }
 
@@ -1633,6 +1807,7 @@ pub(crate) fn missing(kind: PlanKind, title: &str, note: &str) -> PlanBoard {
         parked: false,
         notes: String::new(),
         crafts: Vec::new(),
+        item: None,
     }
 }
 
@@ -1704,6 +1879,7 @@ fn loadout_board(work: &LoadoutWork, steps: &[&PlanStep]) -> PlanBoard {
         parked: false,
         notes: String::new(),
         crafts: Vec::new(),
+        item: None,
     }
 }
 
@@ -1861,6 +2037,41 @@ fn craft_board(progress: CraftProgress, steps: &[&PlanStep]) -> PlanBoard {
         parked: false,
         notes: String::new(),
         crafts: vec![progress.view],
+        item: None,
+    }
+}
+
+/// An item to own: one stage, done once you have as many as it wants.
+fn item_board(work: &ItemWork, steps: &[&PlanStep]) -> PlanBoard {
+    let PlanItem { count, have } = work.count;
+    let name = &work.facts.name;
+    let cost: f64 = steps.iter().filter_map(|s| s.cost).sum();
+    let mut tiles = vec![tile(format!("{have} of {count}"), "owned")];
+    if cost > 0.0 {
+        tiles.push(tile(auec_figure(cost), "aUEC to buy"));
+    }
+    tiles.push(open_tile(steps.len()));
+    let subtitle = format!("{count} to own");
+    PlanBoard {
+        id: String::new(),
+        kind: PlanKind::Item,
+        title: name.clone(),
+        name: match count {
+            1 => name.clone(),
+            _ => format!("{name}, {subtitle}"),
+        },
+        subtitle,
+        progress: have as f32 / count.max(1) as f32,
+        done: false,
+        missing: false,
+        waiting: false,
+        note: String::new(),
+        stages: stages(&[("Owned", (have, count))]),
+        tiles,
+        parked: false,
+        notes: String::new(),
+        crafts: Vec::new(),
+        item: Some(work.count),
     }
 }
 
@@ -1896,6 +2107,7 @@ fn blueprint_board(recipe: &RecipeFacts, steps: &[&PlanStep]) -> PlanBoard {
         parked: false,
         notes: String::new(),
         crafts: Vec::new(),
+        item: None,
     }
 }
 
@@ -1941,6 +2153,7 @@ fn project_board(crafts: Vec<CraftProgress>, steps: &[&PlanStep]) -> PlanBoard {
         parked: false,
         notes: String::new(),
         crafts: crafts.into_iter().map(|c| c.view).collect(),
+        item: None,
     }
 }
 
@@ -2388,7 +2601,7 @@ fn lower_first(text: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::model::{CraftGoal, LoadoutGoal, ProjectGoal};
+    use crate::model::{CraftGoal, ItemGoal, LoadoutGoal, ProjectGoal};
 
     pub(crate) fn at(name: &str) -> PlanPlace {
         PlanPlace {
@@ -2527,6 +2740,180 @@ pub(crate) mod tests {
         assert!(!step.blocked);
     }
 
+    /// A plan to own `count` of the item "a", which two records are.
+    fn item_state(count: u32) -> PlansState {
+        let mut state = PlansState::default();
+        state.add(
+            "",
+            Goal::Item(ItemGoal {
+                items: vec!["a".into(), "a-twin".into()],
+                name: "Part a".into(),
+                count,
+            }),
+        );
+        state
+    }
+
+    fn item(facts: PartFacts) -> Inputs {
+        let mut inputs = Inputs::default();
+        inputs.items.insert("p1".into(), facts);
+        inputs
+    }
+
+    fn sold(item: &str, price: f64) -> PartFacts {
+        PartFacts {
+            offers: vec![Offer {
+                shop: "Shop One".into(),
+                at: at("Town"),
+                price,
+            }],
+            ..part(item)
+        }
+    }
+
+    #[test]
+    fn an_item_plan_buys_what_you_do_not_own_yet() {
+        let mut inputs = item(sold("a", 500.0));
+        inputs.owned.insert("a-twin".into(), 1);
+        let board = derive(&item_state(3), &inputs, &no_ores);
+        assert_eq!(board.steps.len(), 1);
+        assert_eq!(board.steps[0].kind, StepKind::Buy);
+        assert_eq!(board.steps[0].title, "Buy 2 × Part a");
+        assert_eq!(board.steps[0].detail, "Shop One");
+        assert_eq!(board.steps[0].cost, Some(1000.0));
+        assert_eq!(board.parts[0].count, 2);
+        let plan = &board.plans[0];
+        assert_eq!(plan.kind, PlanKind::Item);
+        assert_eq!(plan.name, "Part a, 3 to own");
+        assert_eq!(plan.item, Some(PlanItem { count: 3, have: 1 }));
+        assert!(!plan.done);
+    }
+
+    #[test]
+    fn an_item_plan_is_done_once_you_own_it_and_leaves_the_copy_to_a_loadout() {
+        let mut state = item_state(1);
+        state.add(
+            "",
+            Goal::Loadout(LoadoutGoal {
+                loadout: "lo-1".into(),
+            }),
+        );
+        let mut inputs = loadout(vec![sold("a", 500.0)]);
+        inputs.items.insert("p1".into(), sold("a", 500.0));
+        inputs.owned.insert("a".into(), 1);
+        inputs.parts.insert(
+            "a".into(),
+            vec![HeldPart {
+                at: at("Depot One"),
+                count: 1,
+            }],
+        );
+        let board = derive(&state, &inputs, &no_ores);
+        assert!(board.plans[0].done);
+        assert_eq!(board.plans[0].progress, 1.0);
+        let kinds: Vec<StepKind> = board.steps.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [StepKind::Fit]);
+    }
+
+    #[test]
+    fn an_item_only_a_blueprint_makes_is_crafted_for_its_plan() {
+        let mut inputs = item(PartFacts {
+            blueprint: Some("bp-1".into()),
+            ..part("a")
+        });
+        inputs
+            .recipes
+            .insert("bp-1".into(), recipe(true, vec![slot("Metal", 2.0, 0)]));
+        inputs.stock = vec![stack("Metal", 500, 4.0)];
+        let board = derive(&item_state(2), &inputs, &no_ores);
+        assert_eq!(board.steps.len(), 1);
+        assert_eq!(board.steps[0].title, "Craft 2 × Widget");
+        assert_eq!(board.steps[0].plans, ["p1"]);
+    }
+
+    #[test]
+    fn an_item_only_missions_give_names_the_quickest_one() {
+        let grant = |id: &str, minutes: f32| Grant {
+            mission: id.into(),
+            title: format!("Mission {id}"),
+            at: vec![at("Outpost")],
+            time: Some(RunTime {
+                minutes,
+                from: TimeSource::Game,
+            }),
+            ..Grant::default()
+        };
+        let inputs = item(PartFacts {
+            rewards: vec![grant("slow", 40.0), grant("quick", 10.0)],
+            // A drop is luck: only taken when it is asked for.
+            loot: Some(LootOffer {
+                chance: 0.01,
+                at: at("Ruin"),
+                places: 1,
+            }),
+            ..part("a")
+        });
+        let mut looted = item_state(1);
+        looted.set_source("a", Some(PartSource::Loot));
+        let board = derive(&looted, &inputs, &no_ores);
+        assert_eq!(board.steps[0].kind, StepKind::Loot);
+
+        let board = derive(&item_state(1), &inputs, &no_ores);
+        assert_eq!(board.parts[0].chosen, None);
+        assert_eq!(board.parts[0].mission.as_deref(), Some("Mission quick"));
+        let step = &board.steps[0];
+        assert_eq!(step.kind, StepKind::Run);
+        assert_eq!(step.title, "Earn the Part a from a mission");
+        assert_eq!(step.detail, "Mission quick");
+        assert_eq!(step.mission.as_ref().unwrap().id, "quick");
+        assert_eq!(step.at, Some(at("Outpost")));
+    }
+
+    #[test]
+    fn a_blueprint_nothing_grants_is_the_last_way_to_get_an_item() {
+        let mut facts = PartFacts {
+            blueprint: Some("bp-1".into()),
+            loot: Some(LootOffer {
+                chance: 0.2,
+                at: at("Ruin"),
+                places: 1,
+            }),
+            ..part("a")
+        };
+        let kinds = |facts: &PartFacts, owned: bool| -> Vec<StepKind> {
+            let mut inputs = item(facts.clone());
+            inputs
+                .recipes
+                .insert("bp-1".into(), recipe(owned, Vec::new()));
+            derive(&item_state(1), &inputs, &no_ores)
+                .steps
+                .iter()
+                .map(|s| s.kind)
+                .collect()
+        };
+        assert_eq!(kinds(&facts, true), [StepKind::Craft]);
+        assert_eq!(kinds(&facts, false), [StepKind::Loot]);
+        facts.rewards = vec![Grant::default()];
+        assert_eq!(kinds(&facts, true), [StepKind::Craft]);
+        assert_eq!(kinds(&facts, false), [StepKind::Run]);
+        // Nothing else has it: the craft, waiting on its blueprint.
+        facts.rewards.clear();
+        facts.loot = None;
+        assert!(kinds(&facts, false).contains(&StepKind::Craft));
+    }
+
+    #[test]
+    fn a_bookmarked_item_asks_for_nothing_and_one_this_build_lacks_says_so() {
+        let mut state = item_state(1);
+        state.set_parked("p1", true);
+        let board = derive(&state, &item(sold("a", 500.0)), &no_ores);
+        assert!(board.steps.is_empty() && board.parts.is_empty());
+        assert!(!board.plans[0].done);
+        let board = derive(&item_state(1), &Inputs::default(), &no_ores);
+        assert!(board.plans[0].missing);
+        assert_eq!(board.plans[0].title, "Part a");
+    }
+
     #[test]
     fn one_held_copy_serves_one_port_and_the_second_is_bought() {
         let mut second = part("a");
@@ -2565,7 +2952,7 @@ pub(crate) mod tests {
         b.offers = offer(21_300.0);
         let board = derive(&loadout_state(), &loadout(vec![a.clone(), a, b]), &no_ores);
         assert_eq!(board.steps.len(), 1);
-        assert_eq!(board.steps[0].title, "Buy 3 parts at Shop One");
+        assert_eq!(board.steps[0].title, "Buy 3 items at Shop One");
         assert_eq!(board.steps[0].detail, "2 × Part a and 1 × Part b");
         assert_eq!(board.steps[0].cost, Some(61_300.0));
     }

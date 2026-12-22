@@ -3,7 +3,8 @@
   // Catalog", 2026-12-22). One field scopes the list by group and shelf,
   // then searches; the source filter is also the key to the icons in the
   // rows. Colourways fold into one row that opens them below itself; an item
-  // opens beside the list and closes with ✕ or Esc. Reference data, so the
+  // opens beside the list and closes with ✕ or Esc. Plan and Bookmark end every
+  // item's row and the opened item's header. Reference data, so the
   // page is the app's own; what you hold and which blueprints you own are
   // laid over it while their modules are on.
   import { onMount } from "svelte";
@@ -34,6 +35,7 @@
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { itemCatalog, loadItemCatalog, loadItemDetail, refreshPrices, watchItemCatalog } from "$lib/state/itemCatalog.svelte";
   import { itemsStore, listenForItemsChanges, loadFinder } from "$lib/state/items.svelte";
+  import { loadPlans, plansStore } from "$lib/state/plans.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
 
   const browse = createBrowseState({
@@ -54,6 +56,7 @@
 
   const channel = $derived(dataStore.channel);
   const myItems = $derived(settingsStore.current?.enabled_modules.includes("items") ?? false);
+  const plans = $derived(settingsStore.current?.enabled_modules.includes("plans") ?? false);
 
   // The statuses count too: a new build under the same channel is a new list.
   $effect(() => {
@@ -68,6 +71,7 @@
     const unwatch = watchItemCatalog();
     let gone = false;
     let unlisten: UnlistenFn | undefined;
+    if (plans) void loadPlans();
     void (async () => {
       await Promise.all([ensureChannel(), loadMarks()]);
       ready = true;
@@ -251,8 +255,9 @@
     </div>
 
     {#if itemCatalog.error}<p class="error">{itemCatalog.error}</p>{/if}
+    {#if plans && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
 
-    <div class="work" class:with-held={showHeld}>
+    <div class="work" class:with-held={showHeld} class:with-plans={plans}>
       <Surface.Supporting
         title="Item"
         open={sheetOpen}
@@ -265,7 +270,7 @@
             <Surface.Root {descriptor} {browse} selected={opened?.key ?? null} class="min-h-0 flex-1">
               <Surface.List {status} header={columns} group={section} empty={nothing}>
                 {#snippet row(r: CatalogRow)}
-                  <ItemRow row={r} selected={lit(r)} held={showHeld} onclick={() => pick(r)} />
+                  <ItemRow row={r} selected={lit(r)} held={showHeld} {plans} onclick={() => pick(r)} />
                 {/snippet}
               </Surface.List>
             </Surface.Root>
@@ -365,20 +370,23 @@
   }
 
   .work {
+    --end: 20px;
     flex: 1;
     min-height: 0;
-
+  }
+  .work.with-plans {
+    --end: 52px;
   }
   /* The columns of the header row and of every ItemRow. */
   .work :global(.cat-grid) {
     display: grid;
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 20px;
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px var(--end);
     column-gap: 12px;
     align-items: center;
     padding: 0 10px;
   }
   .work.with-held :global(.cat-grid) {
-    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 40px 20px;
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 111px 92px 40px var(--end);
   }
   /* Beside an open item in a small window what you hold makes way. */
   .listbox {
@@ -389,7 +397,7 @@
   }
   @container (max-width: 639px) {
     .work.with-held :global(.cat-grid) {
-      grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 111px 92px 20px;
+      grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 111px 92px var(--end);
     }
     .work :global(.cat-grid > .held) {
       display: none;

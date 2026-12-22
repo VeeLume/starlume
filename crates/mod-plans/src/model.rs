@@ -82,6 +82,8 @@ pub enum Goal {
     /// blueprint you want to craft is a [`Goal::Craft`], which earns it
     /// first.
     Blueprint(BlueprintGoal),
+    /// A number of one item to own, however it is come by.
+    Item(ItemGoal),
     #[default]
     #[serde(other)]
     Unknown,
@@ -207,6 +209,28 @@ pub struct BlueprintGoal {
     pub blueprint: String,
 }
 
+/// An item to own `count` of, those you have already included. The name is
+/// the one it was planned with, shown when this build has no such item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default, rename_all = "camelCase")]
+pub struct ItemGoal {
+    /// Every record GUID that is this item: the game keeps some twice.
+    pub items: Vec<String>,
+    pub name: String,
+    pub count: u32,
+}
+
+impl Default for ItemGoal {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            name: String::new(),
+            count: 1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default, rename_all = "camelCase")]
@@ -318,6 +342,17 @@ impl PlansState {
         }
     }
 
+    /// Change how many of its item a plan wants. Other kinds are left alone.
+    pub fn set_item(&mut self, id: &str, count: u32) {
+        if let Some(Plan {
+            goal: Goal::Item(item),
+            ..
+        }) = self.plans.iter_mut().find(|p| p.id == id)
+        {
+            item.count = count.max(1);
+        }
+    }
+
     /// Put a craft into a project. A blueprint the project already has is
     /// not added twice. Returns whether the project exists.
     pub fn add_to_project(&mut self, id: &str, craft: CraftGoal) -> bool {
@@ -376,6 +411,7 @@ fn same_target(a: &Goal, b: &Goal) -> bool {
         }
         (Goal::Mission(a), Goal::Mission(b)) => a.mission == b.mission,
         (Goal::Blueprint(a), Goal::Blueprint(b)) => a.blueprint == b.blueprint,
+        (Goal::Item(a), Goal::Item(b)) => a.items.iter().any(|i| b.items.contains(i)),
         _ => false,
     }
 }
@@ -465,6 +501,28 @@ mod tests {
         );
         state.set_prefer(PartSource::Craft);
         assert!(state.sources.is_empty());
+    }
+
+    #[test]
+    fn an_item_is_planned_once_whichever_of_its_records_is_named() {
+        let item = |items: &[&str]| {
+            Goal::Item(ItemGoal {
+                items: items.iter().map(|i| (*i).to_owned()).collect(),
+                name: "Helmet".into(),
+                count: 2,
+            })
+        };
+        let mut state = PlansState::default();
+        let a = state.add("", item(&["one", "twin"]));
+        assert_eq!(state.add("", item(&["twin"])), a);
+        assert_ne!(state.add("", item(&["other"])), a);
+        state.set_item(&a, 0);
+        let Goal::Item(goal) = &state.get(&a).unwrap().goal else {
+            panic!("an item goal");
+        };
+        assert_eq!(goal.count, 1);
+        let text = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<PlansState>(&text).unwrap(), state);
     }
 
     #[test]

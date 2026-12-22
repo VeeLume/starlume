@@ -407,7 +407,7 @@ export function focusView(all: PlanStep[], tracks: Track[], focus: Focus, origin
   const buys = steps.filter((s) => s.kind === "buy");
   const parts = buys.reduce((n, s) => n + s.parts, 0);
   const cost = buys.reduce((n, s) => n + (s.cost ?? 0), 0);
-  if (parts) tiles.push({ value: String(parts), label: parts === 1 ? "part to buy" : "parts to buy" });
+  if (parts) tiles.push({ value: String(parts), label: parts === 1 ? "item to buy" : "items to buy" });
   if (cost > 0) tiles.push({ value: uec(cost), label: "aUEC" });
   const plans = new Set(steps.flatMap((s) => s.plans));
   if (plans.size) tiles.push({ value: String(plans.size), label: plans.size === 1 ? "plan" : "plans" });

@@ -61,6 +61,10 @@ export const plansStore = {
   blueprintOf(blueprint: string): Plan | undefined {
     return _plans?.find((p) => p.goal.kind === "blueprint" && p.goal.blueprint === blueprint);
   },
+  /** The plan to own this item, by any of its record GUIDs, if it has one. */
+  itemOf(guids: string[]): Plan | undefined {
+    return _plans?.find((p) => p.goal.kind === "item" && p.goal.items.some((i) => guids.includes(i)));
+  },
   /** The plan of this mission, if it has one. */
   missionOf(mission: string): Plan | undefined {
     return _plans?.find((p) => p.goal.kind === "mission" && p.goal.mission === mission);
@@ -158,6 +162,17 @@ export async function addLoadoutPlan(loadout: string, parked = false): Promise<b
 /** Plan to own a blueprint: a goal, or `parked` a bookmark. */
 export async function addBlueprintPlan(blueprint: string, parked = false): Promise<boolean> {
   return settle(await commands.plansAddBlueprint(blueprint, parked));
+}
+
+/** Plan to own one more of an item than now (`guids`: every record that is
+ *  it): a goal, or `parked` a bookmark. */
+export async function addItemPlan(channel: string, guids: string[], name: string, parked = false): Promise<boolean> {
+  return settle(await commands.plansAddItem(channel, guids, name, parked));
+}
+
+/** Change how many of its item an item plan wants. */
+export async function setItemPlan(id: string, count: number): Promise<boolean> {
+  return settle(await commands.plansSetItem(id, count));
 }
 
 /** Plan a rank with a faction: a goal, or `parked` a bookmark. */
