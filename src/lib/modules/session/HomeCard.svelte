@@ -11,7 +11,7 @@
   import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
-  import BalanceTip from "./BalanceTip.svelte";
+  import GraphTip from "./GraphTip.svelte";
   import { count, dayTime, duration, namesFrom, readSession, signed } from "./model";
   import {
     balanceLine,
@@ -152,7 +152,7 @@
           <path class="area" d={line.area} />
           <path class="line" d={line.line} />
         </svg>
-        <BalanceTip host={ground} read={(pos) => tipAt(month.balance, month.from, month.to, pos)} />
+        <GraphTip host={ground} read={(pos) => tipAt(month.balance, month.from, month.to, pos)} />
       </span>
     </a>
   {/if}

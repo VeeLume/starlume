@@ -12,7 +12,7 @@
 //     read as a rise.
 
 import type { MoneyCause, SessionSummary } from "$lib/bindings";
-import type { Reading } from "./BalanceTip.svelte";
+import type { Reading } from "./GraphTip.svelte";
 import { day as dateOf, dayTime } from "./model";
 
 const HOUR = 3_600_000;
@@ -471,7 +471,9 @@ export function tipAt(
   return {
     value: got.value,
     when: got.read ? dayTime(got.at) : dateOf(got.at),
-    x: Math.min(1, Math.max(0, (got.at - from) / (to - from))),
-    y: max === min ? 0.5 : (max - drawn) / (max - min),
+    dot: {
+      x: Math.min(1, Math.max(0, (got.at - from) / (to - from))),
+      y: max === min ? 0.5 : (max - drawn) / (max - min),
+    },
   };
 }

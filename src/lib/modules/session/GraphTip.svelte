@@ -1,18 +1,21 @@
 <script lang="ts" module>
-  /** What a balance graph knows at one place along it. */
+  /** What a graph knows at one place along it. */
   export interface Reading {
-    value: number;
+    /** A number is an amount; anything else comes worded. */
+    value: number | string;
+    /** What the value counts; aUEC unless said. */
+    unit?: string;
     /** When, as the tip says it. */
     when: string;
-    /** Where the dot sits, as shares of the drawing's width and height. */
-    x: number;
-    y: number;
+    /** Where the dot sits, as shares of the drawing's width and height;
+     *  without it (bars) nothing is marked. */
+    dot: { x: number; y: number } | null;
   }
 </script>
 
 <script lang="ts">
-  // The balance under the pointer, for every graph that draws one: a dot on
-  // the line and a small box that follows the mouse. Lies over the drawing
+  // The value under the pointer, for every graph of the Session Log: a small
+  // box that follows the mouse, and on a line a dot. Lies over the drawing
   // and takes no pointer itself, so what is under it stays clickable.
   import { amount } from "./model";
 
@@ -22,7 +25,7 @@
   }: {
     /** The element whose hover counts; may be larger than the drawing. */
     host: HTMLElement | null | undefined;
-    /** The balance at a share of the drawing's width (0 to 1). */
+    /** The value at a share of the drawing's width (0 to 1). */
     read: (pos: number) => Reading | null;
   } = $props();
 
@@ -69,9 +72,9 @@
 </script>
 
 <div class="plot" bind:this={plot} aria-hidden="true">
-  {#if reading}
-    <span class="at" style:left="{reading.x * 100}%"></span>
-    <i style:left="{reading.x * 100}%" style:top="{reading.y * 100}%"></i>
+  {#if reading?.dot}
+    <span class="at" style:left="{reading.dot.x * 100}%"></span>
+    <i style:left="{reading.dot.x * 100}%" style:top="{reading.dot.y * 100}%"></i>
   {/if}
 </div>
 <div
@@ -85,7 +88,8 @@
   style:top="{top}px"
 >
   {#if reading}
-    <b>{amount(reading.value)}</b> <span>aUEC</span>
+    <b>{typeof reading.value === "number" ? amount(reading.value) : reading.value}</b>
+    <span>{reading.unit ?? "aUEC"}</span>
     <p>{reading.when}</p>
   {/if}
 </div>

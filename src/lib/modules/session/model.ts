@@ -21,7 +21,7 @@ import type {
   SessionNames,
   WalletChange,
 } from "$lib/bindings";
-import type { Reading } from "./BalanceTip.svelte";
+import type { Reading } from "./GraphTip.svelte";
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -1240,7 +1240,7 @@ export function walletAt(session: Session, now: number, pos: number, height: num
   const value =
     changes.findLast((c) => c.at <= at)?.to ?? changes[0]?.from ?? opening?.balance ?? latest?.balance;
   if (value == null) return null;
-  return { value, when: clock(at), x: pos, y: line.yOf(value) / height };
+  return { value, when: clock(at), dot: { x: pos, y: line.yOf(value) / height } };
 }
 
 // ── History ─────────────────────────────────────────────────────────────────

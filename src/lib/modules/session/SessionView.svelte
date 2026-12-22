@@ -29,7 +29,7 @@
   } from "@veelume/ui";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import type { Session } from "$lib/bindings";
-  import BalanceTip from "./BalanceTip.svelte";
+  import GraphTip from "./GraphTip.svelte";
   import { channelHue } from "$lib/channels";
   import {
     loadNames,
@@ -444,7 +444,7 @@
               <path class="area" d={line.area} />
               <path class="step" d={line.step} />
             </svg>
-            <BalanceTip
+            <GraphTip
               host={graph}
               read={(pos) => (shown ? walletAt(shown, now, pos, GRAPH_H) : null)}
             />

@@ -11,7 +11,7 @@
   //
   // Hovering a day says its figures in the line above the chart, which is
   // always there: nothing opens, moves or resizes.
-  import BalanceTip from "./BalanceTip.svelte";
+  import GraphTip, { type Reading } from "./GraphTip.svelte";
   import { amount, day, signed } from "./model";
   import { balanceLine, compact, hours, perHour, tipAt, trend, type Bucket, type Stretch } from "./stretch";
 
@@ -99,6 +99,33 @@
       : stretch.unit === "week"
         ? `Week of ${day(b.from)}`
         : new Date(b.from).toLocaleDateString([], { month: "long", year: "numeric" });
+
+  const UNIT = {
+    played: ["played", "played"],
+    missions: ["mission", "missions"],
+    hourly: ["aUEC an hour", "aUEC an hour"],
+    fights: ["destroyed", "destroyed"],
+  } as const;
+  /** What the tip says at a share of the width: the balance there, or the
+   *  value of the bar's day. */
+  function read(pos: number): Reading | null {
+    if (measure === "balance") return tipAt(stretch.balance, stretch.from, stretch.to, pos);
+    const n = stretch.buckets.length;
+    const i = Math.min(n - 1, Math.floor(pos * n));
+    const b = stretch.buckets[i];
+    if (!b) return null;
+    const v = values[i];
+    if (v === null) {
+      const why = b.sessions > 0 ? "No balance read" : "Not played";
+      return { value: why, unit: "", when: spanLabel(b), dot: null };
+    }
+    return {
+      value: measure === "played" ? hours(v) : Math.round(v),
+      unit: UNIT[measure][v === 1 ? 0 : 1],
+      when: spanLabel(b),
+      dot: null,
+    };
+  }
 </script>
 
 <div class="chart m-{measure}">
@@ -143,10 +170,6 @@
             <path class="line" d={line.line} />
           </svg>
           <i class="end" style:left="{(line.end.x / W) * 100}%" style:top="{(line.end.y / H) * 100}%"></i>
-          <BalanceTip
-            host={plot}
-            read={(pos) => tipAt(stretch.balance, stretch.from, stretch.to, pos)}
-          />
         {:else}
           <p class="nothing">No balance was read in this time. It comes with the game's telemetry.</p>
         {/if}
@@ -160,6 +183,7 @@
           <path class="trend" d={trendPath} />
         </svg>
       {/if}
+      <GraphTip host={plot} {read} />
     </div>
     {#if measure !== "played"}
       <div class="bars strip" aria-hidden="true">

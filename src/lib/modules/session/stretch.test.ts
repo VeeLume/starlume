@@ -215,7 +215,7 @@ describe("drawing", () => {
     expect([readingAt(points, 1)?.at, readingAt(points, 99)?.at]).toEqual([10, 40]);
     expect(readingAt([], 1)).toBeNull();
     // Said as last read, drawn on the line's way to the next.
-    expect(tipAt(points, 0, 50, 0.6)).toMatchObject({ value: 7, x: 0.6, y: 0.25 });
+    expect(tipAt(points, 0, 50, 0.6)).toMatchObject({ value: 7, dot: { x: 0.6, y: 0.25 } });
   });
 
   it("shortens an amount the same way in every language", () => {
