@@ -80,7 +80,9 @@ use serde::{Deserialize, Serialize};
 /// ([`crate::missions::ChainGate`]).
 /// rev 34: sc-holotable v0.58.2: the points a gate's mission adds a run
 /// ([`crate::missions::MissionRef::adds`]); a doubled gate once.
-pub const STARLUME_COOK_REV: u32 = 34;
+/// rev 35: sc-holotable v0.65: the loot index reads 5.0's loot themes, and
+/// the MDC and Ursa Medivac are player vehicles again.
+pub const STARLUME_COOK_REV: u32 = 35;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.
