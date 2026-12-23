@@ -20,6 +20,11 @@ i_overlay.workspace = true
 rstar.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+specta = { workspace = true, optional = true }
+
+[features]
+# TypeScript types of a finished map, for the shell's bindings.
+specta = ["dep:specta"]
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -5896,6 +5896,7 @@ dependencies = [
  "svc-discovery",
  "svc-dossier",
  "svc-log",
+ "svc-maps",
  "svc-patchnotes",
  "svc-presence",
  "svc-shipstore",
@@ -6189,6 +6190,7 @@ dependencies = [
  "sc-holotable",
  "serde",
  "serde_json",
+ "specta",
  "tracing",
 ]
 

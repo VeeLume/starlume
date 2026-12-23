@@ -50,6 +50,8 @@ pub enum ActivityKind {
     /// svc-dossier standing read for Contracts (reputation, completed
     /// contracts).
     Standing,
+    /// svc-data: the first look at a place's floor plans builds them.
+    Map,
 }
 
 /// Where an activity is. `stage` is a user-facing label ("Parsing

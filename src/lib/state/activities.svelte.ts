@@ -37,6 +37,7 @@ const SOURCE: Record<ActivityKind, string> = {
   "ship-store": "ships",
   uex: "uex",
   standing: "contracts",
+  map: "maps",
 };
 
 function apply(records: ActivityRecord[]) {

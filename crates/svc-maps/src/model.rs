@@ -15,6 +15,7 @@ pub type Line = [[i32; 2]; 2];
 /// Every floor of one place, the largest connected part first and each part
 /// from the bottom up.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct PlaceMap {
     pub floors: Vec<Floor>,
     /// Files of the place the reader could not read: what they hold is
@@ -24,6 +25,7 @@ pub struct PlaceMap {
 
 /// One floor, ready to draw from the ground up in the order of its fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Floor {
     /// Floors with the same number are connected on foot; another number is
     /// a part one reaches by lift or by ship.
@@ -44,6 +46,7 @@ pub struct Floor {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Level {
     pub z: f32,
     pub shape: Shape,
@@ -51,6 +54,7 @@ pub struct Level {
 
 /// What a part is, by its file's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ThingKind {
     Rubble,
@@ -65,6 +69,7 @@ pub enum ThingKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Thing {
     pub kind: ThingKind,
     pub shape: Shape,
@@ -72,6 +77,7 @@ pub struct Thing {
 
 /// A flight of stairs, on the floor it starts on and on the one it leads to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Stairs {
     pub bottom: f32,
     pub top: f32,
@@ -85,6 +91,7 @@ pub struct Stairs {
 
 /// What opens a door that is not simply open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum DoorNeed {
     Blue,
@@ -96,6 +103,7 @@ pub enum DoorNeed {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Door {
     pub z: f32,
     /// The opening, from wall to wall.
@@ -104,6 +112,7 @@ pub struct Door {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Room {
     pub name: String,
     /// The middle of its widest spot, where a label fits.
@@ -113,6 +122,7 @@ pub struct Room {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceKind {
     CardRed,
@@ -138,6 +148,7 @@ pub enum PlaceKind {
 
 /// Something worth finding.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Place {
     pub kind: PlaceKind,
     pub name: String,

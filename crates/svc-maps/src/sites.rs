@@ -29,6 +29,12 @@ pub struct MapSite {
     pub name: &'static str,
     /// Which part, where a place has several maps.
     pub part: Option<&'static str>,
+    /// What one goes there for, or what kind of place it is: maps with the
+    /// same one stand together.
+    pub group: &'static str,
+    pub system: &'static str,
+    /// Where in the system, or which ones share this layout.
+    pub near: &'static str,
     pub from: Source,
     /// Leave out what lies farther from the middle than this (m): a
     /// container can hold its surroundings.
@@ -39,6 +45,7 @@ const fn map(
     id: &'static str,
     name: &'static str,
     part: Option<&'static str>,
+    [group, system, near]: [&'static str; 3],
     from: Source,
     reach: f64,
 ) -> MapSite {
@@ -46,6 +53,9 @@ const fn map(
         id,
         name,
         part,
+        group,
+        system,
+        near,
         from,
         reach,
     }
@@ -56,29 +66,29 @@ use Source::{Interior, Outpost};
 /// Every map, those of one place together.
 #[rustfmt::skip]
 pub const SITES: &[MapSite] = &[
-    map("checkmate", "Checkmate", Some("Contested Zone"), Interior("loc/mod/pyro/station/ser/reststop_opendungeon/p2l4_contestedzone"), 5000.0),
-    map("checkmate-rewards", "Checkmate", Some("Reward deck"), Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_cz_rewards_001"), 5000.0),
-    map("orbituary", "Orbituary", Some("Contested Zone"), Interior("loc/mod/pyro/station/ser/reststop_opendungeon/p5l2_contestedzone"), 5000.0),
-    map("orbituary-rewards", "Orbituary", Some("Reward deck"), Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_cz_rewards_003"), 5000.0),
-    map("ruin-station", "Ruin Station", Some("Ghost Arena"), Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_opendungeon_rund_002"), 5000.0),
-    map("executive-hangar", "Executive Hangar", None, Interior("loc/mod/pyro/asteroid_base/ext/ab_assembled/ab_pyro_asmbl_01_dung_exec_001a"), 5000.0),
-    map("supervisor-base", "Supervisor base", None, Interior("loc/mod/pyro/asteroid_base/ext/ab_assembled/ab_pyro_asmbl_01_dung_001"), 5000.0),
-    map("onyx-lobby", "Onyx Facility", Some("Lobby"), Interior("loc/mod/ugf/asd/layout/int/layout_int_transit_001"), 5000.0),
-    map("onyx-engineering", "Onyx Facility", Some("Engineering"), Interior("loc/mod/ugf/asd/layout/int/layout_int_power_001"), 5000.0),
-    map("onyx-research", "Onyx Facility", Some("Research"), Interior("loc/mod/ugf/asd/layout/int/layout_int_lab_004"), 5000.0),
-    map("onyx-science", "Onyx Facility", Some("Science"), Interior("loc/mod/ugf/asd/layout/int/layout_int_science_001"), 5000.0),
-    map("farro", "Farro Data Center I", None, Outpost("f3f28c8d-9891-44f2-8c4f-502039645dde"), 5000.0),
-    map("lazarus", "Lazarus Complex", None, Interior("loc/mod/outpost/ht/set/asd_labresearch_set_01a"), 450.0),
-    map("lamina-paf", "Lamina PAF-I", None, Outpost("245620ae-9574-4f40-8597-0e0230f930a3"), 5000.0),
-    map("laser-platform", "Lamina OLP", None, Interior("loc/mod/station/util_a/orbital/layout/util_a_orbital_001_occu_a_final"), 5000.0),
-    map("qv-breaker", "QV Breaker Station", None, Interior("loc/mod/nyx/station/asteroid_base/rockcrack_int/rockcrack_int_001"), 3000.0),
-    map("qv-extraction", "QV Extraction Station", None, Interior("loc/mod/nyx/asteroid_base/tsg/set/ab_tsg_set"), 7000.0),
-    map("thaquray", "Security Post Thaquray", None, Outpost("eeeca6fc-5eb4-4d41-8d5c-bcdfae0be0b7"), 150.0),
-    map("golden-riviera", "The Golden Riviera", None, Outpost("0d636f4c-c113-4622-9848-b824f5270eb7"), 400.0),
-    map("grim-hex", "Grim HEX", None, Interior("station/motel/grimhex_int"), 5000.0),
-    map("cru-l1", "CRU-L1 Ambitious Dream Station", Some("Concourse"), Interior("loc/mod/stanton/station/ser/reststop_comm/rs_comm_cru-l1"), 5000.0),
-    map("cru-l1-entrance", "CRU-L1 Ambitious Dream Station", Some("Entrance"), Interior("loc/mod/stanton/station/ser/reststop_entry/rs_entry_cru-l1"), 5000.0),
-    map("shubin-scd-1", "Shubin Mining Facility SCD-1", None, Outpost("dc34b5af-e417-48d2-b47b-98b56eedf0a7"), 5000.0),
+    map("checkmate", "Checkmate", Some("Contested Zone"), ["Contested Zones", "Pyro", "PYR2 L4"], Interior("loc/mod/pyro/station/ser/reststop_opendungeon/p2l4_contestedzone"), 5000.0),
+    map("checkmate-rewards", "Checkmate", Some("Reward deck"), ["Contested Zones", "Pyro", "PYR2 L4"], Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_cz_rewards_001"), 5000.0),
+    map("orbituary", "Orbituary", Some("Contested Zone"), ["Contested Zones", "Pyro", "Bloom, low orbit"], Interior("loc/mod/pyro/station/ser/reststop_opendungeon/p5l2_contestedzone"), 5000.0),
+    map("orbituary-rewards", "Orbituary", Some("Reward deck"), ["Contested Zones", "Pyro", "Bloom, low orbit"], Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_cz_rewards_003"), 5000.0),
+    map("ruin-station", "Ruin Station", Some("Ghost Arena"), ["Contested Zones", "Pyro", "Terminus, low orbit"], Interior("loc/mod/pyro/station/ser/reststop_opendungeon/rs_opendungeon_rund_002"), 5000.0),
+    map("executive-hangar", "Executive Hangar", None, ["Executive Hangar", "Pyro", "PYAM-EXHANG-0-1"], Interior("loc/mod/pyro/asteroid_base/ext/ab_assembled/ab_pyro_asmbl_01_dung_exec_001a"), 5000.0),
+    map("supervisor-base", "Supervisor base", None, ["Executive Hangar", "Pyro", "PYAM-SUPVISR-3-4 and 3-5"], Interior("loc/mod/pyro/asteroid_base/ext/ab_assembled/ab_pyro_asmbl_01_dung_001"), 5000.0),
+    map("onyx-lobby", "Onyx Facility", Some("Lobby"), ["Onyx Facility", "Stanton", "On several moons"], Interior("loc/mod/ugf/asd/layout/int/layout_int_transit_001"), 5000.0),
+    map("onyx-engineering", "Onyx Facility", Some("Engineering"), ["Onyx Facility", "Stanton", "On several moons"], Interior("loc/mod/ugf/asd/layout/int/layout_int_power_001"), 5000.0),
+    map("onyx-research", "Onyx Facility", Some("Research"), ["Onyx Facility", "Stanton", "On several moons"], Interior("loc/mod/ugf/asd/layout/int/layout_int_lab_004"), 5000.0),
+    map("onyx-science", "Onyx Facility", Some("Science"), ["Onyx Facility", "Stanton", "On several moons"], Interior("loc/mod/ugf/asd/layout/int/layout_int_science_001"), 5000.0),
+    map("farro", "Farro Data Center I", None, ["Storm Breaker", "Pyro", "Pyro IV"], Outpost("f3f28c8d-9891-44f2-8c4f-502039645dde"), 5000.0),
+    map("lazarus", "Lazarus Complex", None, ["Storm Breaker", "Pyro", "Pyro I"], Interior("loc/mod/outpost/ht/set/asd_labresearch_set_01a"), 450.0),
+    map("lamina-paf", "Lamina PAF-I", None, ["Orbital lasers", "Stanton", "Daymar"], Outpost("245620ae-9574-4f40-8597-0e0230f930a3"), 5000.0),
+    map("laser-platform", "Lamina OLP", None, ["Orbital lasers", "Stanton", "Above Daymar"], Interior("loc/mod/station/util_a/orbital/layout/util_a_orbital_001_occu_a_final"), 5000.0),
+    map("qv-breaker", "QV Breaker Station", None, ["QV stations", "Nyx", "Several in Nyx"], Interior("loc/mod/nyx/station/asteroid_base/rockcrack_int/rockcrack_int_001"), 3000.0),
+    map("qv-extraction", "QV Extraction Station", None, ["QV stations", "Nyx", "Several in Nyx"], Interior("loc/mod/nyx/asteroid_base/tsg/set/ab_tsg_set"), 7000.0),
+    map("thaquray", "Security Post Thaquray", None, ["Bunkers", "Stanton", "Daymar"], Outpost("eeeca6fc-5eb4-4d41-8d5c-bcdfae0be0b7"), 150.0),
+    map("golden-riviera", "The Golden Riviera", None, ["Settlements", "Pyro", "Bloom"], Outpost("0d636f4c-c113-4622-9848-b824f5270eb7"), 400.0),
+    map("grim-hex", "Grim HEX", None, ["Stations and outposts", "Stanton", "Yela"], Interior("station/motel/grimhex_int"), 5000.0),
+    map("cru-l1", "CRU-L1 Ambitious Dream Station", Some("Concourse"), ["Stations and outposts", "Stanton", "Crusader L1"], Interior("loc/mod/stanton/station/ser/reststop_comm/rs_comm_cru-l1"), 5000.0),
+    map("cru-l1-entrance", "CRU-L1 Ambitious Dream Station", Some("Entrance"), ["Stations and outposts", "Stanton", "Crusader L1"], Interior("loc/mod/stanton/station/ser/reststop_entry/rs_entry_cru-l1"), 5000.0),
+    map("shubin-scd-1", "Shubin Mining Facility SCD-1", None, ["Stations and outposts", "Stanton", "Daymar"], Outpost("dc34b5af-e417-48d2-b47b-98b56eedf0a7"), 5000.0),
 ];
 
 /// The map with this id.
@@ -225,5 +235,13 @@ mod tests {
                 .filter(|o| (o.name, o.part) == (s.name, s.part));
             assert_eq!(same.count(), 1, "{} {:?}", s.name, s.part);
         }
+    }
+
+    #[test]
+    fn a_group_stands_together_in_one_system() {
+        let mut seen: Vec<(&str, &str)> = SITES.iter().map(|s| (s.group, s.system)).collect();
+        seen.dedup();
+        let groups: std::collections::HashSet<&str> = seen.iter().map(|(g, _)| *g).collect();
+        assert_eq!(groups.len(), seen.len(), "{seen:?}");
     }
 }
