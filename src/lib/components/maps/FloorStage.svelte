@@ -4,6 +4,8 @@
   // on it are buttons. The panels the page lays over it are its children;
   // `inset` is what they cover, so the plan sits in what is left.
   import { untrack, type Snippet } from "svelte";
+  import StageControls from "./StageControls.svelte";
+  import StageFoot from "./StageFoot.svelte";
   import type { PlaceMap } from "$lib/bindings";
   import { LOOK } from "$lib/maps/look";
   import type { Spot } from "$lib/maps/model";
@@ -149,6 +151,9 @@
   }
   function up() {
     drag = null;
+    // The click that ends a drag comes right after this and picks nothing; a
+    // later one, from the keyboard too, does.
+    setTimeout(() => (moved = false));
   }
   const closer = (k: number) => fly(zoom(view, k, whole));
 
@@ -220,18 +225,11 @@
     {/if}
   {/each}
 
-  <div class="foot" style="left: {inset[0] + 12}px">
-    <span class="bar"><span>{bar} m</span><i style="width: {Math.round(bar * view.s)}px"></i></span>
-    <span class="key"><svg viewBox="0 0 24 16" aria-hidden="true"><path class="door" d="M3 8h18" /></svg>Door</span>
-    <span class="key"><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M3 3h18v10H3zM7.5 3v10M12 3v10M16.5 3v10" /></svg>Stairs</span>
-  </div>
-  <div class="ctl" data-panel style="right: {inset[2] + 12}px">
-    <button type="button" title="Show the whole floor" aria-label="Show the whole floor" onclick={() => fly(whole)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
-    </button>
-    <button type="button" aria-label="Zoom out" onclick={() => closer(1 / 1.5)}>−</button>
-    <button type="button" aria-label="Zoom in" onclick={() => closer(1.5)}>+</button>
-  </div>
+  <StageFoot left={inset[0] + 12} length="{bar} m" width={bar * view.s}>
+    <span><svg viewBox="0 0 24 16" aria-hidden="true"><path class="door" d="M3 8h18" /></svg>Door</span>
+    <span><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M3 3h18v10H3zM7.5 3v10M12 3v10M16.5 3v10" /></svg>Stairs</span>
+  </StageFoot>
+  <StageControls right={inset[2] + 12} whole="Show the whole floor" onwhole={() => fly(whole)} onzoom={closer} />
   {@render children?.()}
 </div>
 
@@ -357,80 +355,7 @@
     background: var(--bg-raised);
   }
 
-  .foot {
-    position: absolute;
-    bottom: 12px;
-    display: flex;
-    align-items: flex-end;
-    gap: 14px;
-    padding: 5px 9px;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg-sunk) 72%, transparent);
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    pointer-events: none;
-  }
-  /* As wide as the longest bar: the key beside it never moves. */
-  .bar {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    width: 124px;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-  }
-  .bar i {
-    display: block;
-    height: 5px;
-    box-sizing: border-box;
-    border: 1px solid var(--text-faint);
-    border-top: 0;
-  }
-  .key {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .key svg {
-    width: 20px;
-    height: 14px;
-    stroke-width: 1.3;
-  }
-  .key .door {
+  .door {
     stroke-width: 3;
-  }
-
-  .ctl {
-    position: absolute;
-    bottom: 12px;
-    display: flex;
-    gap: 6px;
-    cursor: auto;
-  }
-  .ctl button {
-    all: unset;
-    box-sizing: border-box;
-    display: grid;
-    place-items: center;
-    min-width: 32px;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-raised);
-    color: var(--text-dim);
-    font-size: 0.9rem;
-    cursor: pointer;
-  }
-  .ctl button:hover {
-    border-color: color-mix(in srgb, var(--text) 25%, var(--border));
-    color: var(--text);
-  }
-  .ctl button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-  .ctl svg {
-    width: 15px;
-    height: 15px;
   }
 </style>

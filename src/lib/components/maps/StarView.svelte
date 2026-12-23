@@ -1,0 +1,286 @@
+<script lang="ts">
+  // The star map (UX board "Map"): search and layers on top, the map, and the
+  // panel that says where one is. Each layer is one of the app's modules; a
+  // module that is off or has nothing to show has no chip.
+  import { onMount } from "svelte";
+  import { Select, storedValue } from "@veelume/ui";
+  import type { MapSiteView, OutpostKind } from "$lib/bindings";
+  import { finds } from "$lib/maps/model";
+  import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
+  import { glyphOf } from "$lib/maps/star/glyphs";
+  import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
+  import { choose, focusOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { panelOf, search, whereabouts, type Fact } from "$lib/maps/star/panel";
+  import type { MapUrl } from "$lib/maps/url";
+  import { layerStore, loadLayers, locateLayers, oreAt } from "$lib/state/mapLayers.svelte";
+  import { mapStore } from "$lib/state/maps.svelte";
+  import { miningUi } from "$lib/state/mining.svelte";
+  import { watchPlans } from "$lib/state/plans.svelte";
+  import Glyph from "./Glyph.svelte";
+  import MapChip from "./MapChip.svelte";
+  import StarPane from "./StarPane.svelte";
+  import StarStage from "./StarStage.svelte";
+
+  let {
+    url,
+    channel,
+    atlas,
+    system,
+    onopen,
+  }: {
+    url: MapUrl;
+    channel: string;
+    atlas: Atlas;
+    system: string;
+    /** Open a place's floor plan. */
+    onopen: (site: MapSiteView) => void;
+  } = $props();
+
+  onMount(() => watchPlans(() => channel));
+  $effect(() => void loadLayers(channel));
+  $effect(() => locateLayers());
+
+  // ── Where one is ──────────────────────────────────────────────────────────
+  // Each part on its own first: typing a search must not make it a new place.
+  const v = $derived(url.values);
+  const sel = $derived(atlas.nodes.has(v.place) ? v.place : "");
+  const globe = $derived(v.deep !== "");
+  const list = $derived(v.list);
+  const together = $derived(v.group);
+  const kind = $derived(v.kind as OutpostKind | "");
+  /** The same one while its places are looked through: the view stays then. */
+  const group = $derived.by<At["group"]>(() => {
+    const nodes = together.split(",").flatMap((id) => atlas.nodes.get(id) ?? []);
+    return nodes.length ? { nodes, up: nodes[0].up } : null;
+  });
+  const at = $derived<At>({ system, sel, globe, list, group });
+  function go(to: At) {
+    const same = listOf(atlas, to, !!trip) === listOf(atlas, at, !!trip);
+    url.setMany({
+      q: "",
+      in: to.system,
+      place: to.sel,
+      deep: to.globe ? "1" : "",
+      list: to.list,
+      group: to.group?.nodes.map((n) => n.id).join(",") ?? "",
+      kind: same ? kind : "",
+    });
+  }
+  const pick = (n: Node, from: string | null) => go(choose(atlas, at, n, from));
+
+  // ── Layers ────────────────────────────────────────────────────────────────
+  const shown = storedValue<LayerId[]>(
+    "starlume.map.layers",
+    ["trip"],
+    (x): x is LayerId[] => Array.isArray(x) && x.every((l) => typeof l === "string" && l in LAYER),
+  );
+  const on = (id: LayerId) => shown.value.includes(id);
+  function toggle(id: LayerId) {
+    shown.value = on(id) ? shown.value.filter((l) => l !== id) : [...shown.value, id];
+  }
+
+  const plans = $derived([...atlas.nodes.values()].filter((n) => n.maps.length));
+  const ore = $derived(
+    layerStore.ores.find((o) => o.id === miningUi.ore) ?? layerStore.ores.find((o) => o.name === "Laranite") ?? layerStore.ores[0] ?? null,
+  );
+  const oreShares = $derived(ore ? oreAt(ore.id) : new Map<string, number>());
+  const chips = $derived(
+    [
+      { id: "trip" as const, name: "Your trip", n: layerStore.trip?.stops.length ?? 0 },
+      { id: "items" as const, name: "Your items", n: [...layerStore.held.values()].reduce((n, h) => n + h.items + h.ships, 0) },
+      { id: "refinery" as const, name: "Refineries", n: layerStore.refineries.length },
+      { id: "floors" as const, name: "Floor maps", n: plans.length },
+      { id: "ore" as const, name: ore?.name ?? "", n: oreShares.size },
+    ].filter((c) => c.n || (c.id === "ore" && ore)),
+  );
+  const trip = $derived(on("trip") ? layerStore.trip : null);
+  const marks = $derived.by(() => {
+    const out = new Map<string, Mark[]>();
+    const add = (id: string, m: Mark) => out.set(id, [...(out.get(id) ?? []), m]);
+    trip?.stops.forEach((s, i) => s.node && add(s.node.id, { layer: "trip", stop: i + 1 }));
+    if (on("items")) for (const [id, h] of layerStore.held) add(id, { layer: "items", count: h.items + h.ships });
+    if (on("refinery")) for (const n of layerStore.refineries) add(n.id, { layer: "refinery" });
+    if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
+    if (on("floors")) for (const n of plans) add(n.id, { layer: "floors" });
+    return out;
+  });
+  const legs = $derived(trip ? legsIn(atlas, system, trip.stops.map((s) => s.node)) : []);
+
+  const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+  function facts(n: Node): Fact[] {
+    const out: Fact[] = [];
+    trip?.stops.forEach((s, i) => s.node === n && out.push({ layer: "trip", name: s.what, small: `Stop ${i + 1} of your trip`, value: "" }));
+    const held = layerStore.held.get(n.id);
+    if (held) {
+      const name = [held.items && many(held.items, "item"), held.ships && many(held.ships, "ship")].filter(Boolean).join(" and ");
+      out.push({ layer: "items", name: `${name} of yours`, small: "My Items", value: "" });
+    }
+    const share = oreShares.get(n.id);
+    if (ore && share) out.push({ layer: "ore", name: ore.name, small: "Rock finder", value: `${Math.round(share * 100)}%` });
+    if (n.refinery) out.push({ layer: "refinery", name: "Refinery", small: "Refining jobs", value: "" });
+    return out;
+  }
+
+  // ── The panel and the search ──────────────────────────────────────────────
+  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites }));
+  let stage = $state<StarStage>();
+  /** One kind alone; the globe turns to where most of it is. */
+  function only(k: OutpostKind) {
+    const off = kind === k;
+    url.set("kind", off ? "" : k);
+    if (!off && panel.body) stage?.turnToMost(outpostsOf(atlas.systems.get(system)!, panel.body).flatMap((n) => (n.outpost === k && n.off ? [n.off] : [])));
+  }
+  /** From a planet's surface to the next one's. */
+  function hop(n: Node) {
+    const down = !isMoon(n) && !!focusOf(atlas, at)?.globe && moonsOf(atlas.systems.get(system)!, n).length > 0;
+    go({ system, sel: n.id, globe: down, list: "", group: null });
+  }
+
+  const hits = $derived(search(atlas, v.q));
+  const siteHits = $derived(v.q.trim().length < 2 ? [] : mapStore.sites.filter((s) => finds(v.q, s.name, s.part, s.group, s.near)).slice(0, 4));
+  let looking = $state(false);
+  let find = $state<HTMLDivElement>();
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== "Escape" || (e.target as HTMLElement | null)?.closest("input, [role=menu], [role=listbox]")) return;
+    if (at.sel || at.group) go(upFrom(atlas, at));
+  }
+  function onfind(e: KeyboardEvent) {
+    if (e.key === "Escape") url.set("q", "");
+    if (e.key !== "Enter") return;
+    if (hits[0]) pick(hits[0], null);
+    else if (siteHits[0]) onopen(siteHits[0]);
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="line">
+  <div class="find" bind:this={find} onfocusin={() => (looking = true)} onfocusout={(e) => (looking = !!find?.contains(e.relatedTarget as HTMLElement | null))}>
+    <input
+      class="input"
+      type="search"
+      value={v.q}
+      oninput={(e) => url.set("q", e.currentTarget.value)}
+      onkeydown={onfind}
+      placeholder="Planet, station or outpost"
+      aria-label="Search places"
+    />
+    {#if looking && v.q.trim().length > 1}
+      <div class="hits">
+        {#each hits as n (n.id)}
+          <button type="button" onclick={() => pick(n, null)}>
+            <Glyph id={glyphOf(n)} hue={n.hue} /><span>{n.name}<small>{whereabouts(atlas, n)}</small></span>
+          </button>
+        {/each}
+        {#if siteHits.length}
+          <h3>Floor maps</h3>
+          {#each siteHits as s (s.id)}
+            <button type="button" onclick={() => onopen(s)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={LAYER.floors.icon} /></svg><span>{s.name}<small>{s.part ?? s.near}</small></span>
+            </button>
+          {/each}
+        {/if}
+        {#if !hits.length && !siteHits.length}<p>Nothing matches.</p>{/if}
+      </div>
+    {/if}
+  </div>
+</div>
+
+<div class="chips" role="group" aria-label="Show on the map">
+  {#each chips as c (c.id)}
+    <MapChip icon={LAYER[c.id].icon} hue={LAYER[c.id].hue} name={c.name} n={c.n} on={on(c.id)} onclick={() => toggle(c.id)} />
+  {/each}
+  {#if ore && on("ore")}
+    <Select label="Which ore" options={layerStore.ores.map((o) => ({ value: o.id, label: o.name }))} value={ore.id} onchange={(id) => (miningUi.ore = id)} />
+  {/if}
+</div>
+
+<div class="frame">
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onup={() => go(upFrom(atlas, at))}>
+    <StarPane
+      {atlas}
+      {panel}
+      stops={trip?.stops ?? []}
+      {sel}
+      here={mapStore.here}
+      {kind}
+      {facts}
+      sites={mapStore.sites}
+      onpick={(n) => pick(n, panel.key)}
+      ongo={go}
+      onhop={hop}
+      onkind={only}
+      onplan={onopen}
+      onsurface={() => panel.body && go({ system, sel: panel.body.id, globe: true, list: "", group: null })}
+    />
+  </StarStage>
+</div>
+
+<style>
+  .find {
+    position: relative;
+    z-index: 12;
+  }
+  .hits {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    width: 400px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-panel);
+  }
+  .hits button {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
+    font-size: 0.84rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .hits button:hover {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .hits button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .hits small {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+  }
+  .hits h3 {
+    margin: 8px 8px 2px;
+    font-family: var(--font-body);
+    font-size: 0.75rem;
+    font-weight: normal;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-dim);
+  }
+  .hits p {
+    margin: 0;
+    padding: 8px;
+    font-size: 0.84rem;
+    color: var(--text-dim);
+  }
+  svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: color-mix(in srgb, var(--hue-sky) 70%, var(--text));
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>

@@ -1,8 +1,10 @@
-// The Map page's data (frontend rule "stores own data"): the places that
-// have floor plans, and the plans opened last. A plan is a few megabytes,
-// so only some are held; Rust reads the others from their files in no time.
+// The Map page's data (frontend rule "stores own data"): the star map, where
+// you are on it, the places that have floor plans, and the plans opened
+// last. A plan is a few megabytes, so only some are held; Rust reads the
+// others from their files in no time.
 
 import { commands, type MapSiteView, type PlaceMap } from "$lib/bindings";
+import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
 import { dataStore } from "./data.svelte";
 
 const HELD = 4;
@@ -16,10 +18,36 @@ let _error = $state<{ id: string; message: string } | null>(null);
 let _from = "";
 let _req = 0;
 
+let _atlas = $state.raw<Atlas | null>(null);
+let _atlasError = $state("");
+/** The build the star map is of. */
+let _atlasFrom = "";
+let _here = $state<string | null>(null);
+/** The place each of the game's keys is at or in; `null`: none on the map. */
+let _where = $state.raw<ReadonlyMap<string, string | null>>(new Map());
+
+const buildOf = (channel: string): string => {
+  const build = dataStore.statuses.find((s) => s.channel === channel);
+  return `${channel}|${build?.version}|${build?.build_id}`;
+};
+
 export const mapStore = {
   get sites() {
     return _sites;
   },
+  /** Every body and place; null until loaded. */
+  get atlas() {
+    return _atlas;
+  },
+  get atlasError() {
+    return _atlasError;
+  },
+  /** Where you were last, by the Session Log; null when nothing tells. */
+  get here(): Node | null {
+    return (_here && _atlas?.nodes.get(_here)) || null;
+  },
+  /** The place a key of the game's is at, once `locate` has asked. */
+  place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,
   /** The place being read right now. */
   get loading() {
     return _loading;
@@ -32,11 +60,39 @@ export async function loadMapSites(): Promise<void> {
   if (!_sites.length) _sites = await commands.mapSites();
 }
 
+/** The star map of `channel` and where you are on it. Cache-first: the map
+ *  is read once per build, your place each time. */
+export async function loadAtlas(channel: string): Promise<void> {
+  const from = buildOf(channel);
+  if (from !== _atlasFrom) {
+    _atlasFrom = from;
+    _atlas = null;
+    _here = null;
+    _where = new Map();
+  }
+  // Both at once: the map opens in the system you are in.
+  const [map, here] = await Promise.all([_atlas ? null : commands.starMap(channel), commands.starHere(channel)]);
+  if (from !== _atlasFrom) return;
+  if (here.status === "ok") _here = here.data;
+  if (!map) return;
+  _atlasError = map.status === "ok" ? "" : map.error.message;
+  if (map.status === "ok") _atlas = atlasOf(map.data);
+}
+
+/** Find the places these keys (a storage's, a trip stop's) are at. */
+export async function locate(channel: string, keys: Iterable<string>): Promise<void> {
+  const from = buildOf(channel);
+  const asked = [...new Set(keys)].filter((k) => k && !_where.has(k));
+  if (from !== _atlasFrom || !asked.length) return;
+  const result = await commands.starPlaces(channel, asked);
+  if (from !== _atlasFrom || result.status === "error") return;
+  _where = new Map([..._where, ...asked.map((k, i): [string, string | null] => [k, result.data[i]])]);
+}
+
 /** Read a place's floor plans unless they are held. The first time in a
  *  build this takes some seconds: they are made from the game files. */
 export async function loadMap(channel: string, id: string): Promise<void> {
-  const build = dataStore.statuses.find((s) => s.channel === channel);
-  const from = `${channel}|${build?.version}|${build?.build_id}`;
+  const from = buildOf(channel);
   if (from !== _from) {
     _from = from;
     _maps = [];

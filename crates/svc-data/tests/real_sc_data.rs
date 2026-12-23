@@ -52,15 +52,28 @@ fn cook_from_real_install() {
     let p4k =
         std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
     let cache_root = std::env::temp_dir().join("starlume-svcdata-real-test");
-    let channel_key = "real-test";
+    // A patched p4k is another build: an extract snapshot of the last one
+    // beside today's archive mixes two games.
+    let patched = std::fs::metadata(&p4k)
+        .and_then(|m| m.modified())
+        .expect("read the p4k's date")
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a date after 1970")
+        .as_secs();
+    let build_id = format!("real-test-{patched}");
     // Force the cook to run: drop the processed snapshot, keep the extract
     // snapshot (tier 2 — skips the p4k read on re-runs).
-    let _ = std::fs::remove_file(cache_root.join(channel_key).join("foundations.cook"));
+    let _ = std::fs::remove_file(
+        cache_root
+            .join("builds")
+            .join(&build_id)
+            .join("foundations.cook"),
+    );
 
     let install = InstallRef {
-        channel_key: channel_key.into(),
+        channel_key: "real-test".into(),
         p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
+        build_id,
         version: "real-test".into(),
     };
 
@@ -68,6 +81,47 @@ fn cook_from_real_install() {
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
         .expect("load real install");
+
+    // ── The star map (Map) ─────────────────────────────────────────────
+    let stars = cooked.star_map();
+    let map = &stars.map;
+    for s in &map.systems {
+        eprintln!(
+            "{}: {} bodies, {} places",
+            s.name,
+            s.bodies.len(),
+            s.places.len()
+        );
+        assert!(
+            !s.bodies.is_empty() && !s.places.is_empty(),
+            "{} is empty",
+            s.name
+        );
+    }
+    assert!(map.systems.len() >= 3 && map.systems[0].name == "Stanton");
+    let places: Vec<_> = map.systems.iter().flat_map(|s| &s.places).collect();
+    for kind in [
+        svc_maps::StarKind::City,
+        svc_maps::StarKind::Station,
+        svc_maps::StarKind::Gateway,
+        svc_maps::StarKind::Rock,
+        svc_maps::StarKind::Outpost,
+        svc_maps::StarKind::Array,
+    ] {
+        let n = places.iter().filter(|p| p.kind == kind).count();
+        eprintln!("{kind:?}: {n}");
+        assert!(n >= 5, "only {n} of {kind:?}");
+    }
+    assert!(places.iter().filter(|p| p.refinery).count() >= 10);
+    assert_eq!(map.links.len(), 6, "three systems, joined both ways");
+    // Every floor plan can be reached from its place; the Extraction Station
+    // is the one the star map does not show.
+    let lost: Vec<_> = svc_maps::SITES
+        .iter()
+        .map(|s| s.id)
+        .filter(|id| !places.iter().any(|p| p.maps.iter().any(|m| m == id)))
+        .collect();
+    assert_eq!(lost, ["qv-extraction"]);
 
     // ── Loot (Plans' Looting, sc-loot) ─────────────────────────────────
     let loot = service

@@ -590,7 +590,7 @@ pub(crate) async fn plans_board(
 /// The session log's last place, as the game names it internally: from the
 /// current session, else from the newest finished one. `None` while the
 /// module is off or no session has one.
-async fn last_place(app: &AppHandle) -> Option<String> {
+pub(crate) async fn last_place(app: &AppHandle) -> Option<String> {
     let of = |session: &mod_session::Session| {
         session.timeline.iter().rev().find_map(|e| match &e.kind {
             mod_session::EntryKind::Location { location } => Some(location.clone()),

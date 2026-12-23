@@ -62,6 +62,7 @@ pub mod names;
 pub mod quality;
 pub mod refining;
 pub mod ships;
+pub mod star_map;
 pub mod weapons;
 
 mod cache;

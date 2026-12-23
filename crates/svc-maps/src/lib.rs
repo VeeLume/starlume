@@ -18,6 +18,9 @@
 //! | which walked pieces are one floor | `floors` |
 //! | ground, walls, things, labels of a floor | `draw` |
 //! | flat shapes: join, cut, grow, distances | `geom` |
+//!
+//! `star` is the map above all that: the systems with their bodies and the
+//! places to go to, each with the floor plans it has.
 
 mod draw;
 mod floors;
@@ -26,6 +29,7 @@ mod model;
 mod places;
 mod site;
 mod sites;
+mod star;
 mod tables;
 mod walk;
 
@@ -39,6 +43,10 @@ pub use model::{
     Thing, ThingKind, size,
 };
 pub use sites::{MapSite, SITES, Source, site};
+pub use star::{
+    OutpostKind, RawBody, RawKind, RawPlace, StarBody, StarIndex, StarKind, StarMap, StarPlace,
+    StarSystem,
+};
 
 /// Raise it when a map would come out different: a changed rule, name table
 /// or format, or an sc-holotable release that changes what stands in a place.

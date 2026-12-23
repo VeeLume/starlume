@@ -709,6 +709,43 @@ async mapPlace(channel: string, id: string) : Promise<Result<PlaceMap, AppError>
 }
 },
 /**
+ * Every body and place of every system.
+ */
+async starMap(channel: string) : Promise<Result<StarMap, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_map", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The places on the star map that `keys` (star map GUIDs: a storage's
+ * place, a trip's stop) are or lie in, in their order. What a layer has at a
+ * place comes with the game's own key for it, which can be a room of a
+ * station or a point beside it.
+ */
+async starPlaces(channel: string, keys: string[]) : Promise<Result<(string | null)[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_places", { channel, keys }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the player was last, by the Session Log; `None` while that module
+ * is off, or when no session of late has a place the map knows.
+ */
+async starHere(channel: string) : Promise<Result<string | null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -4192,6 +4229,10 @@ chance: number;
  */
 meanShare: number; maxShare: number }
 /**
+ * What an outpost is for, read from its name: the game files do not say.
+ */
+export type OutpostKind = "laser" | "onyx" | "aid" | "security" | "research" | "mining" | "industry" | "derelict" | "camp"
+/**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
 export type OverlayDebug = { mode: OverlayDebugMode; 
@@ -5934,6 +5975,90 @@ edges: ([([number, number]), ([number, number])])[];
  * flight turns.
  */
 way: [([number, number]), ([number, number])] | null }
+/**
+ * A planet or moon.
+ */
+export type StarBody = { 
+/**
+ * Its star map entry.
+ */
+id: string; name: string; 
+/**
+ * `stanton1`, and `stanton1a` for its first moon.
+ */
+code: string; 
+/**
+ * The planet a moon circles.
+ */
+moonOf: string | null; 
+/**
+ * From the star, Gm.
+ */
+position: [number, number, number]; 
+/**
+ * km.
+ */
+radius: number; air: boolean }
+export type StarKind = "city" | "station" | 
+/**
+ * A jump point, with the station at it where there is one.
+ */
+"gateway" | 
+/**
+ * A Lagrange point without a station.
+ */
+"lagrange" | 
+/**
+ * A base in or on an asteroid.
+ */
+"rock" | "outpost" | 
+/**
+ * A comm array.
+ */
+"array"
+/**
+ * Every system with something in it, those with the most places first.
+ */
+export type StarMap = { systems: StarSystem[]; 
+/**
+ * Ways into another system, once per direction: the ids of the two
+ * places they join.
+ */
+links: ([string, string])[] }
+export type StarPlace = { 
+/**
+ * Its star map entry.
+ */
+id: string; name: string; kind: StarKind; 
+/**
+ * What an outpost is.
+ */
+outpost: OutpostKind | null; 
+/**
+ * From the star, Gm.
+ */
+position: [number, number, number]; 
+/**
+ * The body it is on, or close to.
+ */
+at: string | null; 
+/**
+ * From that body's middle, km.
+ */
+offset: [number, number, number] | null; 
+/**
+ * The Lagrange point or jump point it stands at, as the game names it.
+ */
+point: string | null; 
+/**
+ * The planet a Lagrange point, or the rest stop at it, belongs to.
+ */
+around: string | null; refinery: boolean; 
+/**
+ * Its floor plans ([`crate::MapSite::id`]).
+ */
+maps: string[] }
+export type StarSystem = { name: string; bodies: StarBody[]; places: StarPlace[] }
 /**
  * One figure of a part.
  */

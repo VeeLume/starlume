@@ -1,26 +1,23 @@
 <script lang="ts">
-  // The panel over the map (UX board "Map"): the places that have floor
-  // plans, or what there is to find in the opened one, floor by floor. Going
-  // back and picking share the one spot, so nobody looks for the other list.
+  // The panel over a floor plan (UX board "Map"): what there is to find,
+  // floor by floor, with the way back to the star map on top, where that has
+  // its own way up.
   import type { MapSiteView, PlaceMap } from "$lib/bindings";
   import { LOOK } from "$lib/maps/look";
   import type { Spot, Storey } from "$lib/maps/model";
 
   let {
-    sites,
     site,
     map,
     floors,
     floor,
     spots,
     sel,
-    onopen,
+    up,
     onback,
     onpick,
   }: {
-    /** The places the page's system and search leave. */
-    sites: MapSiteView[];
-    site: MapSiteView | null;
+    site: MapSiteView;
     map: PlaceMap | undefined;
     floors: Storey[];
     /** The open floor's index. */
@@ -28,12 +25,12 @@
     /** What the page's type and search leave of the opened place. */
     spots: Spot[];
     sel: string;
-    onopen: (id: string) => void;
+    /** Where going back leads. */
+    up: string;
     onback: () => void;
     onpick: (id: string) => void;
   } = $props();
 
-  const groups = $derived([...Map.groupBy(sites, (s) => s.group)]);
   const sections = $derived(
     floors.map((f) => ({ floor: f, rows: spots.filter((s) => s.floor === f.index) })).filter((s) => s.rows.length),
   );
@@ -52,55 +49,37 @@
   });
 </script>
 
-<aside class="pane" data-panel aria-label={site?.name ?? "Places"}>
-  {#if site}
-    <nav class="trail" aria-label="Up from here">
-      <button type="button" class="up" onclick={onback}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>All places
-      </button>
-    </nav>
-    <header>
-      <h2>{site.name}</h2>
-      <p>{site.part ?? site.near}</p>
-    </header>
-    {#if map}
-      <div class="figs">
-        <div><b>{map.floors.length}</b><span>{map.floors.length === 1 ? "floor" : "floors"}</span></div>
-        <div><b>{spots.length}</b><span>{spots.length === 1 ? "place to find" : "places to find"}</span></div>
-      </div>
-    {/if}
-    <div class="scroll" bind:this={list}>
-      {#each sections as { floor: f, rows } (f.index)}
-        <section data-floor={f.index}>
-          <h3>{f.name}{#if f.part}<span>Area {f.part + 1}</span>{/if}</h3>
-          {#each rows as s (s.id)}
-            <button type="button" class="row" class:on={s.id === sel} aria-pressed={s.id === sel} style="--hue: var({LOOK[s.kind].hue})" onclick={() => onpick(s.id)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={LOOK[s.kind].icon} /></svg>
-              <span class="what">{s.name}</span>
-            </button>
-          {/each}
-        </section>
-      {:else}
-        {#if map}<p class="none">Nothing matches.</p>{/if}
-      {/each}
-    </div>
-  {:else}
-    <div class="scroll">
-      {#each groups as [group, rows] (group)}
-        <section>
-          <h3>{group}</h3>
-          {#each rows as s (s.id)}
-            <button type="button" class="row place" onclick={() => onopen(s.id)}>
-              <span class="what">{s.name}{#if s.part}<small>{s.part}</small>{/if}</span>
-              <span class="near">{s.near}</span>
-            </button>
-          {/each}
-        </section>
-      {:else}
-        <p class="none">Nothing matches.</p>
-      {/each}
+<aside class="pane" data-panel aria-label={site.name}>
+  <nav class="trail" aria-label="Up from here">
+    <button type="button" class="up" onclick={onback}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>{up}
+    </button>
+  </nav>
+  <header>
+    <h2>{site.name}</h2>
+    <p>{site.part ?? site.near}</p>
+  </header>
+  {#if map}
+    <div class="figs">
+      <div><b>{map.floors.length}</b><span>{map.floors.length === 1 ? "floor" : "floors"}</span></div>
+      <div><b>{spots.length}</b><span>{spots.length === 1 ? "place to find" : "places to find"}</span></div>
     </div>
   {/if}
+  <div class="scroll" bind:this={list}>
+    {#each sections as { floor: f, rows } (f.index)}
+      <section data-floor={f.index}>
+        <h3>{f.name}{#if f.part}<span>Area {f.part + 1}</span>{/if}</h3>
+        {#each rows as s (s.id)}
+          <button type="button" class="row" class:on={s.id === sel} aria-pressed={s.id === sel} style="--hue: var({LOOK[s.kind].hue})" onclick={() => onpick(s.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={LOOK[s.kind].icon} /></svg>
+            <span class="what">{s.name}</span>
+          </button>
+        {/each}
+      </section>
+    {:else}
+      {#if map}<p class="none">Nothing matches.</p>{/if}
+    {/each}
+  </div>
 </aside>
 
 <style>
@@ -232,9 +211,6 @@
     color: var(--text);
     cursor: pointer;
   }
-  .row.place {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
   .row svg {
     color: color-mix(in srgb, var(--hue) 70%, var(--text));
   }
@@ -255,17 +231,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  small {
-    display: block;
-    font-size: 0.75rem;
-    color: var(--text-dim);
-  }
-  .near {
-    max-width: 120px;
-    font-size: 0.75rem;
-    text-align: right;
-    color: var(--text-dim);
   }
   .none {
     margin: 0;

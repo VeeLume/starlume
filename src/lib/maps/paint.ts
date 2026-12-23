@@ -85,13 +85,32 @@ export function planOf(floor: Floor): Plan {
 
 /** The theme's colours, for a canvas: it knows no variables. */
 export interface Inks {
+  /** Over the stage's own ground. */
   mix: (percent: number, token?: string) => string;
+  /** Over whatever is there. */
+  clear: (percent: number, token?: string) => string;
+  /** One token over another. */
+  of: (percent: number, token: string, under: string) => string;
+  /** A token greyed (`strong`: how much of it stays), then over the ground. */
+  dim: (percent: number, token: string, strong: number) => string;
 }
+/** Read once: the theme does not change while a map is open. */
 export function inksOf(el: Element): Inks {
   const css = getComputedStyle(el);
-  const token = (name: string) => css.getPropertyValue(name).trim();
-  const under = token("--bg-sunk");
-  return { mix: (percent, name = "--text") => `color-mix(in srgb, ${token(name)} ${percent}%, ${under})` };
+  const known = new Map<string, string>();
+  const token = (name: string) => {
+    let value = known.get(name);
+    if (value === undefined) known.set(name, (value = css.getPropertyValue(name).trim()));
+    return value;
+  };
+  const over = (ink: string, percent: number, under: string) =>
+    `color-mix(in srgb, ${ink} ${Math.max(0, Math.min(100, percent)).toFixed(1)}%, ${under})`;
+  return {
+    mix: (percent, name = "--text") => over(token(name), percent, token("--bg-sunk")),
+    clear: (percent, name = "--text") => over(token(name), percent, "transparent"),
+    of: (percent, name, under) => over(token(name), percent, token(under)),
+    dim: (percent, name, strong) => over(over(token(name), strong, token("--text-dim")), percent, token("--bg-sunk")),
+  };
 }
 
 export function paint(

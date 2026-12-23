@@ -1,13 +1,14 @@
-//! The Map page: the places with floor plans, and one place's plans.
+//! The Map page: the star map, the places with floor plans, and one place's
+//! plans.
 //! App framework (CONTRIBUTING module rule 4): `svc-data` builds and keeps
 //! them from the player's own install, so no command touches the network.
 
-use svc_maps::PlaceMap;
+use svc_maps::{PlaceMap, StarMap};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::activity::{Activity, ActivityKind};
-use crate::data::install_for;
+use crate::data::{cooked_for, install_for};
 use crate::error::AppError;
 
 /// A place that has a map.
@@ -70,4 +71,54 @@ pub(crate) async fn map_place(
     .await
     .map_err(|e| AppError::Internal(e.to_string()))??;
     Ok(PlaceMap::clone(&map))
+}
+
+/// Every body and place of every system.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn star_map(app: AppHandle, channel: String) -> Result<StarMap, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    tauri::async_runtime::spawn_blocking(move || cooked.star_map().map)
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// The places on the star map that `keys` (star map GUIDs: a storage's
+/// place, a trip's stop) are or lie in, in their order. What a layer has at a
+/// place comes with the game's own key for it, which can be a room of a
+/// station or a point beside it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn star_places(
+    app: AppHandle,
+    channel: String,
+    keys: Vec<String>,
+) -> Result<Vec<Option<String>>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let map = cooked.star_map();
+        keys.iter().map(|k| cooked.star_place(&map, k)).collect()
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// Where the player was last, by the Session Log; `None` while that module
+/// is off, or when no session of late has a place the map knows.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn star_here(app: AppHandle, channel: String) -> Result<Option<String>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    let Some(last) = crate::plans::last_place(&app).await else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let map = cooked.star_map();
+        match cooked.place_names().guid(&last) {
+            Some(guid) => cooked.star_place(&map, &guid.to_string()),
+            None => map.logged(&last).map(str::to_owned),
+        }
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
 }
