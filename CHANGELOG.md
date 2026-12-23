@@ -7,6 +7,9 @@ Game data is rebuilt once on the first start after updating.
 - **Fixed: loot on Star Citizen 5.0**: 5.0 moved the rarity of loot, and
   Starlume ignored it, so Plans showed wrong drop chances and items that
   do not drop at a place.
+- **Loot at its exact place**: Plans names the outpost, distribution center
+  or station an item drops at instead of only the planet or moon, and counts
+  every place it drops at.
 - **Fixed: the MDC and the Ursa Medivac** were missing from Ships on 5.0.
 
 ## [0.8.1] - 2026-12-19

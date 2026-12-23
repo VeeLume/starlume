@@ -94,16 +94,47 @@ fn cook_from_real_install() {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    // How widely one item spreads: loot reaches its outpost.
+    let mut spread: Vec<usize> = loot
+        .items
+        .values()
+        .map(|drops| {
+            let at: std::collections::HashSet<u32> = drops
+                .iter()
+                .flat_map(|d| d.places.iter().map(|p| p.0))
+                .collect();
+            at.len()
+        })
+        .collect();
+    spread.sort_unstable();
+    eprintln!(
+        "loot: places per item: median {}, most {}",
+        spread[spread.len() / 2],
+        spread[spread.len() - 1]
+    );
+    let nyx = loot.places.iter().position(|p| p.name == "Nyx I");
+    eprintln!(
+        "loot: Nyx I on {} items",
+        loot.items
+            .values()
+            .filter(|d| d
+                .iter()
+                .any(|d| d.places.iter().any(|p| Some(p.0 as usize) == nyx)))
+            .count()
+    );
     assert!(
         loot.items.len() > 100,
         "items that drop somewhere on the map"
     );
     assert!(loot.places.len() > 20, "named places with loot");
-    assert!(
-        loot.items
-            .values()
-            .all(|d| !d.is_empty() && d.len() <= svc_data::loot::PER_ITEM)
-    );
+    for drops in loot.items.values() {
+        let named: usize = drops.iter().map(|d| d.places.len()).sum();
+        let distinct: std::collections::HashSet<u32> = drops
+            .iter()
+            .flat_map(|d| d.places.iter().map(|p| p.0))
+            .collect();
+        assert!(named > 0 && named == distinct.len(), "each place once");
+    }
 
     // ── Ships missions spawn (the Items page) ─────────────────────────
     let spawned = service

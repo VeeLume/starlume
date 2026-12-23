@@ -6,18 +6,15 @@
 //! ([`sc_holotable::loot::Drops`]) and written beside it; loaded only when
 //! something asks, so it costs nothing while Plans is closed. Only drops in
 //! a container placed on the star map are kept (NPC loot and mission
-//! content have no place to send you), at most [`PER_ITEM`] per item, and
-//! place names are resolved here so the file is self-contained.
+//! content have no place to send you), and place names are resolved here so
+//! the file is self-contained.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sc_holotable::Foundations;
 use sc_holotable::asset::{AssetSource, Datacore, Guid, LocaleMap, RecordCollection};
 use sc_holotable::loot::{Drops, LootPlacements, LootTables, Lootables};
 use serde::{Deserialize, Serialize};
-
-/// How many drops an item keeps, most likely first.
-pub const PER_ITEM: usize = 8;
 
 /// Simulated fills per lootable config: a chance below about `1 / RUNS`
 /// may be missed.
@@ -39,15 +36,14 @@ pub struct LootPlace {
     pub name: String,
 }
 
-/// One container fill that can yield the item.
+/// The places where a container yields the item with one chance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LootDrop {
     /// The chance one fill yields at least one.
     pub chance: f32,
-    /// How many one fill yields on average.
-    pub expected: f32,
-    /// The places it sits ([`LootIndex::places`] index) with how many such
-    /// containers each has, most first.
+    /// The places ([`LootIndex::places`] index) with how many such
+    /// containers each has, most first. An item names a place once, under
+    /// its best chance there.
     pub places: Vec<(u32, u32)>,
 }
 
@@ -90,13 +86,42 @@ pub(crate) fn build_loot(
     index(&drops, name_of)
 }
 
+/// One item's fills, `(chance, places)`, as drops: the most likely first,
+/// fills of the same chance as one, and each place only under its best
+/// chance. Loot counts per outpost and per faction, so an item has dozens
+/// of fills and most repeat a place at worse odds.
+fn best_per_place(mut fills: Vec<(f32, Vec<(u32, u32)>)>) -> Vec<LootDrop> {
+    fills.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut out = Vec::new();
+    for same in fills.chunk_by(|a, b| a.0 == b.0) {
+        let mut at: BTreeMap<u32, u32> = BTreeMap::new();
+        for &(place, n) in same.iter().flat_map(|(_, places)| places) {
+            if !seen.contains(&place) {
+                *at.entry(place).or_default() += n;
+            }
+        }
+        if at.is_empty() {
+            continue;
+        }
+        seen.extend(at.keys());
+        let mut places: Vec<(u32, u32)> = at.into_iter().collect();
+        places.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+        out.push(LootDrop {
+            chance: same[0].0,
+            places,
+        });
+    }
+    out
+}
+
 /// Fold `drops` into the index, naming places with `name_of` (an unnamed
 /// place is dropped; a drop left with none is too).
 fn index(drops: &Drops, name_of: impl Fn(&Guid) -> Option<String>) -> LootIndex {
     let mut out = LootIndex::default();
     let mut slot: HashMap<Guid, Option<u32>> = HashMap::new();
     for (item, list) in drops.iter() {
-        let mut kept = Vec::new();
+        let mut fills = Vec::new();
         for drop in list {
             let source = drops.source(drop);
             let places: Vec<(u32, u32)> = source
@@ -114,17 +139,9 @@ fn index(drops: &Drops, name_of: impl Fn(&Guid) -> Option<String>) -> LootIndex 
                     Some((at?, *n as u32))
                 })
                 .collect();
-            if places.is_empty() {
-                continue;
-            }
-            kept.push(LootDrop {
-                chance: drop.chance as f32,
-                expected: drop.expected as f32,
-                places,
-            });
+            fills.push((drop.chance as f32, places));
         }
-        kept.sort_by(|a, b| b.chance.total_cmp(&a.chance));
-        kept.truncate(PER_ITEM);
+        let kept = best_per_place(fills);
         if !kept.is_empty() {
             out.items.insert(item.to_string(), kept);
         }
@@ -135,4 +152,32 @@ fn index(drops: &Drops, name_of: impl Fn(&Guid) -> Option<String>) -> LootIndex 
         "loot index built"
     );
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_counts_once_at_its_best_chance() {
+        let drops = best_per_place(vec![
+            (0.02, vec![(0, 50), (2, 1)]),
+            (0.10, vec![(0, 5), (1, 2)]),
+            (0.10, vec![(1, 9)]),
+            (0.01, vec![(1, 7)]),
+        ]);
+        assert_eq!(
+            drops,
+            [
+                LootDrop {
+                    chance: 0.10,
+                    places: vec![(1, 11), (0, 5)],
+                },
+                LootDrop {
+                    chance: 0.02,
+                    places: vec![(2, 1)],
+                },
+            ]
+        );
+    }
 }

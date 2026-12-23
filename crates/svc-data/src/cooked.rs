@@ -84,7 +84,9 @@ use serde::{Deserialize, Serialize};
 /// the MDC and Ursa Medivac are player vehicles again.
 /// rev 36: the ships missions spawn, written beside the cook
 /// ([`crate::mission_ships::MissionShips`]).
-pub const STARLUME_COOK_REV: u32 = 36;
+/// rev 37: sc-holotable v0.66: loot, mining and refineries at the outpost
+/// or distribution centre they stand in, loot on Nyx I by its factions.
+pub const STARLUME_COOK_REV: u32 = 37;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

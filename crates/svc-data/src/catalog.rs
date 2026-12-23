@@ -826,7 +826,6 @@ mod tests {
         };
         let drop = |chance, places: &[(u32, u32)]| LootDrop {
             chance,
-            expected: chance,
             places: places.to_vec(),
         };
         let loot = LootIndex {
