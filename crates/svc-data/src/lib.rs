@@ -53,6 +53,7 @@ pub mod crafting;
 pub mod hud;
 pub mod legality;
 pub mod loot;
+pub mod loot_sites;
 pub mod mining;
 pub mod mission_ships;
 pub mod missions;
@@ -87,6 +88,7 @@ pub use craft::{Change, Crafted, Gain, PropertyChange, Recipes};
 pub use crafting::{CraftingIndex, CraftingProperty};
 pub use legality::{JurisdictionRef, LegalityEntry, LegalityKind};
 pub use loot::{LootDrop, LootIndex, LootPlace};
+pub use loot_sites::{LootSite, LootSpot};
 pub use mining::{ElementEntry, GadgetEntry, LaserEntry, MiningIndex, ModuleEntry, RulesetEntry};
 pub use mission_ships::{MissionShip, MissionShips};
 pub use missions::{

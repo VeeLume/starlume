@@ -123,10 +123,32 @@ pub struct CatalogCraftView {
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogLootView {
-    pub place: String,
+    /// A kind of site ("Farro Data Center"), or one place's own name.
+    pub name: String,
+    pub places: u32,
+    /// The planet or moon all of them stand on, else their system.
+    pub at: String,
+    pub on_body: bool,
+    /// The chance one container yields it, 0 to 1: at the worst of the
+    /// places and at the best.
+    pub low: f32,
+    pub high: f32,
     pub containers: u32,
-    /// The chance one container yields it, 0 to 1.
+    /// The same places by where they stand and by chance; empty when that
+    /// says nothing more.
+    pub spots: Vec<CatalogSpotView>,
+}
+
+/// The places of a loot site on one planet or moon, with one chance.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSpotView {
+    pub at: String,
+    pub names: Vec<String>,
+    /// How many carry nothing but the site's name.
+    pub unmarked: u32,
     pub chance: f32,
+    pub containers: u32,
 }
 
 /// A ship missions spawn that carries the opened item.
@@ -566,13 +588,28 @@ fn detail(
         loot: r
             .loot
             .as_deref()
-            .map(|l| catalog::loot_places(l, guids))
+            .map(|l| svc_data::loot_sites::loot_sites(l, &r.cooked, guids))
             .unwrap_or_default()
             .into_iter()
             .map(|l| CatalogLootView {
-                place: l.place,
+                name: l.name,
+                places: l.places,
+                at: l.at,
+                on_body: l.on_body,
+                low: l.low,
+                high: l.high,
                 containers: l.containers,
-                chance: l.chance,
+                spots: l
+                    .spots
+                    .into_iter()
+                    .map(|s| CatalogSpotView {
+                        at: s.at,
+                        names: s.names,
+                        unmarked: s.unmarked,
+                        chance: s.chance,
+                        containers: s.containers,
+                    })
+                    .collect(),
             })
             .collect(),
         ships: carriers(r, guids),

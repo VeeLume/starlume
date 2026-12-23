@@ -34,7 +34,7 @@ pub struct PlaceName {
 
 /// A name the locale really has: not empty, not one of the game's
 /// placeholder texts.
-fn real(name: &str) -> Option<&str> {
+pub(crate) fn real(name: &str) -> Option<&str> {
     let name = name.trim();
     (!name.is_empty() && !name.contains("PLACEHOLDER") && !name.contains("UNINITIALIZED"))
         .then_some(name)

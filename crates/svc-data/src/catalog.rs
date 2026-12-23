@@ -17,7 +17,6 @@ use sc_holotable::asset::RecordCollection;
 
 use crate::blueprints::{BlueprintIndex, Signals, group_families};
 use crate::cooked::CookedData;
-use crate::loot::LootIndex;
 
 /// Which items of a type the catalog lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,16 +110,6 @@ pub struct CatalogItem {
 pub struct CatalogFact {
     pub label: &'static str,
     pub value: String,
-}
-
-/// A place an item can drop at.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LootAt {
-    pub place: String,
-    /// Containers there with the most likely fill.
-    pub containers: u32,
-    /// The chance one of them yields it.
-    pub chance: f32,
 }
 
 /// Display text on one line: names carry stray line breaks and spaces.
@@ -603,39 +592,9 @@ pub fn rewards(cooked: &CookedData) -> HashMap<&str, Vec<&str>> {
     out
 }
 
-/// Where any of `guids` drops, the best chance first. A place with several
-/// container kinds counts the kind most likely to hold it.
-pub fn loot_places(loot: &LootIndex, guids: &[String]) -> Vec<LootAt> {
-    let mut best: HashMap<&str, (f32, u32)> = HashMap::new();
-    for drop in guids.iter().flat_map(|g| loot.get(g)) {
-        for &(place, containers) in &drop.places {
-            let at = best.entry(loot.place(place).name.as_str()).or_default();
-            if (drop.chance, containers) > *at {
-                *at = (drop.chance, containers);
-            }
-        }
-    }
-    let mut out: Vec<LootAt> = best
-        .into_iter()
-        .map(|(place, (chance, containers))| LootAt {
-            place: place.to_owned(),
-            containers,
-            chance,
-        })
-        .collect();
-    out.sort_by(|a, b| {
-        b.chance
-            .total_cmp(&a.chance)
-            .then(b.containers.cmp(&a.containers))
-            .then_with(|| a.place.cmp(&b.place))
-    });
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::loot::{LootDrop, LootPlace};
 
     fn facts_of<'a>(item_type: &'a str, sub_type: &'a str, text: &'a str) -> Facts<'a> {
         let text = described(text);
@@ -816,29 +775,6 @@ mod tests {
         ] {
             assert!(!readable(name), "{name}");
         }
-    }
-
-    #[test]
-    fn loot_takes_the_best_chance_per_place() {
-        let place = |name: &str| LootPlace {
-            guid: name.into(),
-            name: name.into(),
-        };
-        let drop = |chance, places: &[(u32, u32)]| LootDrop {
-            chance,
-            places: places.to_vec(),
-        };
-        let loot = LootIndex {
-            places: vec![place("Daymar"), place("Yela")],
-            items: HashMap::from([
-                ("a".to_string(), vec![drop(0.02, &[(0, 40), (1, 30)])]),
-                ("b".to_string(), vec![drop(0.05, &[(1, 3)])]),
-            ]),
-        };
-        let at = loot_places(&loot, &["a".into(), "b".into(), "c".into()]);
-        assert_eq!(at.len(), 2);
-        assert_eq!((at[0].place.as_str(), at[0].containers), ("Yela", 3));
-        assert_eq!((at[1].place.as_str(), at[1].containers), ("Daymar", 40));
     }
 
     /// How the real build folds, per type.

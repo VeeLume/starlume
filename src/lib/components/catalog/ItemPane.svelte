@@ -6,7 +6,7 @@
   import type { CatalogDetailView, CatalogSource } from "$lib/bindings";
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import { inLoadouts } from "$lib/catalog/ships";
-  import { SOURCES, SOURCE_NAME, fmtChance, fmtCraft, fmtN, plural, type Shelved } from "$lib/catalog/model";
+  import { SOURCES, SOURCE_NAME, fmtChance, fmtChances, fmtCraft, fmtN, plural, spotNames, type Shelved } from "$lib/catalog/model";
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
   import { craftingStore } from "$lib/state/crafting.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
@@ -57,7 +57,18 @@
           ? {
               source,
               caption: "Chance per container",
-              lines: d.loot.map((l) => ({ main: l.place, under: plural(l.containers, "container"), value: fmtChance(l.chance) })),
+              lines: d.loot.map((l) => ({
+                main: l.name,
+                under: l.places > 1 ? `${plural(l.places, "place")} ${l.onBody ? "on" : "in"} ${l.at}` : l.at === l.name ? "" : l.at,
+                value: fmtChances(l.low, l.high),
+                valueUnder: plural(l.containers, "container"),
+                inside: l.spots.map((s) => ({
+                  main: s.at,
+                  under: spotNames(s.names, s.unmarked),
+                  value: fmtChance(s.chance),
+                  valueUnder: plural(s.containers, "container"),
+                })),
+              })),
             }
           : null;
       case "ship":

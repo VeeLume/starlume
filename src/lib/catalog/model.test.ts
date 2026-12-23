@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItemView } from "$lib/bindings";
-import { UNKNOWN, fmtChance, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, wordsOf } from "./model";
+import { UNKNOWN, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotNames, wordsOf } from "./model";
 
 const item = (over: Partial<CatalogItemView>): CatalogItemView => ({
   guids: [over.name ?? "x"],
@@ -113,8 +113,17 @@ it("lists each shelf of a scope once", () => {
   expect(names[0]).toBe("Shields");
 });
 
+it("names the places of a loot site", () => {
+  expect(spotNames(["IX", "X"], 0)).toBe("IX, X");
+  expect(spotNames(["BRK-127"], 31)).toBe("BRK-127, and 31 without a number");
+  expect(spotNames([], 1)).toBe("1 place");
+});
+
 it("writes chances and craft times", () => {
   expect(fmtChance(0.019)).toBe("1.9%");
   expect(fmtChance(0.0001)).toBe("<0.1%");
+  expect(fmtChance(0.14)).toBe("14%");
+  expect(fmtChances(0.0001, 0.14)).toBe("<0.1 to 14%");
+  expect(fmtChances(0.1401, 0.1399)).toBe("14%");
   expect([45, 90, 720, 5400, 7200].map(fmtCraft)).toEqual(["45 s", "1 min 30 s", "12 min", "1 h 30 min", "2 h"]);
 });
