@@ -220,8 +220,23 @@ export function rowsOf(shown: Shelved[], isOpen: (key: string) => boolean, heldO
 export const fmtN = (n: number) => Math.round(n).toLocaleString("en-US");
 export const plural = (n: number, one: string, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
 
-/** A chance as the loot tables give it: one decimal, so 0.4% isn't 0%. */
-export const fmtChance = (chance: number) => (chance > 0 && chance < 0.0005 ? "<0.1%" : `${(chance * 100).toFixed(1)}%`);
+/** A chance as the loot tables give it: one decimal where it has one, so
+ *  0.4% isn't 0%. */
+export const fmtChance = (chance: number) => `${percent(chance)}%`;
+
+const percent = (chance: number) => (chance > 0 && chance < 0.0005 ? "<0.1" : (chance * 100).toFixed(1).replace(/\.0$/, ""));
+
+/** The chances of one kind of site: one figure, or from its worst place to
+ *  its best. */
+export const fmtChances = (low: number, high: number) =>
+  percent(low) === percent(high) ? fmtChance(high) : `${percent(low)} to ${fmtChance(high)}`;
+
+/** The places of a site at one planet or moon: their names, and how many
+ *  have none of their own. */
+export function spotNames(names: string[], unmarked: number): string {
+  if (!names.length) return plural(unmarked, "place");
+  return names.join(", ") + (unmarked ? `, and ${fmtN(unmarked)} without a number` : "");
+}
 
 /** How long a craft runs, to the second as Crafting has it: "45 s",
  *  "1 min 30 s", "1 h 30 min". */

@@ -86,7 +86,9 @@ use serde::{Deserialize, Serialize};
 /// ([`crate::mission_ships::MissionShips`]).
 /// rev 37: sc-holotable v0.66: loot, mining and refineries at the outpost
 /// or distribution centre they stand in, loot on Nyx I by its factions.
-pub const STARLUME_COOK_REV: u32 = 37;
+/// rev 38: a loot place the game never named is an "Unnamed outpost", not
+/// the game's placeholder text.
+pub const STARLUME_COOK_REV: u32 = 38;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

@@ -2395,11 +2395,25 @@ price: number | null;
  * `price` is the player market's.
  */
 asked: boolean }
-export type CatalogLootView = { place: string; containers: number; 
+export type CatalogLootView = { 
 /**
- * The chance one container yields it, 0 to 1.
+ * A kind of site ("Farro Data Center"), or one place's own name.
  */
-chance: number }
+name: string; places: number; 
+/**
+ * The planet or moon all of them stand on, else their system.
+ */
+at: string; onBody: boolean; 
+/**
+ * The chance one container yields it, 0 to 1: at the worst of the
+ * places and at the best.
+ */
+low: number; high: number; containers: number; 
+/**
+ * The same places by where they stand and by chance; empty when that
+ * says nothing more.
+ */
+spots: CatalogSpotView[] }
 export type CatalogMarketView = { 
 /**
  * aUEC, the average asked.
@@ -2476,6 +2490,14 @@ export type CatalogSource = "shop" | "market" | "craft" | "reward" | "loot" |
  * Carried by a ship some mission can spawn.
  */
 "ship"
+/**
+ * The places of a loot site on one planet or moon, with one chance.
+ */
+export type CatalogSpotView = { at: string; names: string[]; 
+/**
+ * How many carry nothing but the site's name.
+ */
+unmarked: number; chance: number; containers: number }
 export type CatalogView = { items: CatalogItemView[]; 
 /**
  * When the shop prices were fetched, Unix seconds; null: never, so no

@@ -13,8 +13,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sc_holotable::Foundations;
 use sc_holotable::asset::{AssetSource, Datacore, Guid, LocaleMap, RecordCollection};
+use sc_holotable::locations::LocationKind;
 use sc_holotable::loot::{Drops, LootPlacements, LootTables, Lootables};
 use serde::{Deserialize, Serialize};
+
+use crate::names::real;
 
 /// Simulated fills per lootable config: a chance below about `1 / RUNS`
 /// may be missed.
@@ -81,7 +84,19 @@ pub(crate) fn build_loot(
     let name_of = |g: &Guid| {
         let location = foundations.locations.get(g)?;
         let name = location.display_name(locale)?;
-        (!name.is_empty() && !name.starts_with('@')).then(|| name.to_owned())
+        if name.trim().is_empty() || name.starts_with('@') {
+            return None;
+        }
+        // An outpost the game never named still stands on its moon.
+        real(name)
+            .or_else(|| {
+                matches!(
+                    location.kind,
+                    LocationKind::Outpost | LocationKind::OutpostInvalidQt
+                )
+                .then_some("Unnamed outpost")
+            })
+            .map(str::to_owned)
     };
     index(&drops, name_of)
 }
