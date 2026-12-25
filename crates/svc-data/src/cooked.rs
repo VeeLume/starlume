@@ -88,7 +88,9 @@ use serde::{Deserialize, Serialize};
 /// or distribution centre they stand in, loot on Nyx I by its factions.
 /// rev 38: a loot place the game never named is an "Unnamed outpost", not
 /// the game's placeholder text.
-pub const STARLUME_COOK_REV: u32 = 38;
+/// rev 39: sc-holotable v0.68: ship recipes and object containers gained
+/// fields an older snapshot reads as empty.
+pub const STARLUME_COOK_REV: u32 = 39;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

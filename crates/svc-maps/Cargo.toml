@@ -1,0 +1,30 @@
+[package]
+name = "svc-maps"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+repository.workspace = true
+description = "Starlume maps: floor plans of places, built from the game's collision shapes"
+
+[dependencies]
+# The same pin as svc-data (see the workspace root); `locations` reads what
+# stands inside a place.
+sc-holotable = { workspace = true, features = ["locations"] }
+serde.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+regex.workspace = true
+# Joining, cutting and growing outlines in whole millimetres.
+i_overlay.workspace = true
+rstar.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+specta = { workspace = true, optional = true }
+
+[features]
+# TypeScript types of a finished map, for the shell's bindings.
+specta = ["dep:specta"]
+
+[dev-dependencies]
+serde_json.workspace = true

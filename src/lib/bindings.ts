@@ -690,6 +690,62 @@ async catalogShips(channel: string) : Promise<Result<CatalogShipsView, AppError>
 }
 },
 /**
+ * Every place with a map, those of one group together.
+ */
+async mapSites() : Promise<MapSiteView[]> {
+    return await TAURI_INVOKE("map_sites");
+},
+/**
+ * One place's floors. The first look at a place in a build reads the game
+ * files for some seconds, shown as an activity; later ones read the file
+ * it left.
+ */
+async mapPlace(channel: string, id: string) : Promise<Result<PlaceMap, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_place", { channel, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Every body and place of every system.
+ */
+async starMap(channel: string) : Promise<Result<StarMap, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_map", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The places on the star map that `keys` (star map GUIDs: a storage's
+ * place, a trip's stop) are or lie in, in their order. What a layer has at a
+ * place comes with the game's own key for it, which can be a room of a
+ * station or a point beside it.
+ */
+async starPlaces(channel: string, keys: string[]) : Promise<Result<(string | null)[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_places", { channel, keys }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the player was last, by the Session Log; `None` while that module
+ * is off, or when no session of late has a place the map knows.
+ */
+async starHere(channel: string) : Promise<Result<string | null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -1849,7 +1905,11 @@ export type ActivityKind =
  * svc-dossier standing read for Contracts (reputation, completed
  * contracts).
  */
-"standing"
+"standing" | 
+/**
+ * svc-data: the first look at a place's floor plans builds them.
+ */
+"map"
 /**
  * Where an activity is. `stage` is a user-facing label ("Parsing
  * DataCore…"); work without stages leaves it empty.
@@ -2944,6 +3004,15 @@ parents: string[];
  * From the game data. `false`: a cleaned internal name.
  */
 resolved: boolean }
+export type Door = { z: number; 
+/**
+ * The opening, from wall to wall.
+ */
+line: [([number, number]), ([number, number])]; needs: DoorNeed | null }
+/**
+ * What opens a door that is not simply open.
+ */
+export type DoorNeed = "blue" | "red" | "yellow" | "fuse" | "timer" | "key"
 /**
  * Doors of one kind.
  */
@@ -3136,6 +3205,28 @@ rotationBoosted: number[]; acceleration: AccelView; accelerationBoosted: AccelVi
  * SCU per minute at full thrust: main, retro, manoeuvring.
  */
 hydrogenBurn: number[]; hydrogenCapacity: number }
+/**
+ * One floor, ready to draw from the ground up in the order of its fields.
+ */
+export type Floor = { 
+/**
+ * Floors with the same number are connected on foot; another number is
+ * a part one reaches by lift or by ship.
+ */
+part: number; 
+/**
+ * The height most of it lies at.
+ */
+z: number; ground: ((([number, number])[])[])[]; 
+/**
+ * The same ground split by height, lowest first, so that a sunken
+ * centre or a raised platform shows.
+ */
+levels: Level[]; walls: ((([number, number])[])[])[]; 
+/**
+ * What stands on the floor and is lower than a wall.
+ */
+things: Thing[]; stairs: Stairs[]; doors: Door[]; rooms: Room[]; places: Place[] }
 export type FriendGroup = { id: string; name: string; is_owner: boolean; members: GroupMember[] }
 /**
  * Where an online friend is (`svc_dossier::friends::Place`).
@@ -3552,6 +3643,7 @@ held: number;
  * The plans that ask for it, in plan order.
  */
 plans: string[] }
+export type Level = { z: number; shape: ((([number, number])[])[])[] }
 export type LevelView = { column: string; pips: number }
 /**
  * One channel the account may play, as the launcher would install it.
@@ -3793,6 +3885,22 @@ export type LogEventKind =
  */
 { type: "VehicleListFetched" }
 export type ManufacturerRowView = { guid: string; code: string; name: string | null }
+/**
+ * A place that has a map.
+ */
+export type MapSiteView = { id: string; name: string; 
+/**
+ * Which part, where a place has several maps.
+ */
+part: string | null; 
+/**
+ * Maps with the same one stand together.
+ */
+group: string; system: string; 
+/**
+ * Where in the system, or which places share this layout.
+ */
+near: string }
 /**
  * UEX's marketplace average for an item, one side, one quality tier.
  */
@@ -4120,6 +4228,10 @@ chance: number;
  * Its share of the rock when present.
  */
 meanShare: number; maxShare: number }
+/**
+ * What an outpost is for, read from its name: the game files do not say.
+ */
+export type OutpostKind = "laser" | "onyx" | "aid" | "security" | "research" | "mining" | "industry" | "derelict" | "camp"
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
@@ -4489,9 +4601,14 @@ export type PickView = { kind: "average" } | { kind: "mostCommon" } | { kind: "s
  */
 { kind: "mass"; mass: number }
 /**
+ * Something worth finding.
+ */
+export type Place = { kind: PlaceKind; name: string; at: [number, number]; z: number }
+/**
  * Spawn tables at a Lagrange point, by what they spawn at.
  */
 export type PlaceGroupView = { title: string | null; detail: string | null; areas: string[] }
+export type PlaceKind = "card_red" | "card_blue" | "board" | "fuse" | "fusebox" | "safe" | "loot" | "terminal" | "server" | "lever" | "part" | "blade" | "laptop" | "lift" | "entrance" | "exit" | "bed" | "repair" | "ladder"
 export type PlaceLevel = 
 /**
  * The station, moon or quantum target.
@@ -4505,6 +4622,16 @@ export type PlaceLevel =
  * No place; State shows progress.
  */
 "off"
+/**
+ * Every floor of one place, the largest connected part first and each part
+ * from the bottom up.
+ */
+export type PlaceMap = { floors: Floor[]; 
+/**
+ * Files of the place the reader could not read: what they hold is
+ * missing from the map.
+ */
+unread: number }
 /**
  * A place in the generator's tree, or a field standing for many places.
  */
@@ -5182,6 +5309,15 @@ toBreak: number;
  * there that hold it at the quality.
  */
 toScan: number }
+export type Room = { name: string; 
+/**
+ * The middle of its widest spot, where a label fits.
+ */
+at: [number, number]; 
+/**
+ * Square metres.
+ */
+size: number }
 /**
  * A recognized RSI account. `citizen_record`/`enlisted` are the immutable
  * anchors from the public profile — `None` until verified.
@@ -5827,6 +5963,103 @@ export type SpawnSlotView = { count_min: number; count_max: number; concurrent: 
 kinds: string[]; factions: string[]; allied: boolean; target: boolean }
 export type StageState = "done" | "current" | "ahead"
 /**
+ * A flight of stairs, on the floor it starts on and on the one it leads to.
+ */
+export type Stairs = { bottom: number; top: number; steps: Level[]; 
+/**
+ * The front edge of every step, where no wall covers it.
+ */
+edges: ([([number, number]), ([number, number])])[]; 
+/**
+ * The way up, from the lowest step to the highest; `None` where the
+ * flight turns.
+ */
+way: [([number, number]), ([number, number])] | null }
+/**
+ * A planet or moon.
+ */
+export type StarBody = { 
+/**
+ * Its star map entry.
+ */
+id: string; name: string; 
+/**
+ * `stanton1`, and `stanton1a` for its first moon.
+ */
+code: string; 
+/**
+ * The planet a moon circles.
+ */
+moonOf: string | null; 
+/**
+ * From the star, Gm.
+ */
+position: [number, number, number]; 
+/**
+ * km.
+ */
+radius: number; air: boolean }
+export type StarKind = "city" | "station" | 
+/**
+ * A jump point, with the station at it where there is one.
+ */
+"gateway" | 
+/**
+ * A Lagrange point without a station.
+ */
+"lagrange" | 
+/**
+ * A base in or on an asteroid.
+ */
+"rock" | "outpost" | 
+/**
+ * A comm array.
+ */
+"array"
+/**
+ * Every system with something in it, those with the most places first.
+ */
+export type StarMap = { systems: StarSystem[]; 
+/**
+ * Ways into another system, once per direction: the ids of the two
+ * places they join.
+ */
+links: ([string, string])[] }
+export type StarPlace = { 
+/**
+ * Its star map entry.
+ */
+id: string; name: string; kind: StarKind; 
+/**
+ * What an outpost is.
+ */
+outpost: OutpostKind | null; 
+/**
+ * From the star, Gm.
+ */
+position: [number, number, number]; 
+/**
+ * The body it is on, or close to.
+ */
+at: string | null; 
+/**
+ * From that body's middle, km.
+ */
+offset: [number, number, number] | null; 
+/**
+ * The Lagrange point or jump point it stands at, as the game names it.
+ */
+point: string | null; 
+/**
+ * The planet a Lagrange point, or the rest stop at it, belongs to.
+ */
+around: string | null; refinery: boolean; 
+/**
+ * Its floor plans ([`crate::MapSite::id`]).
+ */
+maps: string[] }
+export type StarSystem = { name: string; bodies: StarBody[]; places: StarPlace[] }
+/**
  * One figure of a part.
  */
 export type StatView = { key: string; label: string; value: number; unit: string; better: number; 
@@ -6057,6 +6290,11 @@ export type TelemetryView = { status: TelemetryStatus;
  * the balance and the events stay as last read.
  */
 snapshot: TelemetrySnapshotView | null }
+export type Thing = { kind: ThingKind; shape: ((([number, number])[])[])[] }
+/**
+ * What a part is, by its file's name.
+ */
+export type ThingKind = "rubble" | "stair" | "rail" | "door" | "wall" | "ceiling" | "floor" | "prop" | "other"
 /**
  * One thruster.
  */

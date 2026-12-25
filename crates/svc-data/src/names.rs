@@ -55,6 +55,11 @@ pub struct PlaceNames<'a> {
 }
 
 impl<'a> PlaceNames<'a> {
+    /// The record behind `internal`, named or not.
+    pub fn guid(&self, internal: &str) -> Option<Guid> {
+        Some(self.by_record.get(&internal.to_ascii_lowercase())?.guid)
+    }
+
     /// The place the game calls `internal`, if the cook has it and the
     /// locale names it.
     pub fn get(&self, internal: &str) -> Option<PlaceName> {

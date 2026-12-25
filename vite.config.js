@@ -102,8 +102,10 @@ export default defineConfig(async ({ mode }) => ({
     // Cargo's target dir takes tens of thousands of writes a build: watched,
     // they starved the dev server until a page's first module load timed
     // out (60 s, 2026-11-25) and the overlay window stayed blank.
+    // `.claude` is this checkout's own: a session's worktree lies in the
+    // main checkout's, and would not be watched at all.
     watch: {
-      ignored: ["**/src-tauri/**", "**/crates/**", "**/.claude/**", "**/target/**", "**/.code-review-graph/**"],
+      ignored: ["**/src-tauri/**", "**/crates/**", `${process.cwd().replaceAll("\\", "/")}/.claude/**`, "**/target/**", "**/.code-review-graph/**"],
     },
   },
 }));

@@ -1,0 +1,68 @@
+// What a layer puts on the map: a mark on a place, and for a trip the way
+// between its stops. The places come resolved to nodes, so a layer needs to
+// know nothing of the map and the map nothing of the module behind it.
+
+import { way, type Atlas, type Node } from "./atlas";
+
+export type LayerId = "trip" | "items" | "refinery" | "ore" | "floors";
+
+export interface Mark {
+  layer: LayerId;
+  /** Which stop of the trip. */
+  stop?: number;
+  /** How many of it. */
+  count?: number;
+  /** How much of it, 0 to 1. */
+  share?: number;
+}
+
+/** A layer's chip and tags. Icons are lucide's, 24-unit strokes. */
+export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
+  trip: {
+    hue: "--accent",
+    icon: "M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M6 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+  },
+  items: { hue: "--hue-sand", icon: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" },
+  refinery: {
+    hue: "--hue-apricot",
+    icon: "M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM17 18h1M12 18h1M7 18h1",
+  },
+  ore: {
+    hue: "--hue-teal",
+    icon: "M14.5 12.5 6.6 20.4a1 1 0 1 1-3-3l7.9-7.9M15.7 4.3A12.5 12.5 0 0 0 5.5 3M17.7 3.7l2.6 2.6-6 6-2.6-2.6zM19.7 8.3A12.5 12.5 0 0 1 21 18.5",
+  },
+  floors: { hue: "--hue-sky", icon: "m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5" },
+};
+
+/** One stop of a trip, where the map knows the place. */
+export interface Stop {
+  node: Node | null;
+  name: string;
+  /** What to do there. */
+  what: string;
+  /** Flown to get here; `null` where the trip does not say. */
+  gm: number | null;
+}
+
+/** The trip's legs in one system, through the gateways where it leaves it.
+ *  Places the map does not know are flown past. */
+export function legsIn(atlas: Atlas, system: string, stops: (Node | null)[]): [Node, Node][] {
+  const known = stops.filter((n): n is Node => !!n);
+  return known.slice(1).flatMap((to, i) => {
+    const on = way(atlas, known[i], to)?.stops ?? [];
+    return on.slice(1).flatMap((b, j): [Node, Node][] => (on[j].system === system && b.system === system && on[j] !== b ? [[on[j], b]] : []));
+  });
+}
+
+/** How a trip gets from stop to stop. A plan does not always say how far a
+ *  leg is; the map knows, where it knows both ends. */
+export function flown(atlas: Atlas, stops: (Stop & { crosses: boolean })[]): { stops: Stop[]; jumps: number } {
+  let jumps = 0;
+  const out = stops.map(({ crosses, ...s }, i): Stop => {
+    const was = i ? stops[i - 1].node : null;
+    const on = was && s.node ? (was === s.node ? { stops: [], gm: 0 } : way(atlas, was, s.node)) : null;
+    jumps += on ? on.stops.filter((n, j) => j > 0 && n.system !== on.stops[j - 1].system).length : crosses ? 1 : 0;
+    return { ...s, gm: s.gm ?? on?.gm ?? null };
+  });
+  return { stops: out, jumps };
+}

@@ -25,7 +25,10 @@ migrate in as feature modules over time.
   game-running check), `svc-data` (DCB parse + snapshot cache + reference catalogs incl.
   missions), `svc-telemetry` (the game's loopback telemetry stream → a small current
   state) and `svc-log` (the Game.log tailer + typed events; a parser is added only
-  with a verbatim real log line as its test) are live; `svc-sync` is a doc-only stub,
+  with a verbatim real log line as its test) are live; `svc-maps` turns the collision
+  shapes of one place into its floor plans (`svc-data` opens the archive and saves each
+  map in a file of its own, built the first time it is asked for) and sorts the bodies and
+  places of the systems into the star map; `svc-sync` is a doc-only stub,
   filled by carving working code out of Hearth, **not** by writing speculative APIs. Reference catalogs are app framework,
   not modules — CONTRIBUTING module rule 4.
 - `src-tauri` — the shell: lifecycle (plugins, tray, windows), settings, auth, module

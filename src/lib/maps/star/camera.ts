@@ -1,0 +1,140 @@
+// The one camera over the game's own positions. `c` is the point in the
+// middle of the free part of the picture, `s` pixels per Gm.
+
+import { isMoon, type Node, type System } from "./atlas";
+import { RAD, add, clamp, len, lerp, middleOf, ramp, sub, turnBetween, type Vec } from "./vec";
+
+export interface View {
+  c: Vec;
+  s: number;
+  /** Degrees; pitch 90 looks straight down. */
+  yaw: number;
+  pitch: number;
+}
+/** The part of the picture that nothing covers, px. */
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** How far the eye stands back, px: a light perspective. */
+export const EYE = 2600;
+/** Every map opens turned the same way, so a place is where you last saw it. */
+const OPEN = { yaw: -30, pitch: 52 };
+
+/** Into the camera's axes: right, up, away. */
+export function turner(v: Pick<View, "yaw" | "pitch">): (p: Vec) => Vec {
+  const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
+  const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  return (p) => {
+    const x = p[0] * a - p[1] * b;
+    const y = p[0] * b + p[1] * a;
+    return [x, y * sp + p[2] * cp, y * cp - p[2] * sp];
+  };
+}
+
+/** A body's symbol, px: small ones stay visible, big ones stay apart. */
+function symbol(b: Node, s: number): number {
+  const g = ramp(Math.log10(s), 1.3, 3.2);
+  return isMoon(b)
+    ? lerp(2.4, 7, g) * (b.radius / 300) ** 0.35
+    : clamp(7.5 + 5.5 * Math.log10(b.radius / 300), 7, 15) * lerp(1, 1.9, g);
+}
+/** Its true size, px. */
+export const trueSize = (b: Node, s: number): number => (b.radius / 1e6) * s;
+export const drawnSize = (b: Node, s: number): number => Math.max(symbol(b, s), trueSize(b, s));
+
+/** The spot of the system's plane under a point of the picture, counted from
+ *  the middle (x right, y up, px). Dragging and zooming hold on to it. */
+export function under(v: View, x: number, y: number): [number, number] {
+  const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
+  const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  const g = (y * EYE) / (v.s * Math.max(sp * EYE - y * cp, EYE * 0.04));
+  const h = (x * (EYE + g * cp * v.s)) / (v.s * EYE);
+  return [v.c[0] + h * a + g * b, v.c[1] + g * a - h * b];
+}
+
+/** Moved so that a spot of the plane lies under a point of the picture, but
+ *  never farther than `far` from `mid`. */
+export function hold(v: View, spot: [number, number], at: [number, number], mid: Vec, far: number): View {
+  const u = under(v, at[0], at[1]);
+  let d = sub([v.c[0] + spot[0] - u[0], v.c[1] + spot[1] - u[1], v.c[2]], mid);
+  const l = Math.hypot(d[0], d[1]);
+  if (l > far) d = [(d[0] * far) / l, (d[1] * far) / l, d[2]];
+  return { ...v, c: [mid[0] + d[0], mid[1] + d[1], v.c[2]] };
+}
+
+/** Moved by pixels in the picture's own plane, for a globe: it has no plane
+ *  to hold on to. Never so far from `mid` that it is gone. */
+export function shift(v: View, dx: number, dy: number, mid: Vec, far: number): View {
+  const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
+  const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  const c = add(add(v.c, [a, -b, 0], -dx / v.s), [b * sp, a * sp, cp], dy / v.s);
+  const d = sub(c, mid);
+  const l = len(d);
+  return { ...v, c: l > far ? add(mid, d, far / l) : c };
+}
+
+/** The whole system, its star in the middle. */
+export function wholeSystem(s: System, { w, h }: Size): View {
+  const reach: Vec[] = s.free.filter((p) => p.kind !== "rock").map((p) => p.pos);
+  for (const p of s.planets) {
+    const r = len(p.pos);
+    for (let i = 0; i < 24; i++) reach.push([r * Math.cos((i * Math.PI) / 12), r * Math.sin((i * Math.PI) / 12), 0]);
+  }
+  const turn = turner(OPEN);
+  let [mx, my] = [1, 1];
+  for (const p of reach) {
+    const v = turn(p);
+    mx = Math.max(mx, Math.abs(v[0]));
+    my = Math.max(my, Math.abs(v[1]));
+  }
+  return { ...OPEN, c: [0, 0, 0], s: Math.min((w / 2 - Math.min(80, w * 0.1)) / mx, (h / 2 - Math.min(44, h * 0.07)) / my) };
+}
+
+/** A planet with what circles it, or a globe that fills the picture. */
+export function aroundBody(s: System, b: Node, { w, h }: Size, globe: boolean): View {
+  const half = Math.min(w, h) / 2;
+  const circling = (s.kids.get(b.id) ?? []).filter((k) => isMoon(k) || k.kind === "rock");
+  if (!globe && circling.length) {
+    return { c: b.pos, s: (half * 0.86) / Math.max(...circling.map((k) => len(k.off!))), yaw: 14, pitch: 50 };
+  }
+  return { c: b.pos, s: (half * 0.66) / (b.radius / 1e6), yaw: 14, pitch: 18 };
+}
+
+/** Turned so that a spot on a globe faces us, a little off the middle. */
+export const facing = (off: Vec): Pick<View, "yaw" | "pitch"> => ({
+  yaw: -90 - Math.atan2(off[1], off[0]) / RAD + 14,
+  pitch: clamp(Math.asin(off[2] / (len(off) || 1)) / RAD + 12, -80, 88),
+});
+
+/** Close enough to tell a handful of places apart. */
+export function aroundPlaces(v: View, places: Node[], { w, h }: Size): View {
+  const c = middleOf(places.map((n) => n.pos));
+  const reach = Math.max(...places.map((n) => len(sub(n.pos, c))), 1e-9);
+  return { ...v, c, s: Math.min((Math.min(w, h) * 0.36) / reach, 4000) };
+}
+
+const ease = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2);
+/** Between two views at `u` of the way: zooming and moving at once stays on
+ *  the straight line between them, turning goes the short way around. */
+export function between(a: View, b: View, u: number): View {
+  if (u >= 1) return b;
+  const e = ease(u);
+  const r = b.s / a.s;
+  const s = a.s * r ** e;
+  const k = Math.abs(r - 1) < 1e-3 ? 1 - e : (b.s / s - 1) / (r - 1);
+  return {
+    s,
+    c: add(b.c, sub(a.c, b.c), k),
+    yaw: a.yaw + turnBetween(a.yaw, b.yaw) * e,
+    pitch: lerp(a.pitch, b.pitch, e),
+  };
+}
+
+/** A length that reads well on the scale bar at this zoom, Gm. */
+export function scaleOf(s: number): number {
+  const most = 150 / s;
+  const step = 10 ** Math.floor(Math.log10(most));
+  return step * (most / step >= 5 ? 5 : most / step >= 2 ? 2 : 1);
+}

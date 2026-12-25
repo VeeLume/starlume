@@ -54,6 +54,7 @@ pub mod hud;
 pub mod legality;
 pub mod loot;
 pub mod loot_sites;
+pub mod maps;
 pub mod mining;
 pub mod mission_ships;
 pub mod missions;
@@ -61,6 +62,7 @@ pub mod names;
 pub mod quality;
 pub mod refining;
 pub mod ships;
+pub mod star_map;
 pub mod weapons;
 
 mod cache;
@@ -112,6 +114,8 @@ pub use sc_holotable::gathering;
 pub use sc_holotable::gathering::{GatheringMode, ProviderLocations, Providers};
 pub use sc_holotable::resources::Resources;
 pub use sc_holotable::tags::Tags;
+/// The floor plans' types and the list of places that have one.
+pub use svc_maps;
 
 /// Stack size for the loader thread — see the module docs.
 pub const LOADER_STACK_SIZE: usize = 32 * 1024 * 1024;
@@ -210,6 +214,10 @@ pub struct DataService {
     blueprints: Mutex<HashMap<String, Arc<BlueprintIndex>>>,
     loot: Mutex<HashMap<String, Arc<LootIndex>>>,
     mission_ships: Mutex<HashMap<String, Arc<MissionShips>>>,
+    /// `(build key, place) → its floor plans`, for the places looked at.
+    maps: Mutex<HashMap<(String, &'static str), Arc<svc_maps::PlaceMap>>>,
+    /// Held while a map is built: one place at a time.
+    map_build: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the
     /// same changelist included) serialize on this and the losers pick up
@@ -234,6 +242,8 @@ impl DataService {
             blueprints: Mutex::new(HashMap::new()),
             loot: Mutex::new(HashMap::new()),
             mission_ships: Mutex::new(HashMap::new()),
+            maps: Mutex::new(HashMap::new()),
+            map_build: Mutex::new(()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),
         }
@@ -428,6 +438,7 @@ impl DataService {
         self.blueprints.lock().unwrap().clear();
         self.loot.lock().unwrap().clear();
         self.mission_ships.lock().unwrap().clear();
+        self.maps.lock().unwrap().clear();
         let mut loaded = self.loaded.lock().unwrap();
         if !loaded.is_empty() {
             tracing::debug!(builds = loaded.len(), "evicting cooked data");
@@ -448,6 +459,8 @@ impl DataService {
                     .lock()
                     .unwrap()
                     .remove(&install.build_key());
+                let key = install.build_key();
+                self.maps.lock().unwrap().retain(|(b, _), _| *b != key);
                 remove_dir_if_present(&self.build_dir(install))
             }
             None => {

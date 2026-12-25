@@ -115,7 +115,7 @@ fn write_key(dir: &Path, snapshot: &str, key: &str) {
 /// install's staleness key: the version label (whose changelist is the same
 /// key) where `build_manifest.id` was `"None"`, or the real manifest id
 /// where CIG ships one — that one only ever matches its own install.
-fn same_build(stamp: &str, install: &InstallRef) -> bool {
+pub(crate) fn same_build(stamp: &str, install: &InstallRef) -> bool {
     crate::builds::key_of(stamp) == install.build_key() || stamp == install.build_id
 }
 
@@ -163,6 +163,7 @@ pub(crate) fn drop_processed(dir: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_file(dir.join(LOOT_SNAPSHOT_NAME));
     let _ = std::fs::remove_file(dir.join(MISSION_SHIPS_SNAPSHOT_NAME));
     let _ = std::fs::remove_file(dir.join(ASSET_INDEX_NAME));
+    crate::maps::drop_all(dir);
     std::fs::remove_file(dir.join(PROCESSED_SNAPSHOT_NAME))
 }
 

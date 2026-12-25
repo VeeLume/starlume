@@ -22,6 +22,8 @@ sc-holotable = { workspace = true, features = ["foundations", "loot", "missions-
 # The mining HUD's layout (`hud`): cooked from the load's own DataCore
 # parse, kept beside the build's snapshots.
 sc-screenscan.workspace = true
+# The map builder: a place's floor plans from the open archive (`maps`).
+svc-maps.workspace = true
 app-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true

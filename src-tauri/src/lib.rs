@@ -41,6 +41,7 @@ mod items;
 mod langpatch;
 mod launcher;
 mod lifecycle;
+mod maps;
 mod mining;
 mod mining_capture;
 mod modules;
