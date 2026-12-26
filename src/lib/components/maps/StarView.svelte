@@ -9,8 +9,8 @@
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
-  import { choose, focusOf, groupOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
-  import { panelOf, search, whereabouts, type Fact } from "$lib/maps/star/panel";
+  import { choose, focusOf, groupOf, home, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { panelOf, search, tipOf, whereabouts, type Fact } from "$lib/maps/star/panel";
   import type { MapUrl } from "$lib/maps/url";
   import { layerStore, loadLayers, locateLayers, oreAt } from "$lib/state/mapLayers.svelte";
   import { mapStore } from "$lib/state/maps.svelte";
@@ -129,6 +129,15 @@
     return out;
   }
 
+  /** On hover: of the places a planet stands for only what the map shows. */
+  const tip = (n: Node, title: string, of: Node[]) =>
+    tipOf(atlas, n, title, of, mapStore.here, (x) => {
+      const all = facts(x).filter((f) => x === n || on(f.layer));
+      if (x.maps.length && on("floors")) all.push({ layer: "floors", name: "Floor map", small: "", value: x.maps.length > 1 ? String(x.maps.length) : "" });
+      if (group?.what && group.nodes.includes(x)) all.push({ layer: "loot", name: group.what, small: "", value: "" });
+      return all;
+    });
+
   // ── The panel and the search ──────────────────────────────────────────────
   const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites }));
   let stage = $state<StarStage>();
@@ -195,7 +204,7 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onenter={(n) => go({ ...home(system), sel: n.id })} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
       <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} bind:height={legend} ontoggle={toggle} onore={showOre} />
     {/if}

@@ -1,23 +1,26 @@
 <script lang="ts">
   // The star map to move around in (UX board "Map"): the system, a planet
   // with its moons, a globe with what stands on it. Dragging turns it, with
-  // the right button or Shift it moves; the wheel zooms on the middle, and far
-  // enough out it goes a level up. The picture is a canvas, every place on it a button.
+  // the right button or Shift it moves; the wheel zooms on the middle at a
+  // planet, in a system on what is under the cursor. The page follows the zoom: close enough to a planet one is there, far enough
+  // out one is back in the system. The picture is a canvas, every place on it a button.
   import { untrack, type Snippet } from "svelte";
   import type { OutpostKind } from "$lib/bindings";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, km, type Atlas, type Node } from "$lib/maps/star/atlas";
-  import { between, hold, scaleOf, shift, under, type View } from "$lib/maps/star/camera";
+  import { LEAST, between, hold, scaleOf, settled, shift, around, under, type View } from "$lib/maps/star/camera";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import type { Mark } from "$lib/maps/star/layers";
-  import { focusOf, goal, next, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
-  import { sceneOf, type Box } from "$lib/maps/star/scene";
+  import type { Tip } from "$lib/maps/star/panel";
+  import { LEAVE, ahead, focusOf, goal, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
+  import { sceneOf, type Box, type Label } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
   import LayerTag from "./LayerTag.svelte";
   import StageControls from "./StageControls.svelte";
   import StageFoot from "./StageFoot.svelte";
+  import StarTip from "./StarTip.svelte";
 
   let {
     atlas,
@@ -27,7 +30,9 @@
     legs,
     covered,
     corner,
+    tip,
     onpick,
+    onenter,
     onup,
     children,
   }: {
@@ -40,7 +45,11 @@
     covered: number;
     /** What the legend takes at the top left, px. */
     corner: [number, number];
+    /** What to say about a place in short. */
+    tip: (n: Node, title: string, of: Node[]) => Tip;
     onpick: (n: Node) => void;
+    /** Zoomed in as far as this planet. */
+    onenter: (n: Node) => void;
     onup: () => void;
     children?: Snippet;
   } = $props();
@@ -55,6 +64,7 @@
   const system = $derived(atlas.systems.get(at.system)!);
   const focus = $derived(focusOf(atlas, at));
   const globe = $derived(!!focus?.globe);
+  const pair = $derived(pairOf(atlas, at));
 
   // ── Moving ────────────────────────────────────────────────────────────────
   let flight = 0;
@@ -76,12 +86,23 @@
   // Follows the page: another place flies there, another system or size of
   // the window starts over.
   let was: { atlas: Atlas; at: At; w: number; h: number } | null = null;
+  /** Got there by zooming: the page follows, and the view only as far as the
+   *  planet has to come to the middle. */
+  let zoomedTo: { sel: string } | null = null;
+  /** Until when the flight to an opened planet is not to be zoomed out of its way. */
+  let landing = 0;
   $effect(() => {
     const now = { atlas, at, w, h };
     if (!w || !h) return;
     untrack(() => {
       const from = was;
       was = now;
+      const there = zoomedTo?.sel === at.sel && !at.group;
+      if (from?.at !== at) zoomedTo = null;
+      if (view && there && from?.atlas === atlas && from.at.system === at.system && from.w === w && from.h === h) {
+        if (at.sel) fly({ ...goal(atlas, at, view, size), yaw: view.yaw, pitch: view.pitch }, 430);
+        return;
+      }
       if (view && from?.atlas === atlas && from.at === at && from.w === w && from.h === h) return;
       if (!view || !from || from.atlas !== atlas || from.at.system !== at.system || from.w !== w || from.h !== h) {
         cancelAnimationFrame(flight);
@@ -116,15 +137,66 @@
   const held = (v: View, spot: [number, number], to: [number, number]) =>
     hold(v, spot, to, focus ? focus.body.pos : [0, 0, 0], focus ? 0.4 : 85);
 
-  /** On the middle of the view, wherever the cursor is. */
-  function zoom(k: number) {
-    if (!view) return;
+  /** What the wheel zooms on in a system. It stays the same while the cursor
+   *  rests, or moves a little about the place it is at. */
+  let aim: { x: number; y: number; on: Node | "middle" | null } | null = null;
+  /** Where a node is, from the middle, y up. */
+  function seenAt(n: Node): [number, number] {
+    const q = scene!.project(n.pos);
+    return [q.x - middle[0], middle[1] - q.y];
+  }
+  function aimed(e: MouseEvent): Node | "middle" | null {
+    if (aim && Math.hypot(e.clientX - aim.x, e.clientY - aim.y) < 8) return aim.on;
+    const labels = (scene?.labels ?? []).filter((l) => !l.away && !l.node.group);
+    const [x, y] = local(e);
+    const far = (n: Node) => {
+      const [nx, ny] = seenAt(n);
+      return Math.hypot(nx - x, ny - y);
+    };
+    const id = (e.target as HTMLElement).closest<HTMLElement>(".node")?.dataset.id;
+    let on = labels.find((l) => l.id === id)?.node ?? null;
+    if (!on && aim?.on && aim.on !== "middle" && far(aim.on) < 40) on = aim.on;
+    if (!on) on = labels.filter((l) => far(l.node) < (l.weight === 1 ? 40 : 24)).sort((a, b) => far(a.node) - far(b.node))[0]?.node ?? null;
+    aim = { x: e.clientX, y: e.clientY, on };
+    return on;
+  }
+  /** Zoomed by `k` with what the cursor is at staying there. */
+  function onCursor(v: View, k: number, e: MouseEvent): View {
+    const on = aimed(e);
+    if (on && on !== "middle") return around(v, k, on.pos, seenAt(on));
+    const at: [number, number] = on ? [0, 0] : local(e);
+    return held({ ...v, s: v.s * k }, under(v, ...at), at);
+  }
+
+  /** On the middle of the view; with the wheel in a system, on the cursor. */
+  function zoom(k: number, e?: MouseEvent) {
+    if (!view || performance.now() < landing) return;
+    leave();
     cancelAnimationFrame(flight);
     const open = goal(atlas, at, view, size).s;
     const s = view.s * k;
-    if (k < 1 && s < open * 0.45 && (focus || at.group)) return onup();
-    const zoomed = { ...view, s: clamp(s, open * (focus ? 0.4 : 0.7), focus ? open * 5 : Math.max(open * 6, 4000)) };
-    view = globe ? zoomed : held(zoomed, under(view, 0, 0), [0, 0]);
+    if (k < 1 && s < open * LEAVE && !zoomedTo && (focus || pair || at.group)) {
+      // From a planet's moons into its system without a jump, past its L1 and L2.
+      if (pair || (focus && !globe && !at.group && !focus.body.up)) zoomedTo = { sel: "" };
+      // The wheel goes on as it was until the cursor moves.
+      aim = e ? { x: e.clientX, y: e.clientY, on: "middle" } : null;
+      return onup();
+    }
+    const cursor = e && !focus && !moved ? e : null;
+    const on = cursor ? aimed(cursor) : null;
+    const near = ahead(atlas, at, view, size, on === "middle" ? null : on);
+    const most = focus ? open * 5 : Math.max(open * 6, 4000, (near?.from ?? 0) * 1.2);
+    const zoomed = { ...view, s: clamp(s, Math.min(view.s, open * (focus ? 0.4 : LEAST)), most) };
+    const to = globe ? zoomed : cursor ? onCursor(view, zoomed.s / view.s, cursor) : held(zoomed, under(view, 0, 0), [0, 0]);
+    view = focus || pair || at.group ? to : settled(to, view.s, open);
+    if (k > 1) arrive(near);
+  }
+  /** Close enough to a planet to be there: it opens, and comes to the middle. */
+  function arrive(near: ReturnType<typeof ahead>) {
+    if (!view || !near || zoomedTo || view.s < near.from) return;
+    landing = performance.now() + (near.globe ? 700 : 450);
+    if (!near.globe) zoomedTo = { sel: near.planet.id };
+    onenter(near.planet);
   }
 
   const overPanel = (e: Event) => !!(e.target as HTMLElement).closest("[data-panel]");
@@ -132,7 +204,7 @@
     const on = (e: WheelEvent) => {
       if (overPanel(e)) return;
       e.preventDefault();
-      zoom(Math.exp(-e.deltaY * 0.0016));
+      zoom(Math.exp(-e.deltaY * 0.0016), e);
     };
     node.addEventListener("wheel", on, { passive: false });
     return { destroy: () => node.removeEventListener("wheel", on) };
@@ -141,6 +213,7 @@
   let moved = false;
   function down(e: PointerEvent) {
     moved = false;
+    leave();
     if (overPanel(e) || !view) return;
     cancelAnimationFrame(flight);
     drag = { x: e.clientX, y: e.clientY, from: view, moves: e.button === 2 || e.shiftKey, spot: under(view, ...local(e)) };
@@ -157,6 +230,7 @@
     else view = { ...view, yaw: from.yaw + dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, focus ? -85 : 6, 90) };
   }
   function up() {
+    if (drag?.moves && moved && view) arrive(ahead(atlas, at, view, size));
     drag = null;
     // The click that ends a drag comes right after this and picks nothing; a
     // later one, from the keyboard too, does.
@@ -169,6 +243,31 @@
     } else onpick(n);
   }
 
+  // ── In short, on hover ────────────────────────────────────────────────────
+  let over = $state.raw<{ id: string; around: Box } | null>(null);
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  function enter(e: Event, l: Label) {
+    clearTimeout(wait);
+    if (drag || l.half >= 60) return;
+    const node = e.currentTarget as HTMLElement;
+    const show = () => {
+      if (!el || !node.isConnected) return;
+      const from = el.getBoundingClientRect();
+      const parts = [node, ...node.querySelectorAll<HTMLElement>(l.side ? ".name, .tags > span" : ".tags > span")].map((p) => p.getBoundingClientRect());
+      const least = (f: (r: DOMRect) => number) => Math.min(...parts.map(f));
+      const most = (f: (r: DOMRect) => number) => Math.max(...parts.map(f));
+      over = { id: l.id, around: [least((r) => r.left) - from.left, least((r) => r.top) - from.top, most((r) => r.right) - from.left, most((r) => r.bottom) - from.top] };
+    };
+    // From one place straight to the next there is nothing to wait for.
+    if (over) show();
+    else wait = setTimeout(show, 180);
+  }
+  function leave() {
+    clearTimeout(wait);
+    over = null;
+  }
+  $effect(() => () => clearTimeout(wait));
+
   // ── The picture ───────────────────────────────────────────────────────────
   const keep = $derived(at.group?.nodes[0]?.kind === "rock" ? new Set(at.group.nodes.map((n) => n.id)) : null);
   const blocked = $derived<Box[]>([
@@ -177,9 +276,10 @@
     [0, h - 48, globe ? 250 : 560, h],
     [w - covered - 230, h - 52, w - covered, h],
   ]);
+  const edge = $derived<Box>([corner[0] + 26, 34, w - covered - 84, h - 88]);
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge })
       : null,
   );
   let inks: Inks | null = null;
@@ -192,6 +292,8 @@
     if (canvas.height !== ch) canvas.height = ch;
     paintSky(ctx, scene, at.sel, (inks ??= inksOf(el)), dpr);
   });
+
+  const hovered = $derived(over && scene?.labels.find((l) => l.id === over?.id));
 
   const bar = $derived(view ? scaleOf(view.s) : 1);
   const has = (k: Node["kind"]) => system.places.some((p) => p.kind === k);
@@ -226,12 +328,18 @@
       type="button"
       class="node w{l.weight} {l.side ?? 'r'}"
       class:quiet={!l.side}
+      class:away={l.away}
       class:hidden={l.half >= 60}
       class:on={l.id === at.sel}
+      data-id={l.id}
       style="left: {(l.x - l.half).toFixed(1)}px; top: {(l.y - l.half).toFixed(1)}px; width: {(l.half * 2).toFixed(1)}px; height: {(l.half * 2).toFixed(1)}px; --gap: {l.gap.toFixed(1)}px; z-index: {l.layer}"
       aria-label={l.title}
       aria-pressed={l.id === at.sel}
       onclick={() => pick(l.node)}
+      onpointerenter={(e) => enter(e, l)}
+      onpointerleave={leave}
+      onfocus={(e) => e.currentTarget.matches(":focus-visible") && enter(e, l)}
+      onblur={leave}
     >
       <span class="name">{l.name}{#if l.note}<small>{l.note}</small>{/if}</span>
       {#if l.tags.length}
@@ -244,6 +352,10 @@
     </button>
   {/each}
 
+  {#if over && hovered}
+    <StarTip tip={tip(hovered.node, hovered.title, hovered.of)} around={over.around} room={[8, 8, w - covered - 8, h - 8]} />
+  {/if}
+
   <StageFoot left={12} right={covered + 216} length={bar >= 0.99 ? gm(bar) : km(bar * 1e6)} width={view ? bar * view.s : 0}>
     {#each key as k (k.name)}<span><Glyph id={k.glyph} hue={k.hue} />{k.name}</span>{/each}
     <span
@@ -252,7 +364,7 @@
       >Move</span
     >
   </StageFoot>
-  <StageControls right={covered} whole="Show everything. Drag to turn, right drag or Shift and drag to move" onwhole={whole} onzoom={zoom}>
+  <StageControls right={covered} whole="Show everything. Drag to turn, right drag or Shift and drag to move" onwhole={whole} onzoom={(k) => zoom(k)}>
     <button type="button" aria-pressed={flat} onclick={fromAbove}>From above</button>
   </StageControls>
   {@render children?.()}
@@ -306,12 +418,33 @@
       0 0 3px var(--bg-sunk),
       0 0 3px var(--bg-sunk),
       0 1px 2px var(--bg-sunk);
-    pointer-events: none;
+  }
+  /* The name is part of the button, and so is what lies between. */
+  .name::before {
+    content: "";
+    position: absolute;
+    inset: -4px -6px;
+  }
+  .r .name::before {
+    left: calc(var(--gap) * -1);
+  }
+  .l .name::before {
+    right: calc(var(--gap) * -1);
+  }
+  .b .name::before {
+    top: calc(var(--gap) * -1);
+  }
+  .t .name::before {
+    bottom: calc(var(--gap) * -1);
   }
   .name small {
     font-size: 0.75rem;
     font-weight: normal;
     color: var(--accent);
+  }
+  .away .name small {
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
   }
   .w1 .name {
     font-size: 0.9rem;
@@ -352,17 +485,9 @@
     transform: translateX(-50%);
     align-items: center;
   }
-  .quiet .name {
-    opacity: 0;
-  }
-  .quiet:hover .name,
-  .quiet:focus-visible .name {
-    opacity: 1;
-    padding: 2px 7px;
-    border-radius: var(--radius-chip);
-    background: var(--bg-raised);
-  }
-  /* A globe fills the picture, and the panel names it. */
+  /* No room for the name: hovering tells it. A globe fills the picture, and
+     the panel names it. */
+  .quiet .name,
   .hidden .name {
     display: none;
   }
@@ -371,7 +496,6 @@
     position: absolute;
     height: 18px;
     transform: translate(0, -50%);
-    pointer-events: none;
   }
   .tags > span {
     position: absolute;
