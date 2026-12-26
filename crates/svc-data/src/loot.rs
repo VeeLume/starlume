@@ -155,25 +155,57 @@ pub(crate) fn build_loot(
             .filter(|s| s.total > 0.0)
             .map_or(1.0, |s| s.weight / s.total * s.initial.min(1.0))
     };
-    let mut out = index(&drops, name_of, share_of, |g| {
+    // The paint its spawn slot asks for (`Medical`, `Armour_Legendary`): one
+    // record is a medical, an armour or a weapon box by this alone.
+    let paint_of = |source: &DropSource| {
+        let config = lootables
+            .get(&source.lootable)?
+            .configs
+            .get(source.config)?;
+        let tags = config.geometry_tags.iter();
+        let names: Vec<&str> = tags
+            .filter_map(|t| Some(foundations.tags.get(t)?.name.as_str()))
+            .collect();
+        Some(names.join(" "))
+    };
+    let mut out = index(&drops, name_of, share_of, |source| {
+        let guid = source.container.as_ref()?;
         let body = holders
-            .get(g)
+            .get(guid)
             .is_some_and(|h| matches!(h.kind, HolderKind::Corpse | HolderKind::Npc));
-        kinds.of(g, body, |g| look(g, visuals, assets))
+        let paint = paint_of(source).unwrap_or_default();
+        Some(kinds.of(guid, &paint, body, || look(guid, &paint, visuals, assets)))
     });
     out.containers = kinds.found;
     out.view = InventoryView::build(datacore);
     out
 }
 
-/// A container's recipe, drawn as the game places it.
-fn look(guid: &Guid, visuals: &ShipVisuals, assets: &AssetSource) -> Option<ContainerLook> {
+/// A container's recipe, drawn as the game places it, in its slot's paint.
+fn look(
+    guid: &Guid,
+    paint: &str,
+    visuals: &ShipVisuals,
+    assets: &AssetSource,
+) -> Option<ContainerLook> {
     let visual = visuals.visuals.get(guid)?;
-    let scene = visuals
-        .visuals
-        .scene(&visuals.palettes, guid, None, Body::default(), |path| {
-            CharacterDefinition::read(assets, path).map_err(|e| e.to_string())
-        })?;
+    let mut scene =
+        visuals
+            .visuals
+            .scene(&visuals.palettes, guid, None, Body::default(), |path| {
+                CharacterDefinition::read(assets, path).map_err(|e| e.to_string())
+            })?;
+    // The scene is the record's own. A box is one model, so its paint is
+    // that model's variant and the palette that comes with it.
+    if !paint.is_empty()
+        && let Some(painted) = visual.look(&[paint])
+        && let [piece] = scene.root.pieces.as_mut_slice()
+    {
+        piece.geometry = painted.geometry;
+        piece.material = painted.material;
+        let palette = painted.palette.as_ref();
+        scene.root.palette = palette.and_then(|p| visuals.palettes.resolve(p)).cloned();
+    }
     Some(ContainerLook {
         scene,
         visual: visual.clone(),
@@ -184,22 +216,26 @@ fn look(guid: &Guid, visuals: &ShipVisuals, assets: &AssetSource) -> Option<Cont
 #[derive(Default)]
 struct Containers {
     found: Vec<LootContainer>,
-    by_guid: HashMap<Guid, u32>,
+    /// By record and paint.
+    met: HashMap<(Guid, String), u32>,
 }
 
 impl Containers {
-    /// The kind `guid` is, a new one unless something looks just like it.
+    /// The kind `guid` in `paint` is, a new one unless something looks just
+    /// like it.
     fn of(
         &mut self,
         guid: &Guid,
+        paint: &str,
         body: bool,
-        look: impl FnOnce(&Guid) -> Option<ContainerLook>,
+        look: impl FnOnce() -> Option<ContainerLook>,
     ) -> u32 {
-        if let Some(&at) = self.by_guid.get(guid) {
+        let key = (*guid, paint.to_owned());
+        if let Some(&at) = self.met.get(&key) {
             return at;
         }
         // What a killed Vanduul leaves is an entity without a model.
-        let look = look(guid).filter(|l| !l.scene.root.pieces.is_empty());
+        let look = look().filter(|l| !l.scene.root.pieces.is_empty());
         let body = body || look.is_none();
         let look = look.filter(|_| !body);
         let same = self.found.iter().position(|c| match (&c.look, &look) {
@@ -215,7 +251,7 @@ impl Containers {
             });
             self.found.len() - 1
         }) as u32;
-        self.by_guid.insert(*guid, at);
+        self.met.insert(key, at);
         at
     }
 }
@@ -347,7 +383,7 @@ fn index(
     drops: &Drops,
     name_of: impl Fn(&Guid) -> Option<String>,
     share_of: impl Fn(&DropSource) -> f32,
-    mut kind_of: impl FnMut(&Guid) -> u32,
+    mut kind_of: impl FnMut(&DropSource) -> Option<u32>,
 ) -> LootIndex {
     let mut out = LootIndex::default();
     let mut slot: HashMap<Guid, Option<u32>> = HashMap::new();
@@ -378,7 +414,7 @@ fn index(
             if places.is_empty() {
                 continue;
             }
-            let container = source.container.as_ref().map(&mut kind_of);
+            let container = kind_of(source);
             fills.push((drop.chance as f32, container, places));
         }
         let kept = best_per_place(fills);
