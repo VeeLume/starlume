@@ -148,13 +148,7 @@ pub(crate) fn build_loot(
     };
     let mut kinds = Containers::default();
     let holders = Holders::build(datacore, &foundations.items, &foundations.tags, &lootables);
-    let share_of = |source: &DropSource| {
-        lootables
-            .get(&source.lootable)
-            .and_then(|l| l.configs.get(source.config)?.slot)
-            .filter(|s| s.total > 0.0)
-            .map_or(1.0, |s| s.weight / s.total * s.initial.min(1.0))
-    };
+    let share_of = |source: &DropSource| source.spawn_chance as f32;
     // The paint its spawn slot asks for (`Medical`, `Armour_Legendary`): one
     // record is a medical, an armour or a weapon box by this alone.
     let paint_of = |source: &DropSource| {
@@ -205,11 +199,25 @@ fn look(
         piece.material = painted.material;
         let palette = painted.palette.as_ref();
         scene.root.palette = palette.and_then(|p| visuals.palettes.resolve(p)).cloned();
+        scene.root.palette_from = scene.root.palette.is_none().then(|| piece.clone());
     }
+    // A record that names no palette is drawn in its material's.
+    scene.fill_palettes(&visuals.palettes, |piece| match &piece.material {
+        Some(path) => Material::read(assets, &mtl(path)).ok(),
+        None => Material::of_geometry(assets, &piece.geometry).ok()?,
+    });
     Some(ContainerLook {
         scene,
         visual: visual.clone(),
     })
+}
+
+/// An authored material path with its extension.
+fn mtl(path: &str) -> String {
+    match path.to_ascii_lowercase().ends_with(".mtl") {
+        true => path.to_owned(),
+        false => format!("{path}.mtl"),
+    }
 }
 
 /// The kinds of container met so far.
@@ -339,11 +347,7 @@ pub(crate) fn add_files(loot: &LootIndex, assets: &AssetSource, index: &mut Asse
             continue;
         }
         index.add_material(&path);
-        let file = match path.to_ascii_lowercase().ends_with(".mtl") {
-            true => path,
-            false => format!("{path}.mtl"),
-        };
-        let Ok(material) = Material::read(assets, &file) else {
+        let Ok(material) = Material::read(assets, &mtl(&path)) else {
             continue;
         };
         for sub in material.submaterials {
