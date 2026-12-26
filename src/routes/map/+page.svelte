@@ -40,10 +40,10 @@
   const systems = $derived([...(atlas?.systems.values() ?? [])]);
   const site = $derived(mapStore.sites.find((s) => s.id === v.at) ?? null);
   const system = $derived(
-    site?.system ?? atlas?.nodes.get(v.place)?.system ?? (atlas?.systems.has(v.in) ? v.in : (mapStore.here?.system ?? systems[0]?.name ?? "")),
+    site?.system ?? atlas?.nodes.get(v.place || v.group.split(",")[0])?.system ?? (atlas?.systems.has(v.in) ? v.in : (mapStore.here?.system ?? systems[0]?.name ?? "")),
   );
 
-  const nowhere = { q: "", place: "", deep: "", list: "", group: "", kind: "", at: "", floor: "", type: "", sel: "" };
+  const nowhere = { q: "", place: "", deep: "", list: "", group: "", for: "", kind: "", at: "", floor: "", type: "", sel: "" };
   const goSystem = (name: string) => url.setMany({ ...nowhere, in: name });
   const openSite = (s: MapSiteView) => url.setMany({ ...nowhere, in: s.system, at: s.id });
   /** From a floor plan back to its place on the star map. */

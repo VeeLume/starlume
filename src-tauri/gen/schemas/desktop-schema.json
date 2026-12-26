@@ -2823,10 +2823,16 @@
           "markdownDescription": "Denies the restart command without any pre-configured scope."
         },
         {
-          "description": "Load models, materials, skeletons and holograms; the scr scheme needs no permission.\n#### This default permission set includes:\n\n- `allow-load-model`\n- `allow-load-material`\n- `allow-load-skeleton`\n- `allow-load-holo`",
+          "description": "Load models, materials, rooms, skeletons, poses and holograms, and tell whether the window is showing; the scr scheme needs no permission.\n#### This default permission set includes:\n\n- `allow-load-model`\n- `allow-load-material`\n- `allow-load-container`\n- `allow-load-skeleton`\n- `allow-load-pose`\n- `allow-load-holo`\n- `allow-window-shown`",
           "type": "string",
           "const": "sc-render:default",
-          "markdownDescription": "Load models, materials, skeletons and holograms; the scr scheme needs no permission.\n#### This default permission set includes:\n\n- `allow-load-model`\n- `allow-load-material`\n- `allow-load-skeleton`\n- `allow-load-holo`"
+          "markdownDescription": "Load models, materials, rooms, skeletons, poses and holograms, and tell whether the window is showing; the scr scheme needs no permission.\n#### This default permission set includes:\n\n- `allow-load-model`\n- `allow-load-material`\n- `allow-load-container`\n- `allow-load-skeleton`\n- `allow-load-pose`\n- `allow-load-holo`\n- `allow-window-shown`"
+        },
+        {
+          "description": "Enables the load_container command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:allow-load-container",
+          "markdownDescription": "Enables the load_container command without any pre-configured scope."
         },
         {
           "description": "Enables the load_holo command without any pre-configured scope.",
@@ -2847,10 +2853,28 @@
           "markdownDescription": "Enables the load_model command without any pre-configured scope."
         },
         {
+          "description": "Enables the load_pose command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:allow-load-pose",
+          "markdownDescription": "Enables the load_pose command without any pre-configured scope."
+        },
+        {
           "description": "Enables the load_skeleton command without any pre-configured scope.",
           "type": "string",
           "const": "sc-render:allow-load-skeleton",
           "markdownDescription": "Enables the load_skeleton command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_shown command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:allow-window-shown",
+          "markdownDescription": "Enables the window_shown command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the load_container command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:deny-load-container",
+          "markdownDescription": "Denies the load_container command without any pre-configured scope."
         },
         {
           "description": "Denies the load_holo command without any pre-configured scope.",
@@ -2871,10 +2895,22 @@
           "markdownDescription": "Denies the load_model command without any pre-configured scope."
         },
         {
+          "description": "Denies the load_pose command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:deny-load-pose",
+          "markdownDescription": "Denies the load_pose command without any pre-configured scope."
+        },
+        {
           "description": "Denies the load_skeleton command without any pre-configured scope.",
           "type": "string",
           "const": "sc-render:deny-load-skeleton",
           "markdownDescription": "Denies the load_skeleton command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_shown command without any pre-configured scope.",
+          "type": "string",
+          "const": "sc-render:deny-window-shown",
+          "markdownDescription": "Denies the window_shown command without any pre-configured scope."
         },
         {
           "description": "This permission set configures which kind of\nupdater functions are exposed to the frontend.\n\n#### Granted Permissions\n\nThe full workflow from checking for updates to installing them\nis enabled.\n\n\n#### This default permission set includes:\n\n- `allow-check`\n- `allow-download`\n- `allow-install`\n- `allow-download-and-install`",

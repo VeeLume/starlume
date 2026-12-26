@@ -2,8 +2,33 @@
 
 ## [Unreleased]
 
-Game data is rebuilt once on the first start after updating.
+Starlume gets two new pages, Items and Map, and shows which of your friends
+are online. Game data is rebuilt once on the first start after updating.
 
+- **Items**: every item in the game and each way to get it: shops, the
+  player market, crafting, mission rewards and loot. Loot shows a picture of
+  the box to look for, with the chance that one holds the item. A second tab
+  lists the ships that missions spawn and the parts on them; whether the
+  game lets you take those parts off is not checked. Any item can be planned
+  or bookmarked.
+- **Map**: Stanton, Pyro and Nyx, from the system down to the outposts on a
+  moon, with your trip, your items, refineries and ores as layers. Contested
+  zones and some other places have floor plans, 23 in all, with doors, cards
+  and fuses. The maps are made from your game files and were not walked in
+  the game, so some floors can be incomplete. The map button on an item's
+  loot shows the places it drops at.
+- **Friends** (opt-in): who of your in-game friends is online, on its own
+  page, on Home and in the sidebar, and a notification for the friends you
+  pick.
+- **Session Log over time**: balance, time played, missions and income over
+  7, 30 or 90 days or everything, and which ship, contract and session stand
+  out. It keeps 1000 sessions instead of 100, and Home gets a Session card.
+- **Session captures** are kept until they reach the size set in Settings,
+  no longer only for the newest 100 sessions.
+- **Rock finder**: By ore lists every place a rock spawns at.
+- **Fixed: a hotfix nobody shipped** on Home's Game status when your build
+  was newer than the one in the patch notes.
+- **Fixed: a saved loadout whose ship left the game** shows as such in Plans.
 - **Fixed: loot on Star Citizen 5.0**: 5.0 moved the rarity of loot, and
   Starlume ignored it, so Plans showed wrong drop chances and items that
   do not drop at a place.

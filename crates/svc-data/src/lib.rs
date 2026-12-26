@@ -53,6 +53,7 @@ pub mod crafting;
 pub mod hud;
 pub mod legality;
 pub mod loot;
+pub mod loot_names;
 pub mod loot_sites;
 pub mod maps;
 pub mod mining;
@@ -89,8 +90,8 @@ pub use cooked::{
 pub use craft::{Change, Crafted, Gain, PropertyChange, Recipes};
 pub use crafting::{CraftingIndex, CraftingProperty};
 pub use legality::{JurisdictionRef, LegalityEntry, LegalityKind};
-pub use loot::{LootDrop, LootIndex, LootPlace};
-pub use loot_sites::{LootSite, LootSpot};
+pub use loot::{ContainerLook, LootAt, LootContainer, LootDrop, LootIndex, LootPlace};
+pub use loot_sites::{LootSite, LootSpot, SiteBox};
 pub use mining::{ElementEntry, GadgetEntry, LaserEntry, MiningIndex, ModuleEntry, RulesetEntry};
 pub use mission_ships::{MissionShip, MissionShips};
 pub use missions::{
@@ -798,7 +799,7 @@ fn load_blocking(
         let (cooked, beside) = cook(datacore, asset_data, assets.as_ref(), progress);
         progress(Stage::Saving);
         if let Some(assets) = &assets {
-            cache::save_asset_index(dir, assets, &beside.visuals);
+            cache::save_asset_index(dir, assets, &beside.visuals, &beside.loot);
         }
         drop(assets);
         cache::save_processed(dir, install, &cooked);
@@ -833,7 +834,7 @@ fn load_blocking(
     hud::cook_in_load(dir, install, &assets, &datacore);
     let (cooked, beside) = cook(datacore, asset_data, Some(&assets), progress);
     progress(Stage::Saving);
-    cache::save_asset_index(dir, &assets, &beside.visuals);
+    cache::save_asset_index(dir, &assets, &beside.visuals, &beside.loot);
     drop(assets);
     cache::save_processed(dir, install, &cooked);
     beside.save(dir, install);
@@ -910,7 +911,13 @@ fn cook(
     let visuals = ships::ShipVisuals::build(&datacore, &foundations.items);
     let blueprints =
         blueprints::build_blueprints(&datacore, &foundations, &asset_data.locale, &missions);
-    let loot = loot::build_loot(&datacore, &foundations, &asset_data.locale, assets);
+    let loot = loot::build_loot(
+        &datacore,
+        &foundations,
+        &asset_data.locale,
+        assets,
+        &visuals,
+    );
     let mission_ships = mission_ships::build_mission_ships(
         &datacore,
         &foundations,

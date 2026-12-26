@@ -20,7 +20,7 @@
 //! current cook code always executes (a cached `foundations.cook` from a
 //! previous run of the *same* rev would otherwise short-circuit it).
 
-use svc_data::{CrimestatRisk, DataService, InstallRef, LegalityKind, RecordCollection};
+use svc_data::{CrimestatRisk, DataService, InstallRef, LegalityKind, LootAt, RecordCollection};
 
 /// The known single files read the same through a cooked asset index as
 /// through a full open. Point `STARLUME_REAL_INDEX` at a cook's `assets.index`.
@@ -130,7 +130,7 @@ fn cook_from_real_install() {
     let mut busiest: std::collections::HashMap<u32, usize> = Default::default();
     for drops in loot.items.values() {
         for d in drops {
-            for (p, _) in &d.places {
+            for LootAt { place: p, .. } in &d.places {
                 *busiest.entry(*p).or_default() += 1;
             }
         }
@@ -155,7 +155,7 @@ fn cook_from_real_install() {
         .map(|drops| {
             let at: std::collections::HashSet<u32> = drops
                 .iter()
-                .flat_map(|d| d.places.iter().map(|p| p.0))
+                .flat_map(|d| d.places.iter().map(|p| p.place))
                 .collect();
             at.len()
         })
@@ -173,7 +173,7 @@ fn cook_from_real_install() {
             .values()
             .filter(|d| d
                 .iter()
-                .any(|d| d.places.iter().any(|p| Some(p.0 as usize) == nyx)))
+                .any(|d| d.places.iter().any(|p| Some(p.place as usize) == nyx)))
             .count()
     );
     assert!(
@@ -183,11 +183,50 @@ fn cook_from_real_install() {
     assert!(loot.places.len() > 20, "named places with loot");
     for drops in loot.items.values() {
         let named: usize = drops.iter().map(|d| d.places.len()).sum();
-        let distinct: std::collections::HashSet<u32> = drops
+        let distinct: std::collections::HashSet<(Option<u32>, u32)> = drops
             .iter()
-            .flat_map(|d| d.places.iter().map(|p| p.0))
+            .flat_map(|d| d.places.iter().map(|p| (d.container, p.place)))
             .collect();
-        assert!(named > 0 && named == distinct.len(), "each place once");
+        assert!(
+            named > 0 && named == distinct.len(),
+            "each place once per container"
+        );
+    }
+    // What the containers look like: the Items page draws them.
+    let mut met: std::collections::HashMap<u32, usize> = Default::default();
+    for d in loot.items.values().flatten() {
+        if let Some(c) = d.container {
+            *met.entry(c).or_default() += 1;
+        }
+    }
+    for (i, c) in loot.containers.iter().enumerate() {
+        assert!(
+            c.body || c.name().is_some(),
+            "every box has a name: {:?}",
+            c.look.as_ref().map(|l| &l.scene.root.pieces)
+        );
+        let pieces: Vec<_> = c
+            .look
+            .iter()
+            .flat_map(|l| &l.scene.root.pieces)
+            .map(|p| p.geometry.as_str())
+            .collect();
+        let hung = c
+            .look
+            .as_ref()
+            .map_or(0, |l| l.scene.root.attachments.len());
+        eprintln!(
+            "container {i}: {:?} body {} on {} drops, {pieces:?} + {hung}, record {}",
+            c.name(),
+            c.body,
+            met.get(&(i as u32)).unwrap_or(&0),
+            cooked
+                .holotable
+                .paths
+                .as_ref()
+                .and_then(|p| p.get(&c.guid))
+                .map_or("?", |p| p.name.as_str())
+        );
     }
 
     // ── Ships missions spawn (the Items page) ─────────────────────────

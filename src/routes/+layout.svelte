@@ -72,11 +72,9 @@
       .flatMap((d) => d.nav ?? []),
   );
   // Items is the app's own reference page (module rule 4) and stands right
-  // before My Items, or last without it. Unreleased until it can plan. The
-  // Map is the app's own too: floor plans, until the star map is there.
+  // before My Items, or last without it. The Map is the app's own too.
   const gameNav = $derived.by(() => {
     const rows = moduleNav.filter((e) => !e.section).map((e) => ({ path: e.href, label: e.label, icon: e.icon }));
-    if (!SHOW_UNRELEASED) return rows;
     const at = rows.findIndex((r) => r.path === "/items");
     return [
       ...rows.toSpliced(at < 0 ? rows.length : at, 0, { path: "/catalog", label: "Items", icon: PackageSearch }),

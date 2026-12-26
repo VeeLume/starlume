@@ -6,11 +6,12 @@
   import type { CatalogDetailView, CatalogSource } from "$lib/bindings";
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import { inLoadouts } from "$lib/catalog/ships";
-  import { SOURCES, SOURCE_NAME, fmtChance, fmtChances, fmtCraft, fmtN, plural, spotNames, type Shelved } from "$lib/catalog/model";
+  import { SOURCES, SOURCE_NAME, fmtCraft, fmtN, plural, type Shelved } from "$lib/catalog/model";
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
   import { craftingStore } from "$lib/state/crafting.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
   import ItemPlan from "./ItemPlan.svelte";
+  import LootRow from "./LootRow.svelte";
   import PaneHead from "./PaneHead.svelte";
   import PaneSection, { type Line } from "./PaneSection.svelte";
 
@@ -56,19 +57,8 @@
         return d.loot.length
           ? {
               source,
-              caption: "Chance per container",
-              lines: d.loot.map((l) => ({
-                main: l.name,
-                under: l.places > 1 ? `${plural(l.places, "place")} ${l.onBody ? "on" : "in"} ${l.at}` : l.at === l.name ? "" : l.at,
-                value: fmtChances(l.low, l.high),
-                valueUnder: plural(l.containers, "container"),
-                inside: l.spots.map((s) => ({
-                  main: s.at,
-                  under: spotNames(s.names, s.unmarked),
-                  value: fmtChance(s.chance),
-                  valueUnder: plural(s.containers, "container"),
-                })),
-              })),
+              caption: "Chance per box",
+              lines: d.loot.map((l) => ({ main: l.name })),
             }
           : null;
       case "ship":
@@ -90,6 +80,10 @@
   const sections = $derived(detail ? SOURCES.map((s) => section(s, detail)).filter((s) => s !== null) : []);
 </script>
 
+{#snippet loot(i: number)}
+  {#if detail?.loot[i]}<LootRow site={detail.loot[i]} item={shelved.item.name} best={i === 0} />{/if}
+{/snippet}
+
 <article>
   <PaneHead {look} title={shelved.item.name} sub={shelved.shelf.one}>
     <ItemPlan item={shelved.item} />
@@ -107,7 +101,7 @@
     {/if}
     {#key shelved.key}
       {#each sections as s (s.source)}
-        <PaneSection title={SOURCE_NAME[s.source]} look={SOURCE_LOOK[s.source]} caption={s.caption} lines={s.lines} best />
+        <PaneSection title={SOURCE_NAME[s.source]} look={SOURCE_LOOK[s.source]} caption={s.caption} lines={s.lines} best row={s.source === "loot" ? loot : undefined} />
       {:else}
         <p class="none">No known source</p>
       {/each}

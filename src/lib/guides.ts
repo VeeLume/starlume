@@ -30,6 +30,32 @@ export interface ReleaseGuide {
 
 export const RELEASE_GUIDES: ReleaseGuide[] = [
   {
+    version: "0.9.0",
+    changes: [
+      {
+        kind: "new",
+        title: "Items",
+        body: "Every item in the game and each way to get it: shops, the player market, crafting, missions and loot. Loot shows a picture of the box to look for and the chance that it holds the item. Plan or bookmark an item from its row.",
+        href: "/catalog",
+        action: "Open Items",
+      },
+      {
+        kind: "new",
+        title: "Map",
+        body: "Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon. Contested zones and some other places have floor plans with doors, cards and fuses. The map button on an item's loot shows where it drops.",
+        href: "/map",
+        action: "Open Map",
+      },
+      {
+        kind: "changed",
+        title: "The Session Log adds up",
+        body: "Pick 7, 30 or 90 days to see your balance, time played, missions and income over time, and which ship and contract stood out. Your sessions are listed beside it.",
+        href: "/session",
+        action: "Open Session Log",
+      },
+    ],
+  },
+  {
     version: "0.8.0",
     changes: [
       {

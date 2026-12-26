@@ -322,7 +322,8 @@
   .work.with-held :global(.cat-grid) {
     grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 132px) 134px 92px 40px var(--end);
   }
-  /* Beside an open item in a small window what you hold makes way. */
+  /* Beside an open item in a small window what you hold makes way, and so do
+     Plan and Bookmark: the open item has its own. */
   .listbox {
     display: flex;
     flex-direction: column;
@@ -330,6 +331,12 @@
     container-type: inline-size;
   }
   @container (max-width: 639px) {
+    .work :global(.cat-grid) {
+      --end: 20px;
+    }
+    .work :global(.cat-grid .pair) {
+      display: none;
+    }
     .work.with-held :global(.cat-grid) {
       grid-template-columns: 32px minmax(130px, 1fr) minmax(0, 104px) 134px 92px var(--end);
     }

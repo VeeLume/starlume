@@ -240,7 +240,7 @@
     </button>
   {/each}
 
-  <StageFoot left={12} length={bar >= 0.99 ? gm(bar) : km(bar * 1e6)} width={view ? bar * view.s : 0}>
+  <StageFoot left={12} right={covered + 216} length={bar >= 0.99 ? gm(bar) : km(bar * 1e6)} width={view ? bar * view.s : 0}>
     {#each key as k (k.name)}<span><Glyph id={k.glyph} hue={k.hue} />{k.name}</span>{/each}
     <span
       ><svg class="mouse" viewBox="0 0 24 24" aria-hidden="true"

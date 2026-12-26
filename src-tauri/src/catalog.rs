@@ -11,9 +11,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use svc_data::RecordCollection;
 use svc_data::catalog::{self, Listed};
 use svc_data::{BlueprintIndex, CookedData, LootIndex, MissionShip, MissionShips};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_sc_render::ScRenderExt;
 
 use crate::AppState;
 use crate::data::{cooked_for, install_for};
@@ -129,14 +131,37 @@ pub struct CatalogLootView {
     /// The planet or moon all of them stand on, else their system.
     pub at: String,
     pub on_body: bool,
-    /// The chance one container yields it, 0 to 1: at the worst of the
-    /// places and at the best.
-    pub low: f32,
-    pub high: f32,
-    pub containers: u32,
+    /// Where they are on the star map, each place once; empty when the map
+    /// has none of them.
+    pub on_map: Vec<String>,
+    /// The kinds of container that can hold it, best chance first; never
+    /// empty.
+    pub boxes: Vec<CatalogBoxView>,
     /// The same places by where they stand and by chance; empty when that
     /// says nothing more.
     pub spots: Vec<CatalogSpotView>,
+}
+
+/// One kind of container at a loot site.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogBoxView {
+    /// What [`catalog_box`] draws it from; null when it has no picture.
+    pub picture: Option<u32>,
+    pub name: Option<String>,
+    /// A corpse or a person, not a box.
+    pub body: bool,
+    /// The chance one of them yields the item, 0 to 1: at the worst of the
+    /// places and at the best.
+    pub low: f32,
+    pub high: f32,
+}
+
+/// A container to draw, and the install its files are read from.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct CatalogBoxScene {
+    pub scene: sc_render::SceneItem,
+    pub install: Option<String>,
 }
 
 /// The places of a loot site on one planet or moon, with one chance.
@@ -148,7 +173,6 @@ pub struct CatalogSpotView {
     /// How many carry nothing but the site's name.
     pub unmarked: u32,
     pub chance: f32,
-    pub containers: u32,
 }
 
 /// A ship missions spawn that carries the opened item.
@@ -535,12 +559,102 @@ pub(crate) async fn catalog_item(
     .map_err(|e| AppError::Internal(e.to_string()))
 }
 
+fn box_view(r: &Reference, b: &svc_data::SiteBox) -> CatalogBoxView {
+    let kind = r
+        .loot
+        .as_ref()
+        .zip(b.container)
+        .and_then(|(l, i)| l.containers.get(i as usize));
+    CatalogBoxView {
+        picture: b
+            .container
+            .filter(|_| kind.is_some_and(|k| k.look.is_some())),
+        name: kind.and_then(|k| k.name()),
+        body: kind.is_some_and(|k| k.body),
+        low: b.low,
+        high: b.high,
+    }
+}
+
+/// How a container stands in its picture: a little turned and from above,
+/// so its lid shows. The inventory would show it flat from the front.
+const STANDS: sc_render::Pose = sc_render::Pose {
+    offset: [0.0, 215.0, 0.0],
+    elevation: 24.0,
+};
+
+/// A container by its [`CatalogBoxView::picture`], for the page to draw
+/// from the files in the local install. **No network, no gate.**
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn catalog_box(
+    app: AppHandle,
+    channel: String,
+    picture: u32,
+) -> Result<CatalogBoxScene, AppError> {
+    let r = reference(&app, &channel).await?;
+    let install = install_for(&app, &channel).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let missing = || AppError::Config("this build has no such container".into());
+        let loot = r.loot.as_ref().ok_or_else(missing)?;
+        let kind = loot.containers.get(picture as usize).ok_or_else(missing)?;
+        let look = kind.look.as_ref().ok_or_else(missing)?;
+        let items = r.cooked.holotable.items.as_ref().ok_or_else(missing)?;
+        let item = items.get(&kind.guid).ok_or_else(missing)?;
+        // Taken per call and dropped with it, as the ship holo does.
+        let index = app.state::<AppState>().data.asset_index_file(&install);
+        let assets = app
+            .sc_render()
+            .assets_at_indexed(&install.p4k_path, &index)
+            .map_err(AppError::Internal)?;
+        let mut scene = sc_render::SceneItem::new(
+            &look.scene,
+            item,
+            &look.visual,
+            &loot.view,
+            &sc_render::Fallback {
+                item: STANDS,
+                character: STANDS,
+            },
+            kind.name().unwrap_or_default(),
+            |g| g.to_string(),
+        );
+        scene.offset = STANDS.offset;
+        scene.elevation = STANDS.elevation;
+        Ok(CatalogBoxScene {
+            scene,
+            install: assets.install().map(str::to_owned),
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
 fn detail(
     r: &Reference,
     prices: &svc_uex::Index,
     guids: &[String],
     name: &str,
 ) -> CatalogDetailView {
+    let sites = r
+        .loot
+        .as_deref()
+        .map(|l| svc_data::loot_sites::loot_sites(l, &r.cooked, guids))
+        .unwrap_or_default();
+    // Made in some milliseconds, so only for an item that needs it.
+    let map = (!sites.is_empty()).then(|| r.cooked.star_map());
+    let on_map = |guids: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for id in guids
+            .iter()
+            .filter_map(|g| r.cooked.star_place(map.as_ref()?, g))
+        {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    };
     let blueprints = r.blueprints.as_deref();
     let blueprint = blueprints.and_then(|index| {
         index.blueprints.iter().find(|b| {
@@ -585,20 +699,15 @@ fn detail(
             missions: b.granted_by.len() as u32,
         }),
         rewards,
-        loot: r
-            .loot
-            .as_deref()
-            .map(|l| svc_data::loot_sites::loot_sites(l, &r.cooked, guids))
-            .unwrap_or_default()
+        loot: sites
             .into_iter()
             .map(|l| CatalogLootView {
+                on_map: on_map(&l.guids),
                 name: l.name,
                 places: l.places,
                 at: l.at,
                 on_body: l.on_body,
-                low: l.low,
-                high: l.high,
-                containers: l.containers,
+                boxes: l.boxes.iter().map(|b| box_view(r, b)).collect(),
                 spots: l
                     .spots
                     .into_iter()
@@ -607,7 +716,6 @@ fn detail(
                         names: s.names,
                         unmarked: s.unmarked,
                         chance: s.chance,
-                        containers: s.containers,
                     })
                     .collect(),
             })

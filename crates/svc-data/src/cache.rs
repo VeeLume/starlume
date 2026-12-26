@@ -167,10 +167,15 @@ pub(crate) fn drop_processed(dir: &Path) -> std::io::Result<()> {
     std::fs::remove_file(dir.join(PROCESSED_SNAPSHOT_NAME))
 }
 
-/// List every file a holo can need and every known single file, while the
+/// List every file a holo or a box picture can need and every known single file, while the
 /// cook has the archive open anyway. Failure is non-fatal (logged): without
 /// an index, reads open the whole archive as they would otherwise.
-pub(crate) fn save_asset_index(dir: &Path, assets: &AssetSource, visuals: &ShipVisuals) {
+pub(crate) fn save_asset_index(
+    dir: &Path,
+    assets: &AssetSource,
+    visuals: &ShipVisuals,
+    loot: &LootIndex,
+) {
     let path = dir.join(ASSET_INDEX_NAME);
     let mut index = match AssetIndex::builder(assets) {
         Ok(index) => index,
@@ -180,6 +185,7 @@ pub(crate) fn save_asset_index(dir: &Path, assets: &AssetSource, visuals: &ShipV
         }
     };
     visuals.visuals.add_files(&mut index);
+    crate::loot::add_files(loot, assets, &mut index);
     for file in crate::KNOWN_P4K_FILES {
         index.add(file);
     }

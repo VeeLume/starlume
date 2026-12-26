@@ -678,6 +678,18 @@ async catalogItem(channel: string, guids: string[], name: string) : Promise<Resu
 }
 },
 /**
+ * A container by its [`CatalogBoxView::picture`], for the page to draw
+ * from the files in the local install. **No network, no gate.**
+ */
+async catalogBox(channel: string, picture: number) : Promise<Result<CatalogBoxScene, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalog_box", { channel, picture }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The ships missions spawn, with the parts they carry. **No network, no
  * gate.**
  */
@@ -2386,6 +2398,27 @@ rock: ScanReadingView | null;
 note: string | null }
 export type CargoLegView = { commodity: string | null; commodity_guid: string | null; min_scu: number; max_scu: number; max_box: number }
 /**
+ * A container to draw, and the install its files are read from.
+ */
+export type CatalogBoxScene = { scene: SceneItem; install: string | null }
+/**
+ * One kind of container at a loot site.
+ */
+export type CatalogBoxView = { 
+/**
+ * What [`catalog_box`] draws it from; null when it has no picture.
+ */
+picture: number | null; name: string | null; 
+/**
+ * A corpse or a person, not a box.
+ */
+body: boolean; 
+/**
+ * The chance one of them yields the item, 0 to 1: at the worst of the
+ * places and at the best.
+ */
+low: number; high: number }
+/**
  * A ship missions spawn that carries the opened item.
  */
 export type CatalogCarrierView = { 
@@ -2465,10 +2498,15 @@ name: string; places: number;
  */
 at: string; onBody: boolean; 
 /**
- * The chance one container yields it, 0 to 1: at the worst of the
- * places and at the best.
+ * Where they are on the star map, each place once; empty when the map
+ * has none of them.
  */
-low: number; high: number; containers: number; 
+onMap: string[]; 
+/**
+ * The kinds of container that can hold it, best chance first; never
+ * empty.
+ */
+boxes: CatalogBoxView[]; 
 /**
  * The same places by where they stand and by chance; empty when that
  * says nothing more.
@@ -2557,7 +2595,7 @@ export type CatalogSpotView = { at: string; names: string[];
 /**
  * How many carry nothing but the site's name.
  */
-unmarked: number; chance: number; containers: number }
+unmarked: number; chance: number }
 export type CatalogView = { items: CatalogItemView[]; 
 /**
  * When the shop prices were fetched, Unix seconds; null: never, so no
@@ -3497,6 +3535,10 @@ export type InsuranceView = { waitMinutes: number; mandatoryMinutes: number; exp
  * One placed interior geometry file.
  */
 export type InteriorBrush = { geometry: string; 
+/**
+ * The `.mtl` it is drawn with there; `None` is the geometry's own.
+ */
+material: string | null; 
 /**
  * Ship frame, 3 × 4 row-major.
  */
@@ -5442,6 +5484,81 @@ item_helper: string | null;
  */
 port: string | null; part: ScenePart }
 /**
+ * An item to draw in one cell.
+ */
+export type SceneItem = { id: string; label: string; root: ScenePart; 
+/**
+ * Category orientation offset, degrees (on top of the default 90, 0, 0).
+ */
+offset: [number, number, number]; 
+/**
+ * Extra viewing elevation, degrees (fallback poses only).
+ */
+elevation: number; rig: SceneLight[]; 
+/**
+ * Cell width / height.
+ */
+aspect: number; 
+/**
+ * The inventory cell in grid units (width, height), when the item has one.
+ */
+grid: [number, number] | null; 
+/**
+ * The animation whose first frame a character stands in; `None` for
+ * anything else, or an actor without a known one.
+ */
+clip: string | null; 
+/**
+ * The animations a character can play in a loop; empty for anything else.
+ */
+motions: SceneMotion[]; 
+/**
+ * The poses a character turns its head with, one frame per direction, for
+ * [`Assets::motion`](crate::Assets::motion); `None` for a mannequin and
+ * anything else.
+ */
+look: string | null; 
+/**
+ * What could not be resolved (shown in the log).
+ */
+notes: string[] }
+export type SceneLight = { name: string; pos: [number, number, number]; 
+/**
+ * `Ang3` degrees; projectors shine along local +X.
+ */
+rot: [number, number, number]; color: [number, number, number]; intensity: number; radius: number; fov: number; casts_shadows: boolean }
+/**
+ * An animation a character can play.
+ */
+export type SceneMotion = { 
+/**
+ * The same for both bodies: `idle`.
+ */
+id: string; 
+/**
+ * The `.caf` for this character's skeleton.
+ */
+clip: string; 
+/**
+ * One laid on top for the upper body.
+ */
+over: string | null }
+/**
+ * A palette's logo and the colours of its three parts, which also recolour
+ * the stencils of materials that ask for the palette's.
+ */
+export type ScenePaletteDecal = { 
+/**
+ * A stencil texture: one part each in red, green and blue. Drawn where
+ * a material names `$TintPaletteDecal`; empty when the palette has only
+ * colours.
+ */
+texture: string; 
+/**
+ * sRGB bytes; `None` where the palette leaves a colour out.
+ */
+colors: [([number, number, number] | null), ([number, number, number] | null), ([number, number, number] | null)] }
+/**
  * A palette entry, sRGB bytes; gloss 0..=255.
  */
 export type ScenePaletteEntry = { tint: [number, number, number]; spec: [number, number, number]; gloss: number }
@@ -5465,7 +5582,19 @@ pieces: ScenePiece[];
  * `.chr` whose bones the attachments name; without one they name
  * geometry nodes of the pieces.
  */
-skeleton: string | null; attachments: SceneAttachment[]; palette: [ScenePaletteEntry, ScenePaletteEntry, ScenePaletteEntry] | null }
+skeleton: string | null; attachments: SceneAttachment[]; palette: [ScenePaletteEntry, ScenePaletteEntry, ScenePaletteEntry] | null; 
+/**
+ * The palette's logo, when it has one.
+ */
+palette_decal: ScenePaletteDecal | null; 
+/**
+ * Zones of this item's own pieces ([`SubmeshInfo::zone`]) that
+ * something worn over it covers, so they are not drawn; filled by
+ * [`SceneItem::dress`].
+ * 
+ * [`SubmeshInfo::zone`]: crate::SubmeshInfo::zone
+ */
+hidden_zones: number[] }
 export type ScenePiece = { geometry: string; 
 /**
  * `None`: the geometry's own `MtlName`.

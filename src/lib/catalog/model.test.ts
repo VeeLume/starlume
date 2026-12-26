@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItemView } from "$lib/bindings";
-import { UNKNOWN, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotNames, wordsOf } from "./model";
+import { UNKNOWN, boxName, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotNames, wordsOf } from "./model";
 
 const item = (over: Partial<CatalogItemView>): CatalogItemView => ({
   guids: [over.name ?? "x"],
@@ -111,6 +111,13 @@ it("lists each shelf of a scope once", () => {
   const names = shelvesOf("Ship parts").map((s) => s.name);
   expect(new Set(names).size).toBe(names.length);
   expect(names[0]).toBe("Shields");
+});
+
+it("names a loot container, and one without a name", () => {
+  const box = { picture: 0, name: "Weapon case", body: false, low: 0.1, high: 0.1 };
+  expect(boxName(box)).toBe("Weapon case");
+  expect(boxName({ ...box, name: null })).toBe("Container");
+  expect(boxName({ ...box, picture: null, name: null, body: true })).toBe("On a body");
 });
 
 it("names the places of a loot site", () => {

@@ -90,7 +90,9 @@ use serde::{Deserialize, Serialize};
 /// the game's placeholder text.
 /// rev 39: sc-holotable v0.68: ship recipes and object containers gained
 /// fields an older snapshot reads as empty.
-pub const STARLUME_COOK_REV: u32 = 39;
+/// rev 40: loot by kind of container, with what drawing each takes.
+/// rev 41: sc-holotable v0.69: a loot box has the paint its slot asks for.
+pub const STARLUME_COOK_REV: u32 = 41;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

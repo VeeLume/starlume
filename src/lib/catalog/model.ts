@@ -3,7 +3,7 @@
 // into one. Pure; the icons and hues are in look.ts. The items come from
 // `catalog_items` with their families already named (svc-data `catalog.rs`).
 
-import type { CatalogItemView, CatalogSource } from "$lib/bindings";
+import type { CatalogBoxView, CatalogItemView, CatalogSource } from "$lib/bindings";
 
 export const SCOPES = ["Ship parts", "Armour", "Weapons and attachments", "Clothing and supplies"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -230,6 +230,9 @@ const percent = (chance: number) => (chance > 0 && chance < 0.0005 ? "<0.1" : (c
  *  its best. */
 export const fmtChances = (low: number, high: number) =>
   percent(low) === percent(high) ? fmtChance(high) : `${percent(low)} to ${fmtChance(high)}`;
+
+/** What a loot container is called. */
+export const boxName = (b: CatalogBoxView) => b.name ?? (b.body ? "On a body" : "Container");
 
 /** The places of a site at one planet or moon: their names, and how many
  *  have none of their own. */
