@@ -237,6 +237,31 @@ describe("the picture", () => {
     const next = sceneOf({ ...wish(at("Rock")), sides: new Map([["Pebble", other]]) }).labels.find((l) => l.id === "Pebble")!;
     expect(next.side).toBe(other);
   });
+  it("puts tags where they cover no other place and no other tag", () => {
+    const all = (list: string[]) => [...one.nodes.keys()].map((id): [string, Mark[]] => [id, list.map((icon) => ({ layer: "service", icon }))]);
+    for (const [name, to] of [["system", home("One")], ["planet", at("Rock")], ["globe", at("Rock", { globe: true })]] as const) {
+      const s = sceneOf(wish(to, all(["a", "b", "c"])));
+      const tagged = s.labels.filter((l) => l.tags.length && !l.away);
+      expect(tagged.length, name).toBeGreaterThan(1);
+      for (const l of tagged) {
+        const [x, y] = [l.x - l.half + l.badge[0], l.y - l.half + l.badge[1]];
+        // Three symbols are 46 px wide.
+        const clear = (a: number, b: number, c: number, d: number) => x >= c || x + 46 <= a || y >= d || y + 18 <= b;
+        for (const o of tagged) {
+          if (o === l) continue;
+          if (o.layer > 1) expect(clear(o.x - 8, o.y - 8, o.x + 8, o.y + 8), `${name}: ${l.id} over ${o.id}`).toBe(true);
+          const [ox, oy] = [o.x - o.half + o.badge[0], o.y - o.half + o.badge[1]];
+          expect(clear(ox, oy, ox + 46, oy + 18), `${name}: ${l.id} over the tag of ${o.id}`).toBe(true);
+        }
+      }
+    }
+  });
+  it("leaves tags on the corner they were at while that is free", () => {
+    const marks: [string, Mark[]][] = [["Pebble", [{ layer: "service" }]]];
+    const pebble = (corners?: Map<string, "bl">) => sceneOf({ ...wish(at("Rock"), marks), corners }).labels.find((l) => l.id === "Pebble")!;
+    expect(pebble().corner).toBe("tr");
+    expect(pebble(new Map([["Pebble", "bl"]])).corner).toBe("bl");
+  });
   it("leaves L1 out of a globe's picture", () => {
     const ids = (to: ReturnType<typeof at>, marks: [string, Mark[]][]) => sceneOf(wish(to, marks)).dots.map((d) => d.node.id);
     const ore: [string, Mark[]][] = [["Near", [{ layer: "ore", share: 0.29 }]]];

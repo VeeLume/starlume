@@ -13,7 +13,7 @@
   import type { Mark } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
   import { LEAVE, ahead, focusOf, goal, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
-  import { sceneOf, type Box, type Label, type Side } from "$lib/maps/star/scene";
+  import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
@@ -75,6 +75,7 @@
     cancelAnimationFrame(flight);
     still();
     sides.clear();
+    corners.clear();
     const from = view;
     if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       view = to;
@@ -114,6 +115,7 @@
         cancelAnimationFrame(flight);
         still();
         sides.clear();
+        corners.clear();
         view = goal(atlas, at, from?.at.system === at.system ? view : null, size);
       } else fly(next(atlas, from.at, at, view, size));
     });
@@ -340,11 +342,12 @@
     [w - covered - 230, h - 52, w - covered, h],
   ]);
   const edge = $derived<Box>([corner[0] + 26, 34, w - covered - 84, h - 88]);
-  /** The names' sides in the last picture. */
+  /** Where the names and the tags were in the last picture. */
   const sides = new Map<string, Side>();
+  const corners = new Map<string, Corner>();
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides, corners })
       : null,
   );
   let inks: Inks | null = null;
@@ -352,7 +355,11 @@
     const ctx = canvas?.getContext("2d");
     if (scene) {
       sides.clear();
-      for (const l of scene.labels) if (l.side) sides.set(l.id, l.side);
+      corners.clear();
+      for (const l of scene.labels) {
+        if (l.side) sides.set(l.id, l.side);
+        if (l.corner) corners.set(l.id, l.corner);
+      }
     }
     if (!scene || !ctx || !canvas || !el) return;
     const dpr = window.devicePixelRatio || 1;
@@ -414,7 +421,7 @@
       {#if l.tags.length}
         <span class="tags" style="left: {l.badge[0].toFixed(1)}px; top: {l.badge[1].toFixed(1)}px">
           {#each l.tags as t (t.left)}
-            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} paths={t.paths} /></span>
+            <span style="left: {t.left}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} paths={t.paths} /></span>
           {/each}
         </span>
       {/if}
@@ -564,7 +571,6 @@
   .tags {
     position: absolute;
     height: 18px;
-    transform: translate(0, -50%);
   }
   .tags > span {
     position: absolute;
