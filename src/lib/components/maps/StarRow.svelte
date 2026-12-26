@@ -6,13 +6,16 @@
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER } from "$lib/maps/star/layers";
   import type { Detail, Fact, Row } from "$lib/maps/star/panel";
+  import { service, type Offer } from "$lib/maps/star/services";
   import Glyph from "./Glyph.svelte";
+  import ServiceList from "./ServiceList.svelte";
 
   let {
     row,
     stop,
     detail = null,
     facts = [],
+    offer = null,
     plan = null,
     onpick,
     onplan,
@@ -23,12 +26,15 @@
     /** Opened: what there is to say about it. */
     detail?: Detail | null;
     facts?: Fact[];
+    /** What one can get done there. */
+    offer?: Offer | null;
     /** Its (first) floor plan. */
     plan?: MapSiteView | null;
     onpick: (n: Node) => void;
     onplan?: (site: MapSiteView) => void;
   } = $props();
 
+  const figures = $derived([...(detail?.figures ?? []), ...(offer?.pads ? [{ value: offer.pads, label: "landing pads" }] : [])]);
   const hue = (n: Node) => (isBody(n) || n.kind === "gateway" ? n.hue : "--text-dim");
 </script>
 
@@ -40,9 +46,9 @@
 {#if detail}
   <div class="detail">
     {#if detail.line}<p>{detail.line}</p>{/if}
-    {#if detail.figures.length}
+    {#if figures.length}
       <div class="figs">
-        {#each detail.figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
+        {#each figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
       </div>
     {/if}
     {#each facts as f (f.layer)}
@@ -50,6 +56,13 @@
         <i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span>
       </div>
     {/each}
+    {#if offer?.has.length}<div class="has"><ServiceList of={offer.has} /></div>{/if}
+    {#if offer?.shops.length}
+      <h4>Shops<span title="Reported by players on uexcorp.space">UEX</span></h4>
+      <dl>
+        {#each offer.shops as s (s.kind)}<dt>{service(s.kind).name}</dt><dd>{s.names.join(", ")}</dd>{/each}
+      </dl>
+    {/if}
     {#if detail.near.length}
       <h4>Closest places</h4>
       {#each detail.near as n (n.node.id)}
@@ -175,8 +188,28 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--hue) 75%, var(--bg-sunk));
   }
+  .has {
+    padding: 4px 0 8px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 4px 10px;
+    margin: 0 0 8px;
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+  dt {
+    color: var(--text);
+  }
+  dd {
+    margin: 0;
+    color: var(--text-dim);
+  }
   h4 {
-    margin: 6px 0 2px;
+    display: flex;
+    justify-content: space-between;
+    margin: 6px 0 4px;
     font-family: var(--font-body);
     font-size: 0.75rem;
     font-weight: normal;

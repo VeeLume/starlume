@@ -1,9 +1,11 @@
 //! The Map page: the star map, the places with floor plans, and one place's
 //! plans.
 //! App framework (CONTRIBUTING module rule 4): `svc-data` builds and keeps
-//! them from the player's own install, so no command touches the network.
+//! them from the player's own install, and what there is at a place comes
+//! from UEX's lists on disk, so no command touches the network.
 
 use svc_maps::{PlaceMap, StarMap};
+use svc_uex::Service;
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
@@ -98,6 +100,70 @@ pub(crate) async fn star_places(
     tauri::async_runtime::spawn_blocking(move || {
         let map = cooked.star_map();
         keys.iter().map(|k| cooked.star_place(&map, k)).collect()
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// What one can get done at a place, by UEX.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StarServicesView {
+    /// The place on the star map.
+    pub place: String,
+    /// Its landing pads, small to large.
+    pub pads: Vec<String>,
+    pub services: Vec<Service>,
+    pub shops: Vec<StarShopView>,
+}
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StarShopView {
+    pub name: String,
+    pub sells: Vec<Service>,
+}
+
+/// What there is at each place of the star map, from the lists UEX left on
+/// disk; empty before the first refresh ([`crate::uex::uex_refresh`]).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn star_services(
+    app: AppHandle,
+    channel: String,
+) -> Result<Vec<StarServicesView>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    let uex = app.state::<AppState>().uex.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let places = uex.places();
+        let map = cooked.star_map();
+        let mut out: Vec<StarServicesView> = Vec::new();
+        for p in places {
+            let Some(id) = map.named(&p.system, &p.names) else {
+                tracing::debug!(
+                    "UEX place not on the star map: {} ({})",
+                    p.names[0],
+                    p.system
+                );
+                continue;
+            };
+            // Two of UEX's places on one of ours: the first is its better
+            // known half (stations come before outposts).
+            if out.iter().any(|o| o.place == id) {
+                continue;
+            }
+            out.push(StarServicesView {
+                place: id.to_owned(),
+                pads: p.pads,
+                services: p.services,
+                shops: (p.shops.into_iter())
+                    .map(|s| StarShopView {
+                        name: s.name,
+                        sells: s.sells,
+                    })
+                    .collect(),
+            });
+        }
+        out
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))

@@ -411,7 +411,7 @@
       {#if l.tags.length}
         <span class="tags" style="left: {l.badge[0].toFixed(1)}px; top: {l.badge[1].toFixed(1)}px">
           {#each l.tags as t (t.layer + t.text)}
-            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} /></span>
+            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} path={t.path} /></span>
           {/each}
         </span>
       {/if}
@@ -464,7 +464,7 @@
     border-radius: 999px;
     cursor: pointer;
   }
-  .node:hover {
+  .node:not(.hidden):hover {
     z-index: 6 !important;
   }
   .node:focus-visible {

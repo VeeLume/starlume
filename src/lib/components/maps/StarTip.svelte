@@ -3,6 +3,7 @@
   // box beside it that takes no pointer itself. Looks like the graphs' tip.
   import { LAYER } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
+  import ServiceList from "./ServiceList.svelte";
 
   let {
     tip,
@@ -32,8 +33,11 @@
       {#each tip.figures as f (f.label)}<div><strong>{f.value}</strong><span>{f.label}</span></div>{/each}
     </div>
   {/if}
+  {#if tip.services.length}
+    <div class="part"><ServiceList of={tip.services} /></div>
+  {/if}
   {#if tip.facts.length}
-    <ul>
+    <ul class="part">
       {#each tip.facts as f, i (i)}
         <li style="--hue: var({LAYER[f.layer].hue})"><i></i><span>{f.name}{#if f.small}<small>{f.small}</small>{/if}</span><em>{f.value}</em></li>
       {/each}
@@ -49,7 +53,7 @@
     box-sizing: border-box;
     width: max-content;
     min-width: 150px;
-    max-width: 280px;
+    max-width: 270px;
     padding: 9px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md, 8px);
@@ -85,13 +89,15 @@
   small {
     font-size: 0.75rem;
   }
+  .part {
+    margin: 8px 0 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--border);
+  }
   ul {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    margin: 8px 0 0;
-    padding: 8px 0 0;
-    border-top: 1px solid var(--border);
     list-style: none;
   }
   li {

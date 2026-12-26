@@ -2,9 +2,10 @@
 // rule 1): the next trip from Plans, where your items are, and where an ore
 // is found. A layer whose module is off, or that has nothing, is not there.
 
-import type { FinderView, PlaceNodeView, Track } from "$lib/bindings";
+import type { FinderView, PlaceNodeView, Service, Track } from "$lib/bindings";
 import { flown, type Stop } from "$lib/maps/star/layers";
 import type { Node } from "$lib/maps/star/atlas";
+import { SERVICES } from "$lib/maps/star/services";
 import { namesOf, oreName } from "$lib/modules/mining/format";
 import { trackLabel } from "$lib/modules/plans/model";
 import { dataStore } from "./data.svelte";
@@ -131,6 +132,19 @@ export function oreAt(ore: string): Map<string, number> {
   return out;
 }
 
+// ── Services ────────────────────────────────────────────────────────────────
+/** What there is at a place: by UEX, and the refineries by the game's own
+ *  data, which is there without UEX too. */
+export function servicesAt(n: Node): Service[] {
+  const all = mapStore.about(n)?.services ?? [];
+  return n.refinery && !all.includes("refinery") ? SERVICES.filter((s) => s === "refinery" || all.includes(s)) : all;
+}
+const served = $derived.by(() => {
+  const out = new Map<Service, Node[]>();
+  for (const n of mapStore.atlas?.nodes.values() ?? []) for (const s of servicesAt(n)) out.set(s, [...(out.get(s) ?? []), n]);
+  return out;
+});
+
 export const layerStore = {
   /** The next trip Plans suggests; null without one. */
   get trip() {
@@ -144,8 +158,9 @@ export const layerStore = {
   get ores() {
     return ores;
   },
-  get refineries(): Node[] {
-    return [...(mapStore.atlas?.nodes.values() ?? [])].filter((n) => n.refinery);
+  /** The places that have each service. */
+  get served(): ReadonlyMap<Service, Node[]> {
+    return served;
   },
 };
 

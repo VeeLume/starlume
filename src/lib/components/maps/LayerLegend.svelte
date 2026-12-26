@@ -3,6 +3,8 @@
   import { Select } from "@veelume/ui";
   import { Eye, EyeOff } from "lucide-svelte";
   import type { LayerId } from "$lib/maps/star/layers";
+  import type { Service } from "$lib/bindings";
+  import { service } from "$lib/maps/star/services";
   import LayerTag from "./LayerTag.svelte";
 
   let {
@@ -10,18 +12,25 @@
     shown,
     ores,
     ore,
+    services,
+    kind,
     height = $bindable(0),
     ontoggle,
     onore,
+    onkind,
   }: {
     layers: { id: LayerId; name: string }[];
     shown: LayerId[];
     ores: { id: string; name: string }[];
     /** The one the ore layer shows. */
     ore: string;
+    services: Service[];
+    /** The one the services layer shows. */
+    kind: Service;
     height?: number;
     ontoggle: (id: LayerId) => void;
     onore: (id: string) => void;
+    onkind: (s: Service) => void;
   } = $props();
 </script>
 
@@ -30,12 +39,21 @@
   {#each layers as l (l.id)}
     {@const on = shown.includes(l.id)}
     <button type="button" class="row" role="switch" aria-checked={on} aria-label={l.name} onclick={() => ontoggle(l.id)}>
-      <span class="mark"><LayerTag layer={l.id} text={l.id === "trip" ? "1" : ""} icon={l.id !== "trip"} /></span>
+      <span class="mark"><LayerTag layer={l.id} text={l.id === "trip" ? "1" : ""} icon={l.id !== "trip"} path={l.id === "service" ? service(kind).icon : undefined} /></span>
       <span class="name">{l.name}</span>
       {#if on}<Eye size={15} />{:else}<EyeOff size={15} />{/if}
     </button>
-    {#if l.id === "ore"}
-      <div class="ore"><Select label="Which ore" options={ores.map((o) => ({ value: o.id, label: o.name }))} value={ore} onchange={onore} /></div>
+    {#if l.id === "service"}
+      <div class="which">
+        <Select
+          label="Which service"
+          options={services.map((s) => ({ value: s, label: service(s).name, group: service(s).shop ? "Shops" : "Services" }))}
+          value={kind}
+          onchange={(s) => onkind(s as Service)}
+        />
+      </div>
+    {:else if l.id === "ore"}
+      <div class="which"><Select label="Which ore" options={ores.map((o) => ({ value: o.id, label: o.name }))} value={ore} onchange={onore} /></div>
     {/if}
   {/each}
 </div>
@@ -109,12 +127,12 @@
   .row[aria-checked="false"] > :global(svg) {
     color: var(--text-faint);
   }
-  .ore {
+  .which {
     flex: none;
     display: grid;
     margin: 3px;
   }
-  .ore :global([aria-haspopup="listbox"]) {
+  .which :global([aria-haspopup="listbox"]) {
     flex: 1;
   }
 </style>

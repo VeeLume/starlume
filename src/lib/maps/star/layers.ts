@@ -4,7 +4,7 @@
 
 import { way, type Atlas, type Node } from "./atlas";
 
-export type LayerId = "trip" | "items" | "refinery" | "ore" | "floors" | "loot";
+export type LayerId = "trip" | "items" | "service" | "ore" | "floors" | "loot";
 
 export interface Mark {
   layer: LayerId;
@@ -14,6 +14,8 @@ export interface Mark {
   count?: number;
   /** How much of it, 0 to 1. */
   share?: number;
+  /** Instead of the layer's own. */
+  icon?: string;
 }
 
 /** A layer's mark. Icons are lucide's, 24-unit strokes. */
@@ -23,9 +25,10 @@ export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
     icon: "M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M6 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
   },
   items: { hue: "--hue-sand", icon: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" },
-  refinery: {
+  /** Its marks show what the service is (`services`). */
+  service: {
     hue: "--hue-apricot",
-    icon: "M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM17 18h1M12 18h1M7 18h1",
+    icon: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M2 7l2.5-4h15L22 7v1.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0z",
   },
   ore: {
     hue: "--hue-teal",

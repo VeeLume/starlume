@@ -5,6 +5,7 @@ import { atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
 import { GROUP, LEAVE, SYSTEM, TRIP, ahead, beside, choose, focusOf, goal, groupOf, home, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
 import { detailOf, panelOf, search, tipOf } from "./panel";
+import { inShort, offerOf, padsOf } from "./services";
 import { sceneOf, tagsOf, type Wish } from "./scene";
 
 const one = atlas.systems.get("One")!;
@@ -241,14 +242,45 @@ describe("the picture", () => {
     expect(ids(at("Rock", { globe: true }), ore)).not.toContain("Near");
     expect(ids(at("Pebble"), ore)).not.toContain("Near");
   });
+  it("lays a globe under the places on it, so the pointer reaches them", () => {
+    const labels = sceneOf(wish(at("Rock", { globe: true }), [["Rock", [{ layer: "ore", share: 0.3 }]]])).labels;
+    const rock = labels.find((l) => l.id === "Rock")!;
+    expect(labels.length).toBeGreaterThan(3);
+    expect(labels.every((l) => l === rock || l.layer > rock.layer)).toBe(true);
+  });
+  it("keeps marks off a globe's middle that belong somewhere else", () => {
+    const tags = (globe: boolean) => sceneOf(wish(at("Rock", { globe }), [["Near", [{ layer: "service" }]], ["Pebble", [{ layer: "service" }]]])).labels.find((l) => l.id === "Rock")!.tags;
+    expect(tags(true)).toEqual([]);
+  });
   it("draws no line from a moon to the ground", () => {
     const s = sceneOf(wish(at("Rock", { globe: true })));
     expect(s.drops.length).toBeLessThanOrEqual(1);
   });
   it("adds up a layer and keeps the best share", () => {
-    const tags = tagsOf([{ layer: "items", count: 3 }, { layer: "items", count: 4 }, { layer: "ore", share: 0.1 }, { layer: "ore", share: 0.29 }, { layer: "refinery" }]);
+    const tags = tagsOf([{ layer: "items", count: 3 }, { layer: "items", count: 4 }, { layer: "ore", share: 0.1 }, { layer: "ore", share: 0.29 }, { layer: "service" }]);
     expect(tags.map((t) => t.text)).toEqual(["7", "29%", ""]);
     expect(tags[1].left).toBeGreaterThan(tags[0].left);
+  });
+});
+
+describe("services", () => {
+  const about = { place: "Harbor", pads: ["S", "M", "L"], services: [], shops: [{ name: "Bay", sells: ["shipParts" as const, "shipWeapons" as const] }, { name: "Bar", sells: ["food" as const] }] };
+  it("lists shops by what one goes there for, and once", () => {
+    const o = offerOf(["clinic", "trade", "shipParts", "shipWeapons", "food"], about);
+    expect(o.has).toEqual(["clinic", "trade"]);
+    expect(o.shops).toEqual([
+      { kind: "shipParts", names: ["Bay"] },
+      { kind: "shipWeapons", names: ["Bay"] },
+      { kind: "food", names: ["Bar"] },
+    ]);
+    expect(offerOf(["refinery"], null)).toEqual({ pads: "", has: ["refinery"], shops: [] });
+  });
+  it("keeps the small things off the card unless there is nothing else", () => {
+    expect(inShort(["clinic", "clothing", "food"])).toEqual(["clinic"]);
+    expect(inShort(["food"])).toEqual(["food"]);
+  });
+  it("names the pads by their range", () => {
+    expect([padsOf(about), padsOf({ ...about, pads: ["M"] }), padsOf(null)]).toEqual(["S to L", "M", ""]);
   });
 });
 
@@ -289,6 +321,9 @@ describe("the panel", () => {
     const many = (n: { id: string }) => Array.from({ length: 7 }, () => facts({ id: n.id === "Near" ? "Near" : "" })).flat();
     const busy = tipOf(atlas, node("Rock"), "Rock", [node("Near")], null, many);
     expect([busy.facts.length, busy.more]).toEqual([4, 3]);
+    const clinic = () => [{ layer: "service" as const, name: "Clinic", small: "", value: "" }];
+    const where = tipOf(atlas, node("Rock"), "Rock", [node("Near"), node("Harbor")], null, (n) => (n.id === "Rock" ? [] : clinic()));
+    expect(where.facts.map((f) => [f.name, f.small])).toEqual([["Clinic", "ROK L1, Harbor"]]);
   });
   it("finds places of every system, the best match first", () => {
     expect(search(atlas, "ro").map((n) => n.id)).toEqual(["Rock", "Near", "Stop"]);

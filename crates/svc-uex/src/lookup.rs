@@ -338,6 +338,10 @@ mod tests {
         Terminal {
             id,
             name: format!("T{id}"),
+            kind: "item".into(),
+            id_space_station: 0,
+            id_city: 1,
+            id_outpost: 0,
             star_system_name: Some("Stanton".into()),
             planet_name: Some("ArcCorp".into()),
             moon_name: None,

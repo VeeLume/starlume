@@ -14,8 +14,13 @@ reqwest.workspace = true
 app-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+specta = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
+
+[features]
+# The types the shell hands to the frontend.
+specta = ["dep:specta"]
 
 [dev-dependencies]
 tempfile.workspace = true

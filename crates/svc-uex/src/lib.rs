@@ -1,6 +1,7 @@
 //! UEX service — community prices from UEX Corp's public API 2.0
 //! (uexcorp.space): what the shops ask for each part, where ships are sold
-//! and rented, and what players ask on UEX's marketplace. The client data
+//! and rented, what players ask on UEX's marketplace, and what there is at
+//! each place. The client data
 //! has no shop inventories (they are server-side), so this is the "where
 //! to buy it" the Ships page shows. The data is crowd-reported; every row
 //! carries the date of its last report.
@@ -15,16 +16,17 @@
 //!
 //! # Posture
 //!
-//! Six lists ([`Feed`]), each one request, kept in its own file under the
+//! Nine lists ([`Feed`]), each one request, kept in its own file under the
 //! service's dir. Each is fetched again only once its answer's
-//! `Cache-Control: max-age` has run out (12 h; the marketplace 1 h), as
-//! UEX asks: every user's app reads for itself, so the request rate is one
+//! `Cache-Control: max-age` has run out (12 h; the marketplace 1 h, the
+//! places 24 h), as UEX asks: every user's app reads for itself, so the request rate is one
 //! person's. The lists are loaded per question and dropped (memory rule:
 //! nothing resident while the app idles).
 
 pub mod feeds;
 pub mod history;
 pub mod lookup;
+pub mod places;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,8 +35,9 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub use feeds::{Feed, ItemPrice, MarketAverage, Terminal, Vehicle, VehiclePrice};
+pub use feeds::{Feed, ItemPrice, MarketAverage, Site, Terminal, Vehicle, VehiclePrice};
 pub use lookup::{Index, ItemOffers, Offer, Snapshot, VehicleOffers, norm};
+pub use places::{Place, PlaceLists, Service, Shop};
 
 pub const BASE: &str = "https://api.uexcorp.uk/2.0/";
 
@@ -43,8 +46,8 @@ const MIN_AGE: i64 = 15 * 60;
 
 /// The rows' shape in the cache. A change (a field added) bumps it, and a
 /// cache of another shape counts as never fetched.
-/// 2: vehicles' `pad_type`.
-pub const SCHEMA: u32 = 2;
+/// 2: vehicles' `pad_type`. 3: what a terminal is and its place's id.
+pub const SCHEMA: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -174,6 +177,17 @@ impl UexService {
         }
     }
 
+    /// What each place has to go there for. No network.
+    pub fn places(&self) -> Vec<Place> {
+        places::places(&PlaceLists {
+            stations: self.rows(Feed::Stations),
+            cities: self.rows(Feed::Cities),
+            outposts: self.rows(Feed::Outposts),
+            terminals: self.rows(Feed::Terminals),
+            item_prices: self.rows(Feed::ItemPrices),
+        })
+    }
+
     fn rows<T: DeserializeOwned>(&self, feed: Feed) -> Vec<T> {
         app_kit::load_json(&self.feed_path(feed))
     }
@@ -211,6 +225,9 @@ impl UexService {
                 }
                 Feed::Vehicles => self.fetch::<Vehicle>(&client, feed).await,
                 Feed::Terminals => self.fetch::<Terminal>(&client, feed).await,
+                Feed::Stations | Feed::Cities | Feed::Outposts => {
+                    self.fetch::<Site>(&client, feed).await
+                }
                 Feed::Marketplace => {
                     // The cached list is the one the new one replaces: what
                     // changed between them goes to the price history.

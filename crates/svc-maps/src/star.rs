@@ -233,6 +233,23 @@ impl StarIndex {
         self.ids.get(guid).map(String::as_str)
     }
 
+    /// The place of a system that goes by one of `names` elsewhere, the best
+    /// name first: spelling aside, then without what only one side adds
+    /// ("Checkmate Station" is Checkmate, "Pyro Gateway (Stanton)" is Pyro
+    /// Gateway). `None` unless one place has it.
+    pub fn named(&self, system: &str, names: &[String]) -> Option<&str> {
+        let places = &self.map.systems.iter().find(|s| s.name == system)?.places;
+        let only = |key: fn(&str) -> String, name: &str| {
+            let wanted = key(name);
+            let mut of = places.iter().filter(|p| key(&p.name) == wanted);
+            let place = of.next()?;
+            of.next().is_none().then_some(place.id.as_str())
+        };
+        [letters, bare]
+            .into_iter()
+            .find_map(|key: fn(&str) -> String| names.iter().find_map(|name| only(key, name)))
+    }
+
     /// The place a log line calls `location_ht_a_logistics_l_001 (Covalex
     /// Depot Y4YG32)`: what comes first is a layout many places share, only
     /// the name in brackets tells which. `None` unless one place has it.
@@ -242,6 +259,23 @@ impl StarIndex {
         let place = of.next()?;
         of.next().is_none().then_some(place.id.as_str())
     }
+}
+
+/// Lowercase letters and digits only.
+fn letters(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+/// [`letters`] without what is in brackets and what the place is.
+fn bare(name: &str) -> String {
+    let name = name.split(" (").next().unwrap_or(name);
+    let name = [" Station", " Outpost"]
+        .iter()
+        .find_map(|what| name.strip_suffix(what))
+        .unwrap_or(name);
+    letters(name)
 }
 
 fn gm(m: [f64; 3]) -> [f64; 3] {
@@ -505,6 +539,30 @@ mod tests {
         );
         assert_eq!(logged("cluster_ht_a_surveyance_s_005 (Sunny Pride)"), None);
         assert_eq!(logged("Nyx_Levski"), None);
+    }
+
+    #[test]
+    fn a_place_is_found_by_the_name_others_give_it() {
+        let index = sorted(vec![
+            at("mate", "Checkmate", RawKind::Manmade, 1.0),
+            at("gate", "Pyro Gateway", RawKind::JumpPoint, 2.0),
+            at("hex", "Grim HEX", RawKind::Manmade, 3.0),
+            at("one", "Mining Base", RawKind::Asteroid, 4.0),
+            at("two", "Mining Base", RawKind::Asteroid, 5.0),
+        ]);
+        let system = index.map.systems[0].name.clone();
+        let named = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            index.named(&system, &names)
+        };
+        assert_eq!(named(&["Checkmate Station"]), Some("mate"));
+        assert_eq!(named(&["Pyro Gateway (Stanton)"]), Some("gate"));
+        assert_eq!(
+            named(&["Green Imperial Housing Exchange", "Grim Hex"]),
+            Some("hex")
+        );
+        assert_eq!(named(&["Mining Base"]), None, "two go by it");
+        assert_eq!(index.named("Elsewhere", &["Checkmate".into()]), None);
     }
 
     #[test]

@@ -30,6 +30,8 @@ export interface Tag {
   layer: Mark["layer"];
   text: string;
   icon: boolean;
+  /** Instead of the layer's own. */
+  path?: string;
   /** From the first one, px. */
   left: number;
 }
@@ -363,6 +365,9 @@ export function sceneOf(o: Wish): Scene {
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
     const q = n?.system === system.name ? stands(n) : null;
+    // On a globe, what is behind or around it has no spot to show at; only a
+    // trip still says there is a stop.
+    if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
     if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
   }
 
@@ -394,8 +399,8 @@ export function tagsOf(marks: Mark[]): Tag[] {
     else if (!tags.some((t) => t.layer === m.layer)) {
       const same = marks.filter((x) => x.layer === m.layer);
       const text = m.share !== undefined ? `${Math.round(Math.max(...same.map((x) => x.share ?? 0)) * 100)}%` : same.reduce((n, x) => n + (x.count ?? 1), 0);
-      const icon = m.layer === "refinery" || m.layer === "floors" || m.layer === "loot";
-      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon });
+      const icon = m.layer === "service" || m.layer === "floors" || m.layer === "loot";
+      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, path: m.icon });
     }
   }
   let left = 0;
@@ -535,7 +540,8 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       badge: [half + out, half - out],
       tags,
       of: [...new Set(marks.map((m) => m.of))],
-      layer: picked ? 5 : tags.length ? 4 : body ? 2 : 3,
+      // A globe lies under what is on it, picked or not.
+      layer: q.r > GLOBE ? 1 : picked ? 5 : tags.length ? 4 : body ? 2 : 3,
     };
   });
 }
