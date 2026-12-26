@@ -229,6 +229,12 @@ describe("the picture", () => {
     expect(near.labels.find((l) => l.id === "Near")).toMatchObject({ away: true, note: "1.0 Gm" });
     expect(near.dots.some((d) => d.node.id === "Stop")).toBe(false);
   });
+  it("leaves a name on the side it was on while that is free", () => {
+    const first = sceneOf(wish(at("Rock"))).labels.find((l) => l.id === "Pebble")!;
+    const other = first.side === "b" ? "t" : "b";
+    const next = sceneOf({ ...wish(at("Rock")), sides: new Map([["Pebble", other]]) }).labels.find((l) => l.id === "Pebble")!;
+    expect(next.side).toBe(other);
+  });
   it("leaves L1 out of a globe's picture", () => {
     const ids = (to: ReturnType<typeof at>, marks: [string, Mark[]][]) => sceneOf(wish(to, marks)).dots.map((d) => d.node.id);
     const ore: [string, Mark[]][] = [["Near", [{ layer: "ore", share: 0.29 }]]];

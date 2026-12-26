@@ -105,6 +105,9 @@ export interface Wish {
   blocked: Box[];
   /** Where what is farther out waits. */
   edge: Box;
+  /** The side each name had in the picture before: it stays there, and stays
+   *  shown, while it can. */
+  sides?: Map<string, Side>;
 }
 
 /** A globe: big enough for its ground, its grid and what stands on it. */
@@ -449,6 +452,7 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       Number(b.node.id === sel) - Number(a.node.id === sel) ||
       Number(marked.has(b.node.id)) - Number(marked.has(a.node.id)) ||
       RANK[a.node.kind] - RANK[b.node.kind] ||
+      Number(!!o.sides?.has(b.node.id)) - Number(!!o.sides?.has(a.node.id)) ||
       a.z - b.z,
   );
   /** So many outposts get a name before a globe is all text. */
@@ -491,6 +495,8 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
         ["b", [q.x - wide / 2, q.y + r, q.x + wide / 2, q.y + r + high]],
         ["t", [q.x - wide / 2, q.y - r - high, q.x + wide / 2, q.y - r]],
       ];
+      const was = o.sides?.get(n.id);
+      if (was) sides.sort(([a], [b]) => Number(b === was) - Number(a === was));
       const free = sides.filter(([, b]) => b[0] >= 4 && b[2] <= w - 4 && b[1] >= 2 && b[3] <= h - 2 && !hits(b, n.id, over));
       // Beside a trip's line rather than across it, where there is a choice.
       const best = free.find(([, b]) => !crossed(b)) ?? free[0];

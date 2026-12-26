@@ -13,7 +13,7 @@
   import type { Mark } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
   import { LEAVE, ahead, focusOf, goal, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
-  import { sceneOf, type Box, type Label } from "$lib/maps/star/scene";
+  import { sceneOf, type Box, type Label, type Side } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
@@ -70,6 +70,8 @@
   let flight = 0;
   function fly(to: View, ms = 700) {
     cancelAnimationFrame(flight);
+    still();
+    sides.clear();
     const from = view;
     if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       view = to;
@@ -88,7 +90,7 @@
   let was: { atlas: Atlas; at: At; w: number; h: number } | null = null;
   /** Got there by zooming: the page follows, and the view only as far as the
    *  planet has to come to the middle. */
-  let zoomedTo: { sel: string } | null = null;
+  let zoomedTo: { sel: string; stays?: boolean } | null = null;
   /** Until when the flight to an opened planet is not to be zoomed out of its way. */
   let landing = 0;
   $effect(() => {
@@ -98,19 +100,25 @@
       const from = was;
       was = now;
       const there = zoomedTo?.sel === at.sel && !at.group;
+      const zoomedIn = !zoomedTo?.stays;
       if (from?.at !== at) zoomedTo = null;
       if (view && there && from?.atlas === atlas && from.at.system === at.system && from.w === w && from.h === h) {
-        if (at.sel) fly({ ...goal(atlas, at, view, size), yaw: view.yaw, pitch: view.pitch }, 430);
+        if (at.sel && zoomedIn) fly({ ...goal(atlas, at, view, size), yaw: view.yaw, pitch: view.pitch }, 430);
         return;
       }
       if (view && from?.atlas === atlas && from.at === at && from.w === w && from.h === h) return;
       if (!view || !from || from.atlas !== atlas || from.at.system !== at.system || from.w !== w || from.h !== h) {
         cancelAnimationFrame(flight);
+        still();
+        sides.clear();
         view = goal(atlas, at, from?.at.system === at.system ? view : null, size);
       } else fly(next(atlas, from.at, at, view, size));
     });
   });
-  $effect(() => () => cancelAnimationFrame(flight));
+  $effect(() => () => {
+    cancelAnimationFrame(flight);
+    still();
+  });
 
   /** All of where one is; keeps how a system is turned. */
   export function whole() {
@@ -161,41 +169,88 @@
     return on;
   }
   /** Zoomed by `k` with what the cursor is at staying there. */
-  function onCursor(v: View, k: number, e: MouseEvent): View {
-    const on = aimed(e);
+  function onCursor(v: View, k: number, at: [number, number]): View {
+    const on = aim?.on ?? null;
     if (on && on !== "middle") return around(v, k, on.pos, seenAt(on));
-    const at: [number, number] = on ? [0, 0] : local(e);
+    if (on) at = [0, 0];
     return held({ ...v, s: v.s * k }, under(v, ...at), at);
   }
 
+  /** What is left to zoom (as a logarithm), and where the cursor is: a notch
+   *  of the wheel is a glide, not a jump. */
+  let glide = { left: 0, frame: 0, last: 0, at: null as [number, number] | null };
+  function still() {
+    cancelAnimationFrame(glide.frame);
+    glide = { left: 0, frame: 0, last: 0, at: null };
+  }
+  const GLIDE = 55;
   /** On the middle of the view; with the wheel in a system, on the cursor. */
   function zoom(k: number, e?: MouseEvent) {
     if (!view || performance.now() < landing) return;
     leave();
     cancelAnimationFrame(flight);
+    if (e) aimed(e);
+    else aim = null;
+    const by = Math.log(k);
+    glide.at = e ? local(e) : null;
+    // The other way starts at once.
+    glide.left = glide.left * by < 0 ? by : glide.left + by;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const all = glide.left;
+      glide.left = 0;
+      return step(Math.exp(all), glide.at);
+    }
+    if (glide.frame) return;
+    glide.last = performance.now();
+    glide.frame = requestAnimationFrame(on);
+  }
+  function on(now: number) {
+    const part = Math.abs(glide.left) < 0.002 ? 1 : 1 - Math.exp(-Math.max(0, now - glide.last) / GLIDE);
+    const by = glide.left * part;
+    glide.left -= by;
+    glide.last = now;
+    glide.frame = 0;
+    if (by) step(Math.exp(by), glide.at);
+    if (glide.left) glide.frame = requestAnimationFrame(on);
+  }
+  function step(k: number, cursor: [number, number] | null) {
+    if (!view) return;
     const open = goal(atlas, at, view, size).s;
     const s = view.s * k;
     if (k < 1 && s < open * LEAVE && !zoomedTo && (focus || pair || at.group)) {
       // From a planet's moons into its system without a jump, past its L1 and L2.
-      if (pair || (focus && !globe && !at.group && !focus.body.up)) zoomedTo = { sel: "" };
-      // The wheel goes on as it was until the cursor moves.
-      aim = e ? { x: e.clientX, y: e.clientY, on: "middle" } : null;
+      if (pair || (focus && !globe && !at.group && !focus.body.up)) {
+        zoomedTo = { sel: "" };
+        // The wheel goes on as it was until the cursor moves.
+        if (aim) aim.on = "middle";
+      } else still();
       return onup();
     }
-    const cursor = e && !focus && !moved ? e : null;
-    const on = cursor ? aimed(cursor) : null;
-    const near = ahead(atlas, at, view, size, on === "middle" ? null : on);
+    // Moving the map and zooming go together; turning it is about the middle.
+    const moving = !!drag && moved && drag.moves;
+    const free = !focus && !(drag && moved && !drag.moves);
+    const on = free && cursor && !moving ? aim?.on : null;
+    const near = ahead(atlas, at, view, size, on === "middle" ? null : (on ?? null));
     const most = focus ? open * 5 : Math.max(open * 6, 4000, (near?.from ?? 0) * 1.2);
     const zoomed = { ...view, s: clamp(s, Math.min(view.s, open * (focus ? 0.4 : LEAST)), most) };
-    const to = globe ? zoomed : cursor ? onCursor(view, zoomed.s / view.s, cursor) : held(zoomed, under(view, 0, 0), [0, 0]);
+    let to: View;
+    if (globe) to = zoomed;
+    else if (moving && drag) to = held(zoomed, under(view, ...drag.now), drag.now);
+    else if (free && cursor) to = onCursor(view, zoomed.s / view.s, cursor);
+    else to = held(zoomed, under(view, 0, 0), [0, 0]);
     view = focus || pair || at.group ? to : settled(to, view.s, open);
-    if (k > 1) arrive(near);
+    // A drag goes on from here, not from where it began.
+    if (drag) drag = { ...drag, x: drag.x + drag.by[0], y: drag.y + drag.by[1], by: [0, 0], from: view, spot: under(view, ...drag.now) };
+    if (k > 1 && !drag) arrive(near);
   }
   /** Close enough to a planet to be there: it opens, and comes to the middle. */
-  function arrive(near: ReturnType<typeof ahead>) {
+  function arrive(near: ReturnType<typeof ahead>, zoomedIn = true) {
     if (!view || !near || zoomedTo || view.s < near.from) return;
-    landing = performance.now() + (near.globe ? 700 : 450);
-    if (!near.globe) zoomedTo = { sel: near.planet.id };
+    if (zoomedIn || near.globe) {
+      still();
+      landing = performance.now() + (near.globe ? 700 : 450);
+    }
+    if (!near.globe) zoomedTo = { sel: near.planet.id, stays: !zoomedIn };
     onenter(near.planet);
   }
 
@@ -209,28 +264,33 @@
     node.addEventListener("wheel", on, { passive: false });
     return { destroy: () => node.removeEventListener("wheel", on) };
   }
-  let drag: { x: number; y: number; from: View; moves: boolean; spot: [number, number] } | null = null;
+  /** `now` is where the cursor is (from the middle, y up), `by` how far it has
+   *  come since `x`, `y`. */
+  let drag: { x: number; y: number; from: View; moves: boolean; spot: [number, number]; now: [number, number]; by: [number, number] } | null = null;
   let moved = false;
   function down(e: PointerEvent) {
     moved = false;
     leave();
     if (overPanel(e) || !view) return;
     cancelAnimationFrame(flight);
-    drag = { x: e.clientX, y: e.clientY, from: view, moves: e.button === 2 || e.shiftKey, spot: under(view, ...local(e)) };
+    const now = local(e);
+    drag = { x: e.clientX, y: e.clientY, from: view, moves: e.button === 2 || e.shiftKey, spot: under(view, ...now), now, by: [0, 0] };
   }
   function move(e: PointerEvent) {
     if (!drag || !e.buttons || !view) return;
     const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+    drag.now = local(e);
+    drag.by = [dx, dy];
     if (!moved && Math.hypot(dx, dy) < 5) return;
     if (!moved) el?.setPointerCapture(e.pointerId);
     moved = true;
     const { from, spot, moves } = drag;
     if (moves && focus && globe) view = shift(from, dx, dy, focus.body.pos, focus.body.radius / 1e6);
-    else if (moves) view = held(view, spot, local(e));
+    else if (moves) view = held(view, spot, drag.now);
     else view = { ...view, yaw: from.yaw + dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, focus ? -85 : 6, 90) };
   }
   function up() {
-    if (drag?.moves && moved && view) arrive(ahead(atlas, at, view, size));
+    if (drag?.moves && moved && view) arrive(ahead(atlas, at, view, size), false);
     drag = null;
     // The click that ends a drag comes right after this and picks nothing; a
     // later one, from the keyboard too, does.
@@ -277,14 +337,20 @@
     [w - covered - 230, h - 52, w - covered, h],
   ]);
   const edge = $derived<Box>([corner[0] + 26, 34, w - covered - 84, h - 88]);
+  /** The names' sides in the last picture. */
+  const sides = new Map<string, Side>();
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides })
       : null,
   );
   let inks: Inks | null = null;
   $effect(() => {
     const ctx = canvas?.getContext("2d");
+    if (scene) {
+      sides.clear();
+      for (const l of scene.labels) if (l.side) sides.set(l.id, l.side);
+    }
     if (!scene || !ctx || !canvas || !el) return;
     const dpr = window.devicePixelRatio || 1;
     const [cw, ch] = [Math.round(w * dpr), Math.round(h * dpr)];
