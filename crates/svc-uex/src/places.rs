@@ -263,7 +263,6 @@ mod tests {
                 terminal(5, "item", "Platinum Bay - Upper deck - Everus Harbor"),
             ],
             item_prices: [goods(1, 21, 3), goods(5, 32, 3)].concat(),
-            ..PlaceLists::default()
         };
         let all = places(&lists);
         assert_eq!(all.len(), 2);
