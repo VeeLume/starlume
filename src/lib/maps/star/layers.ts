@@ -4,7 +4,7 @@
 
 import { way, type Atlas, type Node } from "./atlas";
 
-export type LayerId = "trip" | "items" | "refinery" | "ore" | "floors" | "loot";
+export type LayerId = "trip" | "items" | "service" | "ore" | "floors" | "loot";
 
 export interface Mark {
   layer: LayerId;
@@ -14,25 +14,28 @@ export interface Mark {
   count?: number;
   /** How much of it, 0 to 1. */
   share?: number;
+  /** Instead of the layer's own. */
+  icon?: string;
 }
 
-/** A layer's chip and tags. Icons are lucide's, 24-unit strokes. */
+/** A layer's mark. Icons are lucide's, 24-unit strokes. */
 export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
   trip: {
     hue: "--accent",
     icon: "M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M6 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
   },
   items: { hue: "--hue-sand", icon: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" },
-  refinery: {
+  /** Its marks show what the service is (`services`). */
+  service: {
     hue: "--hue-apricot",
-    icon: "M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM17 18h1M12 18h1M7 18h1",
+    icon: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M2 7l2.5-4h15L22 7v1.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0z",
   },
   ore: {
     hue: "--hue-teal",
     icon: "M14.5 12.5 6.6 20.4a1 1 0 1 1-3-3l7.9-7.9M15.7 4.3A12.5 12.5 0 0 0 5.5 3M17.7 3.7l2.6 2.6-6 6-2.6-2.6zM19.7 8.3A12.5 12.5 0 0 1 21 18.5",
   },
   floors: { hue: "--hue-sky", icon: "m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5" },
-  /** The places another page asked for; no chip. */
+  /** The places another page asked for; not in the legend. */
   loot: {
     hue: "--hue-apricot",
     icon: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zM12 22V12M3.29 7 12 12l8.71-5M7.5 4.27l9 5.15",

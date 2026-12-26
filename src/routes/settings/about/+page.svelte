@@ -16,7 +16,7 @@
   const CREDITS = [
     {
       label: "UEX",
-      hint: "In-game shop, rental and player-market prices, reported by the players on UEX.",
+      hint: "In-game shop, rental and player-market prices, and the services and shops on the map, reported by the players on UEX.",
       action: "uexcorp.space",
       url: "https://uexcorp.space",
     },

@@ -2,7 +2,7 @@
 // top and the lists below, nearest first (the map answers "where", so every
 // list counts from something).
 
-import type { MapSiteView, OutpostKind } from "$lib/bindings";
+import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
 import {
   gap,
   gm,
@@ -12,6 +12,7 @@ import {
   km,
   moonsOf,
   nearestMarker,
+  nextTo,
   outpostsOf,
   restName,
   shortName,
@@ -22,7 +23,7 @@ import {
   type System,
 } from "./atlas";
 import { OUTPOST, OUTPOSTS, kindName, rocksOf } from "./glyphs";
-import type { Stop } from "./layers";
+import type { LayerId, Stop } from "./layers";
 import { GROUP, SYSTEM, TRIP, focusOf, home, listOf, type At } from "./nav";
 import { clamp, dot, len, middleOf, sub, unit } from "./vec";
 
@@ -47,7 +48,7 @@ export interface Section {
 }
 /** What of yours, or of a layer, is at a place. */
 export interface Fact {
-  layer: "trip" | "items" | "refinery" | "ore";
+  layer: LayerId;
   name: string;
   small: string;
   value: string;
@@ -261,6 +262,50 @@ export function detailOf(atlas: Atlas, n: Node, key: string, here: Node | null):
     open: up && key !== up.id ? up : null,
   };
 }
+
+// ── On hover ────────────────────────────────────────────────────────────────
+
+export interface Tip {
+  title: string;
+  sub: string;
+  figures: Figure[];
+  /** What there is at the place itself. */
+  services: Service[];
+  facts: Fact[];
+  /** Facts left out. */
+  more: number;
+}
+const FACTS = 4;
+
+/** What a place is, in short. `of` are the places its marks stand for: with a
+ *  planet's it says where around it each of them is. */
+export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], here: Node | null, facts: (n: Node) => Fact[], services: Service[] = []): Tip {
+  const s = systemOf(atlas, n);
+  const up = upOf(atlas, n);
+  const beside = nextTo(s, n);
+  const kind = n.kind === "marker" ? "Orbital marker" : kindName(n);
+  const what = isMoon(n) && up ? `Moon of ${up.name}` : up ? `${kind} ${n.kind === "city" || n.kind === "outpost" ? "on" : "at"} ${up.name}` : beside ? `${kind} near ${beside.name}` : kind;
+  const figures: Figure[] = [];
+  if (!n.group && n.kind !== "marker") {
+    figures.push(...fromYou(atlas, here, n));
+    const moons = isBody(n) ? moonsOf(s, n).length : 0;
+    if (moons) figures.push(count(moons, "moon"));
+    else if (beside) figures.push({ value: gm(len(apart(n, beside))), label: `from ${beside.name}` });
+    else if (!up) figures.push({ value: gm(len(n.pos)), label: "from the star" });
+    else if (n.kind !== "city" && n.kind !== "outpost") figures.push({ value: gm(off(n)), label: `from ${up.name}` });
+  }
+  const all = [...(n.group || n.kind === "marker" ? [] : facts(n)).map((f) => ({ ...f, small: "" })), ...of.filter((x) => x.id !== n.id).flatMap((x) => facts(x).map((f) => ({ ...f, small: shortName(x) })))];
+  // The same at several places is one fact, where it has no value to tell.
+  const lines: Fact[] = [];
+  for (const f of all) {
+    const same = f.value || !f.small ? undefined : lines.find((l) => l.layer === f.layer && l.name === f.name && l.small && !l.value);
+    if (same) same.small += `, ${f.small}`;
+    else lines.push(f);
+  }
+  const most = lines.length > FACTS + 1 ? FACTS : FACTS + 1;
+  return { title, sub: what, figures, services, facts: lines.slice(0, most), more: Math.max(0, lines.length - most) };
+}
+const apart = (a: Node, b: Node) => sub(a.pos, b.pos);
 
 // ── Search ──────────────────────────────────────────────────────────────────
 

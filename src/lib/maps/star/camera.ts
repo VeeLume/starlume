@@ -64,6 +64,31 @@ export function hold(v: View, spot: [number, number], at: [number, number], mid:
   return { ...v, c: [mid[0] + d[0], mid[1] + d[1], v.c[2]] };
 }
 
+/** Zoomed by `k` around a place seen at `at` (from the middle, y up, px): it
+ *  stays right there, also one that is not on the system's plane. */
+export function around(v: View, k: number, pos: Vec, at: [number, number]): View {
+  const s = v.s * k;
+  const [px, py] = at;
+  // Its height over the view has to go faster than the zoom makes it grow.
+  const dz = (pos[2] - v.c[2]) * Math.min(1, k ** -1.5);
+  const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
+  const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  const g = (py * EYE - dz * s * (py * sp + cp * EYE)) / (s * Math.max(sp * EYE - py * cp, EYE * 0.04));
+  const h = (px * (EYE + (g * cp - dz * sp) * s)) / (s * EYE);
+  return { ...v, s, c: [pos[0] - h * a - g * b, pos[1] - g * a + h * b, pos[2] - dz] };
+}
+
+/** Zoomed out past all of a system (`open`), its star comes back to the
+ *  middle, however far to the side one was. */
+export function settled(v: View, was: number, open: number): View {
+  if (v.s >= open) return v;
+  const low = open * LEAST;
+  const k = clamp((v.s - low) / Math.max(Math.min(was, open) - low, 1e-9), 0, 1);
+  return { ...v, c: [v.c[0] * k, v.c[1] * k, v.c[2] * k] };
+}
+/** A system zooms out to this part of the view that shows all of it. */
+export const LEAST = 0.7;
+
 /** Moved by pixels in the picture's own plane, for a globe: it has no plane
  *  to hold on to. Never so far from `mid` that it is gone. */
 export function shift(v: View, dx: number, dy: number, mid: Vec, far: number): View {

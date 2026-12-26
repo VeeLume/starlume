@@ -90,7 +90,7 @@ svc-patchnotes.workspace = true
 svc-commlinks.workspace = true
 svc-shipstore.workspace = true
 svc-presence = { workspace = true, features = ["specta"] }
-svc-uex.workspace = true
+svc-uex = { workspace = true, features = ["specta"] }
 svc-telemetry.workspace = true
 
 # Process memory for the performance page. (The game-running check lives

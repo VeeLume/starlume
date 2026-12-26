@@ -746,6 +746,18 @@ async starPlaces(channel: string, keys: string[]) : Promise<Result<(string | nul
 }
 },
 /**
+ * What there is at each place of the star map, from the lists UEX left on
+ * disk; empty before the first refresh ([`crate::uex::uex_refresh`]).
+ */
+async starServices(channel: string) : Promise<Result<StarServicesView[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_services", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Where the player was last, by the Session Log; `None` while that module
  * is off, or when no session of late has a place the map knows.
  */
@@ -5610,6 +5622,22 @@ export type SeatsView = { pilot: number; copilot: number; mannedTurrets: number;
  */
 crew: number; passengers: number }
 /**
+ * Something one goes to a place for, in the order it is listed.
+ */
+export type Service = "refuel" | "repair" | "clinic" | "refinery" | 
+/**
+ * Cargo is moved by elevator or at a loading dock.
+ */
+"cargo" | 
+/**
+ * A commodity terminal.
+ */
+"trade" | "buyShips" | "rentShips" | "shipParts" | "shipWeapons" | 
+/**
+ * Mining heads, modules and gadgets, salvage heads.
+ */
+"miningGear" | "weapons" | "armor" | "clothing" | "medicine" | "food"
+/**
  * One game run.
  */
 export type Session = { 
@@ -6187,6 +6215,19 @@ around: string | null; refinery: boolean;
  * Its floor plans ([`crate::MapSite::id`]).
  */
 maps: string[] }
+/**
+ * What one can get done at a place, by UEX.
+ */
+export type StarServicesView = { 
+/**
+ * The place on the star map.
+ */
+place: string; 
+/**
+ * Its landing pads, small to large.
+ */
+pads: string[]; services: Service[]; shops: StarShopView[] }
+export type StarShopView = { name: string; sells: Service[] }
 export type StarSystem = { name: string; bodies: StarBody[]; places: StarPlace[] }
 /**
  * One figure of a part.

@@ -83,7 +83,7 @@
       <StarView {url} {channel} {atlas} {system} onopen={openSite} />
     {:else}
       <div class="line"></div>
-      <div class="chips"></div>
+      {#if v.at}<div class="chips"></div>{/if}
       <div class="frame">
         <div class="empty">
           {#if mapStore.atlasError}
@@ -131,8 +131,8 @@
     color: var(--text-faint);
   }
 
-  /* Both views have a search line, a row of chips and the map below them, in
-     the same places: changing between them moves nothing. */
+  /* Both views have a search line and the map below it; a floor plan has a
+     row of chips between them. */
   .page > :global(.line) {
     display: flex;
     align-items: center;
@@ -148,8 +148,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    /* A picker's height, so one showing up beside the chips moves nothing. */
-    min-height: 36px;
+    min-height: 30px;
   }
   .page > :global(.frame) {
     position: relative;

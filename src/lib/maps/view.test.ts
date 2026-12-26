@@ -22,13 +22,8 @@ describe("moving", () => {
     expect(bottom).toBeLessThanOrEqual(600);
   });
 
-  it("keeps the point under the cursor in place while zooming", () => {
-    const at: [number, number] = [120, -80];
-    const under = (v: View) => [v.x + at[0] / v.s, v.y - at[1] / v.s];
-    const closer = zoom(whole, 2, whole, at);
-    expect(closer.s).toBeCloseTo(whole.s * 2);
-    expect(under(closer)[0]).toBeCloseTo(under(whole)[0]);
-    expect(under(closer)[1]).toBeCloseTo(under(whole)[1]);
+  it("zooms on the middle of the view", () => {
+    expect(zoom(whole, 2, whole)).toEqual({ ...whole, s: whole.s * 2 });
   });
 
   it("never loses the floor", () => {

@@ -92,8 +92,11 @@ and the chance that one holds the item, and any item can go into your plans.
 ### Map
 
 Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon,
-with your trip, refineries and ores as layers. Contested zones and some other
-places have floor plans. All of it is made from your game install.
+with your trip, ores and services as layers. Stations, cities and outposts say
+what you can do there, from a clinic to ship parts, and which shop sells it.
+Contested zones and some other places have floor plans. The maps are made from
+your game install; services and shops are player-reported through
+[UEX](https://uexcorp.space).
 
 ### My Items *(opt-in)*
 

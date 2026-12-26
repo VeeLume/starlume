@@ -3,9 +3,11 @@
 // last. A plan is a few megabytes, so only some are held; Rust reads the
 // others from their files in no time.
 
-import { commands, type MapSiteView, type PlaceMap } from "$lib/bindings";
+import { listen } from "@tauri-apps/api/event";
+import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
 import { dataStore } from "./data.svelte";
+import { refreshPrices } from "./itemCatalog.svelte";
 
 const HELD = 4;
 
@@ -25,6 +27,11 @@ let _atlasFrom = "";
 let _here = $state<string | null>(null);
 /** The place each of the game's keys is at or in; `null`: none on the map. */
 let _where = $state.raw<ReadonlyMap<string, string | null>>(new Map());
+/** What one can get done at each place, by the place's id. */
+let _about = $state.raw<ReadonlyMap<string, StarServicesView>>(new Map());
+/** The build and the prices they were read with. */
+let _aboutFrom = "";
+let _prices = 0;
 
 const buildOf = (channel: string): string => {
   const build = dataStore.statuses.find((s) => s.channel === channel);
@@ -48,6 +55,8 @@ export const mapStore = {
   },
   /** The place a key of the game's is at, once `locate` has asked. */
   place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,
+  /** What there is at a place, by UEX; null where UEX has nothing. */
+  about: (n: Node): StarServicesView | null => _about.get(n.id) ?? null,
   /** The place being read right now. */
   get loading() {
     return _loading;
@@ -87,6 +96,33 @@ export async function locate(channel: string, keys: Iterable<string>): Promise<v
   const result = await commands.starPlaces(channel, asked);
   if (from !== _atlasFrom || result.status === "error") return;
   _where = new Map([..._where, ...asked.map((k, i): [string, string | null] => [k, result.data[i]])]);
+}
+
+/** What there is at the places: from the lists UEX left on disk, then the
+ *  ones that are due are fetched (no-op offline) and read again. */
+export async function loadServices(channel: string): Promise<void> {
+  const from = `${buildOf(channel)}|${_prices}`;
+  if (from === _aboutFrom) return;
+  _aboutFrom = from;
+  const result = await commands.starServices(channel);
+  if (from === _aboutFrom && result.status === "ok") _about = new Map(result.data.map((s) => [s.place, s]));
+}
+let _listening = false;
+let _open: (() => string) | null = null;
+/** Keep them current while the map is open. */
+export function watchServices(channel: () => string): () => void {
+  _open = channel;
+  if (!_listening) {
+    // For the app's life: a visit after the change has to know of it too.
+    _listening = true;
+    void listen("uex:changed", () => {
+      _prices++;
+      const c = _open?.();
+      if (c) void loadServices(c);
+    });
+  }
+  void refreshPrices();
+  return () => void (_open = null);
 }
 
 /** Read a place's floor plans unless they are held. The first time in a

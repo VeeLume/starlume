@@ -177,6 +177,12 @@ export const restName = (n: Node): string => {
   if (n.kind === "gateway" || !n.point) return "";
   return shortName(n) === n.point ? (n.name === n.point ? "" : n.name) : n.point;
 };
+/** The planet a place at L1 or L2 is right next to. From the whole system both
+ *  lie on the planet's symbol; L3 to L5 are as far off as the star. */
+export function nextTo(s: System, n: Node): Node | null {
+  const p = n.up || !n.around ? undefined : s.nodes.get(n.around);
+  return p && len(sub(n.pos, p.pos)) < len(p.pos) * 0.2 ? p : null;
+}
 /** At a Lagrange point, with a station or without. */
 export const isRestStop = (n: Node): boolean => n.kind === "station" && !!n.point;
 

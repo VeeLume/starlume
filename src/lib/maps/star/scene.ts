@@ -6,7 +6,7 @@
 // circles it is pushed out by the difference, so nothing hides in a symbol.
 
 import type { OutpostKind } from "$lib/bindings";
-import { MARKERS, isBody, isMoon, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
+import { MARKERS, gm, isBody, isMoon, nextTo, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
 import { EYE, drawnSize, trueSize, turner, type View } from "./camera";
 import { rocksOf } from "./glyphs";
 import type { Mark } from "./layers";
@@ -22,11 +22,16 @@ export interface Dot extends Spot {
   alpha: number;
   /** A body's radius, px. */
   r: number;
+  /** It is farther out than the picture shows: that way, and how far from its
+   *  middle the arrow is, px. */
+  out?: { to: [number, number]; reach: number };
 }
 export interface Tag {
   layer: Mark["layer"];
   text: string;
   icon: boolean;
+  /** Instead of the layer's own. */
+  path?: string;
   /** From the first one, px. */
   left: number;
 }
@@ -40,8 +45,10 @@ export interface Label {
   /** Half the button's size, px. */
   half: number;
   name: string;
-  /** A second line: which stop of a trip it stands for. */
+  /** A second line: which stop of a trip it stands for, or how far off it is. */
   note: string;
+  /** Waits at the edge of the picture. */
+  away: boolean;
   title: string;
   /** Planets 1, what matters in a system 2, the rest 3, numbers 4. */
   weight: 1 | 2 | 3 | 4;
@@ -52,6 +59,8 @@ export interface Label {
   /** Where the tags sit, from the button's corner, px. */
   badge: [number, number];
   tags: Tag[];
+  /** The places the tags stand for. */
+  of: Node[];
   /** What lies over what. */
   layer: number;
 }
@@ -96,6 +105,11 @@ export interface Wish {
   legs: [Node, Node][];
   /** Panels names keep clear of. */
   blocked: Box[];
+  /** Where what is farther out waits. */
+  edge: Box;
+  /** The side each name had in the picture before: it stays there, and stays
+   *  shown, while it can. */
+  sides?: Map<string, Side>;
 }
 
 /** A globe: big enough for its ground, its grid and what stands on it. */
@@ -287,6 +301,23 @@ export function sceneOf(o: Wish): Scene {
     }
   }
 
+  // From its moons a planet's L1 and L2 are ten times farther out. They wait
+  // at the edge, on the side they are on, so a mark the planet carried for
+  // them does not vanish on the way in. A globe is about its ground: none.
+  const [left, top, right, bottom] = o.edge;
+  const framed = (q: { x: number; y: number }) => q.x >= left && q.x <= right && q.y >= top && q.y <= bottom;
+  for (const n of globe ? [] : system.free) {
+    const planet = folded.has(n.id) ? null : nextTo(system, n);
+    const host = planet && seen.get(planet.id);
+    if (!host || !framed(host) || (n.kind !== "station" && !o.marks.has(n.id))) continue;
+    const q = project(n.pos);
+    if (framed(q)) continue;
+    const [dx, dy] = [q.x - cx || 1e-6, q.y - cy || 1e-6];
+    const k = Math.min((dx > 0 ? right - cx : cx - left) / Math.abs(dx), (dy > 0 ? bottom - cy : cy - top) / Math.abs(dy));
+    const d = Math.hypot(dx, dy);
+    seen.set(n.id, { node: n, x: cx + dx * k, y: cy + dy * k, z: 0, alpha: 1, r: 0, out: { to: [dx / d, dy / d], reach: 21 } });
+  }
+
   // The six orbital markers, where players line up a landing.
   if (globe) {
     const q = seen.get(globe.id);
@@ -334,10 +365,18 @@ export function sceneOf(o: Wish): Scene {
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
     const q = n?.system === system.name ? stands(n) : null;
+    // On a globe, what is behind or around it has no spot to show at; only a
+    // trip still says there is a stop.
+    if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
     if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
   }
 
   const dots = [...seen.values()];
+  // An arrow to the right points on from behind the marks.
+  for (const q of dots) {
+    const last = q.out && q.out.to[0] > 0.6 && tagsOf(marks.get(q.node.id) ?? []).at(-1);
+    if (q.out && last) q.out.reach = (tagsOut(q) + last.left + tagWidth(last)) / q.out.to[0];
+  }
   const scene = { system, view, w, h, project, place, far, close, docks, lifts, drops, legs };
   const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
@@ -360,8 +399,8 @@ export function tagsOf(marks: Mark[]): Tag[] {
     else if (!tags.some((t) => t.layer === m.layer)) {
       const same = marks.filter((x) => x.layer === m.layer);
       const text = m.share !== undefined ? `${Math.round(Math.max(...same.map((x) => x.share ?? 0)) * 100)}%` : same.reduce((n, x) => n + (x.count ?? 1), 0);
-      const icon = m.layer === "refinery" || m.layer === "floors" || m.layer === "loot";
-      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon });
+      const icon = m.layer === "service" || m.layer === "floors" || m.layer === "loot";
+      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, path: m.icon });
     }
   }
   let left = 0;
@@ -394,6 +433,11 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       const out = tagsOut(q);
       return [{ box: [q.x + out - 9, q.y - out - 9, q.x + out - 9 + last.left + tagWidth(last), q.y - out + 9] as Box, id: q.node.id }];
     }),
+    ...dots.flatMap(({ x, y, out }) => {
+      if (!out) return [];
+      const [ax, ay] = [x + out.to[0] * (out.reach - 3), y + out.to[1] * (out.reach - 3)];
+      return [{ box: [ax - 6, ay - 6, ax + 6, ay + 6] as Box, id: "" }];
+    }),
     ...o.blocked.map((box) => ({ box, id: "" })),
     ...(sun ? [{ box: [sun.x - 15, sun.y - 15, sun.x + 15, sun.y + 15] as Box, id: "" }] : []),
   ];
@@ -413,6 +457,7 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       Number(b.node.id === sel) - Number(a.node.id === sel) ||
       Number(marked.has(b.node.id)) - Number(marked.has(a.node.id)) ||
       RANK[a.node.kind] - RANK[b.node.kind] ||
+      Number(!!o.sides?.has(b.node.id)) - Number(!!o.sides?.has(a.node.id)) ||
       a.z - b.z,
   );
   /** So many outposts get a name before a globe is all text. */
@@ -426,7 +471,8 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
     const heap = n.group?.length ?? 0;
     const name = shortName(n);
     const stop = marks.find((m) => m.stop && m.of.id !== n.id);
-    const note = stop ? shortName(stop.of) : "";
+    const planet = q.out && nextTo(o.system, n);
+    const note = planet ? gm(len(sub(n.pos, planet.pos))) : stop ? shortName(stop.of) : "";
     const weight = heap || kind === "marker" || kind === "array" ? 4 : kind === "planet" ? 1 : kind === "moon" || kind === "city" || kind === "gateway" ? 2 : 3;
     const tags = tagsOf(marks);
 
@@ -454,6 +500,8 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
         ["b", [q.x - wide / 2, q.y + r, q.x + wide / 2, q.y + r + high]],
         ["t", [q.x - wide / 2, q.y - r - high, q.x + wide / 2, q.y - r]],
       ];
+      const was = o.sides?.get(n.id);
+      if (was) sides.sort(([a], [b]) => Number(b === was) - Number(a === was));
       const free = sides.filter(([, b]) => b[0] >= 4 && b[2] <= w - 4 && b[1] >= 2 && b[3] <= h - 2 && !hits(b, n.id, over));
       // Beside a trip's line rather than across it, where there is a choice.
       const best = free.find(([, b]) => !crossed(b)) ?? free[0];
@@ -484,13 +532,16 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       half,
       name,
       note,
+      away: !!q.out,
       title: heap ? `${heap} ${kind === "rock" ? rocksOf(n.system).toLowerCase() : "places"}` : n.name,
       weight,
       side,
       gap: (side === "r" ? right : r) - half,
       badge: [half + out, half - out],
       tags,
-      layer: picked ? 5 : tags.length ? 4 : body ? 2 : 3,
+      of: [...new Set(marks.map((m) => m.of))],
+      // A globe lies under what is on it, picked or not.
+      layer: q.r > GLOBE ? 1 : picked ? 5 : tags.length ? 4 : body ? 2 : 3,
     };
   });
 }

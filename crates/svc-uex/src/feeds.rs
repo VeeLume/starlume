@@ -21,13 +21,22 @@ pub enum Feed {
     Vehicles,
     /// Where each terminal is.
     Terminals,
+    /// The stations, with what there is at each.
+    Stations,
+    /// The cities, likewise.
+    Cities,
+    /// The outposts, likewise.
+    Outposts,
     /// Player marketplace averages per item, quality tier and side.
     Marketplace,
 }
 
 impl Feed {
-    pub const ALL: [Feed; 6] = [
+    pub const ALL: [Feed; 9] = [
         Feed::Terminals,
+        Feed::Stations,
+        Feed::Cities,
+        Feed::Outposts,
         Feed::Vehicles,
         Feed::ItemPrices,
         Feed::VehiclePurchases,
@@ -42,15 +51,20 @@ impl Feed {
             Feed::VehicleRentals => "vehicles_rentals_prices_all",
             Feed::Vehicles => "vehicles",
             Feed::Terminals => "terminals",
+            Feed::Stations => "space_stations",
+            Feed::Cities => "cities",
+            Feed::Outposts => "outposts",
             Feed::Marketplace => "marketplace_prices_averages_all",
         }
     }
 
     /// How long a fill stays fresh when the answer names no `max-age`
-    /// (what UEX sent on 2026-10-23: 12 h, the marketplace 1 h).
+    /// (what UEX sent on 2026-10-23: 12 h, the marketplace 1 h; on
+    /// 2026-12-26 the places: 24 h).
     pub fn default_max_age(self) -> i64 {
         match self {
             Feed::Marketplace => 60 * 60,
+            Feed::Stations | Feed::Cities | Feed::Outposts => 24 * 60 * 60,
             _ => 12 * 60 * 60,
         }
     }
@@ -126,6 +140,17 @@ pub struct Terminal {
     pub id: u32,
     #[serde(default)]
     pub name: String,
+    /// "item", "commodity", "vehicle_buy", "vehicle_rent", "fuel",
+    /// "refinery", "commodity_raw".
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    /// The [`Site`] it is at, in one of the three lists; 0: not in that one.
+    #[serde(default, deserialize_with = "id")]
+    pub id_space_station: u32,
+    #[serde(default, deserialize_with = "id")]
+    pub id_city: u32,
+    #[serde(default, deserialize_with = "id")]
+    pub id_outpost: u32,
     #[serde(default, deserialize_with = "text")]
     pub star_system_name: Option<String>,
     #[serde(default, deserialize_with = "text")]
@@ -141,6 +166,42 @@ pub struct Terminal {
     /// 0: not on the live servers (a PTU-only or retired terminal).
     #[serde(default = "one", deserialize_with = "int")]
     pub is_available_live: i64,
+}
+
+/// A station, city or outpost and what there is; the flags are 0 or 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Site {
+    #[serde(deserialize_with = "id")]
+    pub id: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "text")]
+    pub nickname: Option<String>,
+    #[serde(default, deserialize_with = "text")]
+    pub star_system_name: Option<String>,
+    #[serde(default = "one", deserialize_with = "int")]
+    pub is_available_live: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub is_decommissioned: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_refuel: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_repair: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_clinic: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_refinery: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_trade_terminal: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_cargo_center: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_loading_dock: i64,
+    #[serde(default, deserialize_with = "int")]
+    pub has_freight_elevator: i64,
+    /// The landing pads' sizes: "S,M,L".
+    #[serde(default, deserialize_with = "text")]
+    pub pad_types: Option<String>,
 }
 
 /// What players ask or offer for an item on UEX's marketplace, averaged.

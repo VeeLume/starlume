@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { gap, gm, nearestMarker, restName, shortName, way } from "./atlas";
-import { aroundBody, hold, shift, under, wholeSystem } from "./camera";
+import { LEAST, aroundBody, between, hold, settled, shift, around, under, wholeSystem } from "./camera";
 import { atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
-import { GROUP, SYSTEM, TRIP, beside, choose, focusOf, goal, groupOf, home, listOf, next, pickOnMap, upFrom } from "./nav";
-import { detailOf, panelOf, search } from "./panel";
+import { GROUP, LEAVE, SYSTEM, TRIP, ahead, beside, choose, focusOf, goal, groupOf, home, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
+import { detailOf, panelOf, search, tipOf } from "./panel";
+import { inShort, offerOf, padsOf } from "./services";
 import { sceneOf, tagsOf, type Wish } from "./scene";
 
 const one = atlas.systems.get("One")!;
@@ -62,6 +63,28 @@ describe("the camera", () => {
     expect(b.y - a.y).toBeCloseTo(20, 0);
     const far = shift(view, 1e6, 0, node("Rock").pos, 0.001);
     expect(Math.hypot(...far.c.map((v, i) => v - node("Rock").pos[i]))).toBeCloseTo(0.001);
+  });
+  it("keeps what the cursor is at where it is, zooming in and out", () => {
+    for (const id of ["Ice", "Gate"]) {
+      let v = wholeSystem(one, size);
+      const seen = (): [number, number] => {
+        const q = sceneOf({ ...wish(home("One")), view: v }).project(node(id).pos);
+        return [q.x - 400, 300 - q.y];
+      };
+      const [x, y] = seen();
+      for (const k of [...Array(25).fill(1.17), ...Array(25).fill(1 / 1.17)]) {
+        v = around(v, k, node(id).pos, seen());
+        expect(Math.hypot(seen()[0] - x, seen()[1] - y)).toBeLessThan(0.01);
+      }
+      expect(v.s).toBeCloseTo(wholeSystem(one, size).s);
+    }
+  });
+  it("brings the star back to the middle when all of the system is in sight", () => {
+    const { s } = wholeSystem(one, size);
+    const v = { ...wholeSystem(one, size), c: [10, 0, 0] as [number, number, number] };
+    expect(settled({ ...v, s: s * 2 }, s * 3, s).c).toEqual([10, 0, 0]);
+    expect(settled({ ...v, s: s * 0.85 }, s, s).c[0]).toBeCloseTo(5);
+    expect(settled({ ...v, s: s * LEAST }, s * 0.85, s).c[0]).toBeCloseTo(0);
   });
   it("stays as close as it was while places of one body are picked", () => {
     const from = at("Farm");
@@ -128,6 +151,29 @@ describe("moving around", () => {
     expect(pickOnMap(atlas, at("Rock"), node("Rock"), false)).toEqual(at("Rock", { globe: true }));
     expect(pickOnMap(atlas, at("Pebble"), node("Pebble"), false)).toEqual(at("Pebble"));
   });
+  it("shows a picked L1 together with its planet, and leaves that view with it", () => {
+    const open = pickOnMap(atlas, at("Rock"), node("Near"), false);
+    expect(open).toEqual(at("Near", { list: "Rock" }));
+    expect(pairOf(atlas, open)?.id).toBe("Rock");
+    const view = goal(atlas, open, null, size);
+    const dots = sceneOf({ ...wish(open), view }).dots.filter((d) => ["Rock", "Near"].includes(d.node.id));
+    expect(dots.map((d) => !d.out && d.x > 30 && d.x < 770)).toEqual([true, true]);
+    expect(next(atlas, open, home("One"), view, size)).toEqual(wholeSystem(one, size));
+    expect(pairOf(atlas, at("Near", { list: SYSTEM }))).toBeNull();
+    expect(pairOf(atlas, at("Stop", { list: "Rock" }))).toBeNull();
+  });
+  it("is at a planet once it is zoomed in on, and does not fall out again", () => {
+    const inn = goal(atlas, at("Rock"), null, size);
+    const near = ahead(atlas, home("One"), inn, size)!;
+    expect([near.planet.id, near.globe]).toEqual(["Rock", false]);
+    expect(near.from).toBeLessThan(inn.s);
+    expect(near.from).toBeGreaterThan(inn.s * LEAVE);
+    expect(ahead(atlas, at("Rock"), inn, size)).toBeNull();
+    const aside = { ...inn, c: [5, 0, 0] as [number, number, number] };
+    expect(ahead(atlas, home("One"), aside, size)).toBeNull();
+    expect(ahead(atlas, home("One"), aside, size, node("Pebble"))?.planet.id).toBe("Rock");
+    expect(ahead(atlas, home("One"), { ...inn, c: node("Ice").pos }, size)).toMatchObject({ planet: { id: "Ice" }, globe: true });
+  });
   it("hops through planets and through the moons of one", () => {
     expect(beside(one, node("Rock"))?.map((n) => n.id)).toEqual(["Ice", "Ice"]);
     expect(beside(one, node("Pebble"))).toBeNull();
@@ -136,7 +182,7 @@ describe("moving around", () => {
 
 function wish(to: ReturnType<typeof at>, marks: [string, Mark[]][] = []): Wish {
   const view = goal(atlas, to, null, size);
-  return { atlas, system: one, view, ...size, middle: [400, 300], sel: to.sel, kind: "", keep: null, marks: new Map(marks), legs: [], blocked: [] };
+  return { atlas, system: one, view, ...size, middle: [400, 300], sel: to.sel, kind: "", keep: null, marks: new Map(marks), legs: [], blocked: [], edge: [30, 30, 770, 570] };
 }
 
 describe("the picture", () => {
@@ -169,14 +215,72 @@ describe("the picture", () => {
     expect(rock.note).toBe("Farm");
     expect(rock.tags.map((t) => t.text)).toEqual(["2"]);
   });
+  it("keeps L1 and its mark in sight on the way from the system to its planet", () => {
+    const ore: [string, Mark[]][] = [["Near", [{ layer: "ore", share: 0.29 }]]];
+    const far = sceneOf(wish(home("One"), ore));
+    expect(far.labels.find((l) => l.id === "Rock")!.tags.map((t) => t.text)).toEqual(["29%"]);
+    const [from, to] = [goal(atlas, home("One"), null, size), goal(atlas, at("Rock"), null, size)];
+    for (const u of [0.1, 0.3, 0.5, 0.7, 0.9, 1]) {
+      const s = sceneOf({ ...wish(at("Rock"), ore), view: between(from, to, u) });
+      expect(s.labels.filter((l) => l.tags.length).length, `at ${u}`).toBe(1);
+    }
+    const near = sceneOf(wish(at("Rock"), ore));
+    const pin = near.dots.find((d) => d.node.id === "Near")!;
+    expect(pin.x === 30 || pin.x === 770 || pin.y === 30 || pin.y === 570).toBe(true);
+    expect(near.labels.find((l) => l.id === "Near")).toMatchObject({ away: true, note: "1.0 Gm" });
+    expect(near.dots.some((d) => d.node.id === "Stop")).toBe(false);
+  });
+  it("leaves a name on the side it was on while that is free", () => {
+    const first = sceneOf(wish(at("Rock"))).labels.find((l) => l.id === "Pebble")!;
+    const other = first.side === "b" ? "t" : "b";
+    const next = sceneOf({ ...wish(at("Rock")), sides: new Map([["Pebble", other]]) }).labels.find((l) => l.id === "Pebble")!;
+    expect(next.side).toBe(other);
+  });
+  it("leaves L1 out of a globe's picture", () => {
+    const ids = (to: ReturnType<typeof at>, marks: [string, Mark[]][]) => sceneOf(wish(to, marks)).dots.map((d) => d.node.id);
+    const ore: [string, Mark[]][] = [["Near", [{ layer: "ore", share: 0.29 }]]];
+    expect(ids(at("Rock", { globe: true }), ore)).not.toContain("Near");
+    expect(ids(at("Pebble"), ore)).not.toContain("Near");
+  });
+  it("lays a globe under the places on it, so the pointer reaches them", () => {
+    const labels = sceneOf(wish(at("Rock", { globe: true }), [["Rock", [{ layer: "ore", share: 0.3 }]]])).labels;
+    const rock = labels.find((l) => l.id === "Rock")!;
+    expect(labels.length).toBeGreaterThan(3);
+    expect(labels.every((l) => l === rock || l.layer > rock.layer)).toBe(true);
+  });
+  it("keeps marks off a globe's middle that belong somewhere else", () => {
+    const tags = (globe: boolean) => sceneOf(wish(at("Rock", { globe }), [["Near", [{ layer: "service" }]], ["Pebble", [{ layer: "service" }]]])).labels.find((l) => l.id === "Rock")!.tags;
+    expect(tags(true)).toEqual([]);
+  });
   it("draws no line from a moon to the ground", () => {
     const s = sceneOf(wish(at("Rock", { globe: true })));
     expect(s.drops.length).toBeLessThanOrEqual(1);
   });
   it("adds up a layer and keeps the best share", () => {
-    const tags = tagsOf([{ layer: "items", count: 3 }, { layer: "items", count: 4 }, { layer: "ore", share: 0.1 }, { layer: "ore", share: 0.29 }, { layer: "refinery" }]);
+    const tags = tagsOf([{ layer: "items", count: 3 }, { layer: "items", count: 4 }, { layer: "ore", share: 0.1 }, { layer: "ore", share: 0.29 }, { layer: "service" }]);
     expect(tags.map((t) => t.text)).toEqual(["7", "29%", ""]);
     expect(tags[1].left).toBeGreaterThan(tags[0].left);
+  });
+});
+
+describe("services", () => {
+  const about = { place: "Harbor", pads: ["S", "M", "L"], services: [], shops: [{ name: "Bay", sells: ["shipParts" as const, "shipWeapons" as const] }, { name: "Bar", sells: ["food" as const] }] };
+  it("lists shops by what one goes there for, and once", () => {
+    const o = offerOf(["clinic", "trade", "shipParts", "shipWeapons", "food"], about);
+    expect(o.has).toEqual(["clinic", "trade"]);
+    expect(o.shops).toEqual([
+      { kind: "shipParts", names: ["Bay"] },
+      { kind: "shipWeapons", names: ["Bay"] },
+      { kind: "food", names: ["Bar"] },
+    ]);
+    expect(offerOf(["refinery"], null)).toEqual({ pads: "", has: ["refinery"], shops: [] });
+  });
+  it("keeps the small things off the card unless there is nothing else", () => {
+    expect(inShort(["clinic", "clothing", "food"])).toEqual(["clinic"]);
+    expect(inShort(["food"])).toEqual(["food"]);
+  });
+  it("names the pads by their range", () => {
+    expect([padsOf(about), padsOf({ ...about, pads: ["M"] }), padsOf(null)]).toEqual(["S to L", "M", ""]);
   });
 });
 
@@ -188,7 +292,7 @@ describe("the panel", () => {
     expect(p.sections.map((s) => [s.id, s.rows.map((r) => r.node.id)])).toEqual([
       ["moons", ["Pebble"]],
       ["towns", ["Town", "Harbor"]],
-      ["stops", ["Stop"]],
+      ["stops", ["Near", "Stop"]],
     ]);
     expect(p.surface).toBe(true);
     expect(p.sections[1].rows.map((r) => r.value)).toEqual(["On the ground", "400 km"]);
@@ -207,8 +311,22 @@ describe("the panel", () => {
     expect(detailOf(atlas, node("Gate"), SYSTEM, null).through?.id).toBe("Back");
     expect(detailOf(atlas, node("Farm"), "Rock", null).near.map((n) => n.node.id)).toEqual(["Mine", "Town"]);
   });
+  it("says in short what a place is, and where around a planet its marks are", () => {
+    const facts = (n: { id: string }) => (n.id === "Near" ? [{ layer: "ore" as const, name: "Gold", small: "Rock finder", value: "29%" }] : []);
+    const rock = tipOf(atlas, node("Rock"), "Rock", [node("Near")], null, facts);
+    expect([rock.sub, rock.figures, rock.facts]).toEqual(["Planet", [{ value: "1", label: "moon" }], [{ layer: "ore", name: "Gold", small: "ROK L1", value: "29%" }]]);
+    const near = tipOf(atlas, node("Near"), "Near", [node("Near")], null, facts);
+    expect([near.sub, near.figures[0].value, near.facts.map((f) => f.small)]).toEqual(["Station near Rock", "1.0 Gm", [""]]);
+    expect(tipOf(atlas, node("Town"), "Town", [], null, facts).sub).toBe("City on Rock");
+    const many = (n: { id: string }) => Array.from({ length: 7 }, () => facts({ id: n.id === "Near" ? "Near" : "" })).flat();
+    const busy = tipOf(atlas, node("Rock"), "Rock", [node("Near")], null, many);
+    expect([busy.facts.length, busy.more]).toEqual([4, 3]);
+    const clinic = () => [{ layer: "service" as const, name: "Clinic", small: "", value: "" }];
+    const where = tipOf(atlas, node("Rock"), "Rock", [node("Near"), node("Harbor")], null, (n) => (n.id === "Rock" ? [] : clinic()));
+    expect(where.facts.map((f) => [f.name, f.small])).toEqual([["Clinic", "ROK L1, Harbor"]]);
+  });
   it("finds places of every system, the best match first", () => {
-    expect(search(atlas, "ro").map((n) => n.id)).toEqual(["Rock", "Stop"]);
+    expect(search(atlas, "ro").map((n) => n.id)).toEqual(["Rock", "Near", "Stop"]);
     expect(search(atlas, "long name").map((n) => n.id)).toEqual(["Stop"]);
     expect(search(atlas, "r")).toEqual([]);
   });

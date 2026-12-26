@@ -39,6 +39,7 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
 
   legs(ctx, scene.legs, inks);
   for (const q of scene.dots) {
+    if (q.out) arrow(ctx, q.x, q.y, q.out, inks);
     if (!isBody(q.node)) glyph(ctx, q, q.node.id === sel, inks);
     else if (q.node.id === sel && q.r < GLOBE) ring(ctx, q.x, q.y, q.r + 5, inks.clear(100, "--accent"), 1.6);
   }
@@ -66,6 +67,13 @@ function stroke(ctx: Ctx, lines: Line[], ink: string, wide: number): void {
     ctx.lineTo(x1, y1);
   }
   ctx.stroke();
+}
+
+/** Beside a symbol at the edge: it is farther that way. */
+function arrow(ctx: Ctx, x: number, y: number, { to: [ux, uy], reach }: NonNullable<Dot["out"]>, inks: Inks): void {
+  const [tx, ty] = [x + ux * reach, y + uy * reach];
+  const [bx, by] = [tx - ux * 4.5, ty - uy * 4.5];
+  stroke(ctx, [[bx - uy * 4.5, by + ux * 4.5, tx, ty], [bx + uy * 4.5, by - ux * 4.5, tx, ty]], inks.clear(100, "--text-dim"), 1.6); // prettier-ignore
 }
 
 function farStars(ctx: Ctx, { view, w, h }: Scene, inks: Inks): void {

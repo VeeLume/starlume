@@ -1,23 +1,24 @@
 <script lang="ts">
-  // The star map (UX board "Map"): search and layers on top, the map, and the
-  // panel that says where one is. Each layer is one of the app's modules; a
-  // module that is off or has nothing to show has no chip.
+  // The star map (UX board "Map"): the search on top, the map with its
+  // legend, and the panel that says where one is. Each layer is one of the
+  // app's modules; one that is off or has nothing to show is not in the legend.
   import { onMount } from "svelte";
-  import { Select, storedValue } from "@veelume/ui";
-  import type { MapSiteView, OutpostKind } from "$lib/bindings";
+  import { storedValue } from "@veelume/ui";
+  import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
-  import { choose, focusOf, groupOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
-  import { panelOf, search, whereabouts, type Fact } from "$lib/maps/star/panel";
+  import { choose, focusOf, groupOf, home, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { panelOf, search, tipOf, whereabouts, type Fact } from "$lib/maps/star/panel";
+  import { SERVICES, inShort, offerOf, service } from "$lib/maps/star/services";
   import type { MapUrl } from "$lib/maps/url";
-  import { layerStore, loadLayers, locateLayers, oreAt } from "$lib/state/mapLayers.svelte";
-  import { mapStore } from "$lib/state/maps.svelte";
+  import { layerStore, loadLayers, locateLayers, oreAt, servicesAt } from "$lib/state/mapLayers.svelte";
+  import { loadServices, mapStore, watchServices } from "$lib/state/maps.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
   import { watchPlans } from "$lib/state/plans.svelte";
   import Glyph from "./Glyph.svelte";
-  import MapChip from "./MapChip.svelte";
+  import LayerLegend from "./LayerLegend.svelte";
   import StarPane from "./StarPane.svelte";
   import StarStage from "./StarStage.svelte";
 
@@ -37,6 +38,8 @@
   } = $props();
 
   onMount(() => watchPlans(() => channel));
+  onMount(() => watchServices(() => channel));
+  $effect(() => void loadServices(channel));
   $effect(() => void loadLayers(channel));
   $effect(() => locateLayers());
 
@@ -84,23 +87,36 @@
   const ore = $derived(
     layerStore.ores.find((o) => o.id === miningUi.ore) ?? layerStore.ores.find((o) => o.name === "Laranite") ?? layerStore.ores[0] ?? null,
   );
+  const picked = storedValue<Service>("starlume.map.service", "refinery", (x): x is Service => SERVICES.includes(x as Service));
+  const services = $derived(SERVICES.filter((s) => layerStore.served.has(s)));
+  const errand = $derived<Service>(services.includes(picked.value) ? picked.value : (services[0] ?? "refinery"));
   const oreShares = $derived(ore ? oreAt(ore.id) : new Map<string, number>());
-  const chips = $derived(
+  const layers = $derived(
     [
-      { id: "trip" as const, name: "Your trip", n: layerStore.trip?.stops.length ?? 0 },
-      { id: "items" as const, name: "Your items", n: [...layerStore.held.values()].reduce((n, h) => n + h.items + h.ships, 0) },
-      { id: "refinery" as const, name: "Refineries", n: layerStore.refineries.length },
-      { id: "floors" as const, name: "Floor maps", n: plans.length },
-      { id: "ore" as const, name: ore?.name ?? "", n: oreShares.size },
-    ].filter((c) => c.n || (c.id === "ore" && ore)),
+      { id: "trip" as const, name: "Your trip", has: !!layerStore.trip },
+      { id: "items" as const, name: "Your items", has: layerStore.held.size > 0 },
+      { id: "service" as const, name: "Services", has: services.length > 0 },
+      { id: "floors" as const, name: "Floor maps", has: plans.length > 0 },
+      { id: "ore" as const, name: "Ore", has: !!ore },
+    ].filter((l) => l.has),
   );
+  /** Picking one is asking to see it. */
+  function showService(s: Service) {
+    picked.value = s;
+    if (!on("service")) toggle("service");
+  }
+  function showOre(id: string) {
+    miningUi.ore = id;
+    if (!on("ore")) toggle("ore");
+  }
+  let legend = $state(0);
   const trip = $derived(on("trip") ? layerStore.trip : null);
   const marks = $derived.by(() => {
     const out = new Map<string, Mark[]>();
     const add = (id: string, m: Mark) => out.set(id, [...(out.get(id) ?? []), m]);
     trip?.stops.forEach((s, i) => s.node && add(s.node.id, { layer: "trip", stop: i + 1 }));
     if (on("items")) for (const [id, h] of layerStore.held) add(id, { layer: "items", count: h.items + h.ships });
-    if (on("refinery")) for (const n of layerStore.refineries) add(n.id, { layer: "refinery" });
+    if (on("service")) for (const n of layerStore.served.get(errand) ?? []) add(n.id, { layer: "service", icon: service(errand).icon });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
     if (on("floors")) for (const n of plans) add(n.id, { layer: "floors" });
     if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
@@ -119,9 +135,21 @@
     }
     const share = oreShares.get(n.id);
     if (ore && share) out.push({ layer: "ore", name: ore.name, small: "Rock finder", value: `${Math.round(share * 100)}%` });
-    if (n.refinery) out.push({ layer: "refinery", name: "Refinery", small: "Refining jobs", value: "" });
     return out;
   }
+
+  /** On hover: of the places a planet stands for only what the map shows. */
+  const tip = (n: Node, title: string, of: Node[]) => {
+    const own = n.group ? [] : inShort(servicesAt(n));
+    const more = (x: Node): Fact[] => {
+      const all = facts(x).filter((f) => x === n || on(f.layer));
+      if (x !== n && on("service") && servicesAt(x).includes(errand)) all.push({ layer: "service", name: service(errand).name, small: "", value: "" });
+      if (x.maps.length && on("floors")) all.push({ layer: "floors", name: "Floor map", small: "", value: x.maps.length > 1 ? String(x.maps.length) : "" });
+      if (group?.what && group.nodes.includes(x)) all.push({ layer: "loot", name: group.what, small: "", value: "" });
+      return all;
+    };
+    return tipOf(atlas, n, title, of, mapStore.here, more, own);
+  };
 
   // ── The panel and the search ──────────────────────────────────────────────
   const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites }));
@@ -188,17 +216,11 @@
   </div>
 </div>
 
-<div class="chips" role="group" aria-label="Show on the map">
-  {#each chips as c (c.id)}
-    <MapChip icon={LAYER[c.id].icon} hue={LAYER[c.id].hue} name={c.name} n={c.n} on={on(c.id)} onclick={() => toggle(c.id)} />
-  {/each}
-  {#if ore && on("ore")}
-    <Select label="Which ore" options={layerStore.ores.map((o) => ({ value: o.id, label: o.name }))} value={ore.id} onchange={(id) => (miningUi.ore = id)} />
-  {/if}
-</div>
-
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onenter={(n) => go({ ...home(system), sel: n.id })} onup={() => go(upFrom(atlas, at))}>
+    {#if layers.length}
+      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} kind={errand} bind:height={legend} ontoggle={toggle} onore={showOre} onkind={showService} />
+    {/if}
     <StarPane
       {atlas}
       {panel}
@@ -207,6 +229,7 @@
       here={mapStore.here}
       {kind}
       {facts}
+      offer={(n) => offerOf(servicesAt(n), mapStore.about(n))}
       sites={mapStore.sites}
       onpick={(n) => pick(n, panel.key)}
       ongo={go}

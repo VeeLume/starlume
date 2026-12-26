@@ -49,12 +49,8 @@ export function fit(b: Box, st: Stage, pad = 36): View {
   };
 }
 
-/** Closer by `k`, with the plan's point under `at` (from the middle of the
- *  view, y down) staying where it is. */
-export function zoom(v: View, k: number, whole: View, at: [number, number] = [0, 0]): View {
-  const s = Math.min(MOST, Math.max(whole.s * 0.6, v.s * k));
-  return { x: v.x + at[0] / v.s - at[0] / s, y: v.y - at[1] / v.s + at[1] / s, s };
-}
+/** Closer by `k`, on the middle of the view. */
+export const zoom = (v: View, k: number, whole: View): View => ({ ...v, s: Math.min(MOST, Math.max(whole.s * 0.6, v.s * k)) });
 
 /** Moved by pixels, never so far that the floor is gone. */
 export function pan(v: View, dx: number, dy: number, b: Box): View {

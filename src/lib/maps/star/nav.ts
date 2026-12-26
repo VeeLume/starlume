@@ -2,9 +2,9 @@
 // middle, the list beside it, and the way the camera goes from one place to
 // the next. Pure, so the page and the stage agree without talking.
 
-import { isBody, isMoon, moonsOf, upOf, type Atlas, type Node, type System } from "./atlas";
+import { isBody, isMoon, moonsOf, nextTo, upOf, type Atlas, type Node, type System } from "./atlas";
 import { aroundBody, aroundPlaces, facing, turner, wholeSystem, type Size, type View } from "./camera";
-import { add, sub, turnBetween, type Vec } from "./vec";
+import { add, len, sub, turnBetween, type Vec } from "./vec";
 
 /** Places opened together: ones that lie on one spot, or the ones another
  *  page asked for, which can be anywhere in the system. */
@@ -55,6 +55,13 @@ export function focusOf(atlas: Atlas, at: At): { body: Node; globe: boolean } | 
   return { body, globe: at.globe || n.kind === "outpost" || isMoon(body) || !moonsOf(s, body).length };
 }
 
+/** The planet to keep in the picture beside a picked L1 or L2 of its list. */
+export function pairOf(atlas: Atlas, at: At): Node | null {
+  const n = atlas.nodes.get(at.sel);
+  const planet = n && !at.group && nextTo(atlas.systems.get(n.system)!, n);
+  return planet && at.list === planet.id ? planet : null;
+}
+
 /** Which list the panel shows: a body's id, or one of the lists above. */
 export function listOf(atlas: Atlas, at: At, trip: boolean): string {
   if (at.group) return GROUP;
@@ -97,7 +104,7 @@ export function pickOnMap(atlas: Atlas, at: At, n: Node, trip: boolean): At {
   if (n.group) return { ...home(at.system), group: { nodes: n.group, up: n.up, what: "" } };
   if (n.id === at.sel) return isBody(n) && !isMoon(n) ? { ...home(at.system), sel: n.id, globe: true } : at;
   const list = listOf(atlas, at, trip);
-  const listed = at.group ? at.group.nodes.some((x) => x.id === n.id) : list === (n.up ?? SYSTEM);
+  const listed = at.group ? at.group.nodes.some((x) => x.id === n.id) : list === (n.up ?? SYSTEM) || list === n.around;
   return choose(atlas, at, n, !isBody(n) && listed ? list : null);
 }
 
@@ -116,6 +123,11 @@ export function goal(atlas: Atlas, at: At, now: View | null, size: Size): View {
     }
     return aroundPlaces(now ?? wholeSystem(s, size), nodes, size);
   }
+  const pair = pairOf(atlas, at);
+  if (pair) {
+    const from = now ?? wholeSystem(s, size);
+    return aroundPlaces({ ...from, pitch: Math.max(from.pitch, 40) }, [pair, s.nodes.get(at.sel)!], size);
+  }
   if (!f) return wholeSystem(s, size);
   const view = aroundBody(s, f.body, size, f.globe);
   const n = s.nodes.get(at.sel)!;
@@ -124,7 +136,7 @@ export function goal(atlas: Atlas, at: At, now: View | null, size: Size): View {
 
 const sameFocus = (atlas: Atlas, a: At, b: At): boolean => {
   const [p, q] = [focusOf(atlas, a), focusOf(atlas, b)];
-  return a.system === b.system && a.group === b.group && p?.body.id === q?.body.id && p?.globe === q?.globe;
+  return a.system === b.system && a.group === b.group && !pairOf(atlas, a) && !pairOf(atlas, b) && p?.body.id === q?.body.id && p?.globe === q?.globe;
 };
 
 /** Where the camera goes when one moves on. With the same body in the middle
@@ -159,6 +171,28 @@ export const turnedTo = (v: View, off: Vec): View => {
   const f = facing(off);
   return { ...v, yaw: v.yaw + turnBetween(v.yaw, f.yaw), pitch: f.pitch };
 };
+
+/** Zoomed out to this part of the view a place opens with, one leaves it;
+ *  zoomed in to that part, one is there. Apart, so neither undoes the other. */
+export const LEAVE = 0.45;
+const ENTER = 0.6;
+/** The planet one is zooming in on while the system is open, the one `on` is
+ *  or belongs to, else the one in the middle, and from which zoom on it is the
+ *  place to be. `globe`: it has no moons to stay among. */
+export function ahead(atlas: Atlas, at: At, now: View, size: Size, on: Node | null = null): { planet: Node; from: number; globe: boolean } | null {
+  if (at.group || focusOf(atlas, at)) return null;
+  const s = atlas.systems.get(at.system)!;
+  const away = (n: Node) => len(sub(n.pos, now.c));
+  let own = on;
+  while (own?.up) own = upOf(atlas, own);
+  const picked = own && isBody(own) ? own : null;
+  const planet = picked ?? s.planets.reduce<Node | null>((a, b) => (a && away(a) <= away(b) ? a : b), null);
+  if (!planet || (!picked && away(planet) * now.s > Math.min(size.w, size.h) / 2)) return null;
+  const globe = !moonsOf(s, planet).length;
+  // A lone globe is far closer than a system's zoom goes: down from where
+  // other planets open.
+  return { planet, from: globe ? 1500 : aroundBody(s, planet, size, false).s * ENTER, globe };
+}
 
 /** The planet or moon before and after in its row. */
 export function beside(s: System, body: Node): [Node, Node] | null {

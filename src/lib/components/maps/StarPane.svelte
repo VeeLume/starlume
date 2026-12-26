@@ -8,6 +8,7 @@
   import { LAYER, type Stop } from "$lib/maps/star/layers";
   import { TRIP, beside, type At } from "$lib/maps/star/nav";
   import { detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
+  import type { Offer } from "$lib/maps/star/services";
   import Glyph from "./Glyph.svelte";
   import StarRow from "./StarRow.svelte";
 
@@ -19,6 +20,7 @@
     here,
     kind,
     facts,
+    offer,
     sites,
     onpick,
     ongo,
@@ -35,6 +37,7 @@
     here: Node | null;
     kind: OutpostKind | "";
     facts: (n: Node) => Fact[];
+    offer: (n: Node) => Offer;
     sites: MapSiteView[];
     /** A row of this list. */
     onpick: (n: Node) => void;
@@ -80,7 +83,7 @@
 
 {#snippet place(r: Omit<Row, "node"> & { node: Node | null }, stop?: number)}
   {@const n = opened(r)}
-  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} plan={n && planOf(n)} {onpick} {onplan} />
+  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} plan={n && planOf(n)} {onpick} {onplan} />
 {/snippet}
 
 <aside class="pane" data-panel aria-label={panel.title}>

@@ -1,5 +1,5 @@
 // A small star map for the tests: one planet with a moon, a town, a station
-// in low orbit and two outposts, a rest stop, and a gateway to a second
+// in low orbit and two outposts, a rest stop at L4 and one at L1, and a gateway to a second
 // system with one place.
 
 import type { StarPlace, StarMap } from "$lib/bindings";
@@ -37,6 +37,7 @@ export const MAP: StarMap = {
         on("Farm", [0, 0, 1], "camp"),
         on("Mine", [0, -0.6, 0.8], "mining"),
         place({ id: "Stop", name: "ROK-L4 Long Name", kind: "station", point: "ROK L4", around: "Rock", position: [5, 8.7, 0] }),
+        place({ id: "Near", name: "ROK-L1 Near Name", kind: "station", point: "ROK L1", around: "Rock", position: [9, 0, 0] }),
         place({ id: "Gate", name: "Two Gateway", kind: "gateway", position: [-30, 0, 2] }),
       ],
     },
