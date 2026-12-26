@@ -6,6 +6,7 @@
   import type { Service } from "$lib/bindings";
   import { service } from "$lib/maps/star/services";
   import LayerTag from "./LayerTag.svelte";
+  import ServicePicker from "./ServicePicker.svelte";
 
   let {
     layers,
@@ -13,11 +14,11 @@
     ores,
     ore,
     services,
-    kind,
+    picked,
     height = $bindable(0),
     ontoggle,
     onore,
-    onkind,
+    onservices,
   }: {
     layers: { id: LayerId; name: string }[];
     shown: LayerId[];
@@ -25,32 +26,34 @@
     /** The one the ore layer shows. */
     ore: string;
     services: Service[];
-    /** The one the services layer shows. */
-    kind: Service;
+    /** The ones the services layer shows. */
+    picked: Service[];
     height?: number;
     ontoggle: (id: LayerId) => void;
     onore: (id: string) => void;
-    onkind: (s: Service) => void;
+    onservices: (picked: Service[]) => void;
   } = $props();
+
+  let picking = $state(false);
+  /** Turned on with none picked, it asks which. */
+  function flip(id: LayerId) {
+    if (id === "service" && !picked.length) picking = true;
+    else ontoggle(id);
+  }
 </script>
 
 <div class="legend" data-panel role="group" aria-label="Show on the map" bind:offsetHeight={height}>
   <h3>Show</h3>
   {#each layers as l (l.id)}
-    {@const on = shown.includes(l.id)}
-    <button type="button" class="row" role="switch" aria-checked={on} aria-label={l.name} onclick={() => ontoggle(l.id)}>
-      <span class="mark"><LayerTag layer={l.id} text={l.id === "trip" ? "1" : ""} icon={l.id !== "trip"} path={l.id === "service" ? service(kind).icon : undefined} /></span>
+    {@const on = shown.includes(l.id) && (l.id !== "service" || picked.length > 0)}
+    <button type="button" class="row" role="switch" aria-checked={on} aria-label={l.name} onclick={() => flip(l.id)}>
+      <span class="mark"><LayerTag layer={l.id} text={l.id === "trip" ? "1" : ""} icon={l.id !== "trip"} paths={l.id === "service" && picked.length === 1 ? [service(picked[0]).icon] : undefined} /></span>
       <span class="name">{l.name}</span>
       {#if on}<Eye size={15} />{:else}<EyeOff size={15} />{/if}
     </button>
     {#if l.id === "service"}
       <div class="which">
-        <Select
-          label="Which service"
-          options={services.map((s) => ({ value: s, label: service(s).name, group: service(s).shop ? "Shops" : "Services" }))}
-          value={kind}
-          onchange={(s) => onkind(s as Service)}
-        />
+        <ServicePicker {services} {picked} bind:open={picking} onpick={onservices} />
       </div>
     {:else if l.id === "ore"}
       <div class="which"><Select label="Which ore" options={ores.map((o) => ({ value: o.id, label: o.name }))} value={ore} onchange={onore} /></div>

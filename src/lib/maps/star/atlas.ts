@@ -181,8 +181,11 @@ export const restName = (n: Node): string => {
  *  lie on the planet's symbol; L3 to L5 are as far off as the star. */
 export function nextTo(s: System, n: Node): Node | null {
   const p = n.up || !n.around ? undefined : s.nodes.get(n.around);
-  return p && len(sub(n.pos, p.pos)) < len(p.pos) * 0.2 ? p : null;
+  return p && close(n, p) ? p : null;
 }
+const close = (n: Node, p: Node) => len(sub(n.pos, p.pos)) < len(p.pos) * 0.2;
+/** The same, and for a station at no point the planet it is close to. */
+export const nearTo = (s: System, n: Node): Node | null => nextTo(s, n) ?? (n.kind === "station" && !n.up && !n.around ? (s.planets.find((p) => close(n, p)) ?? null) : null);
 /** At a Lagrange point, with a station or without. */
 export const isRestStop = (n: Node): boolean => n.kind === "station" && !!n.point;
 

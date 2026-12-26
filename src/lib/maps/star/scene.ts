@@ -30,8 +30,8 @@ export interface Tag {
   layer: Mark["layer"];
   text: string;
   icon: boolean;
-  /** Instead of the layer's own. */
-  path?: string;
+  /** Instead of the layer's own; several services share a tag. */
+  paths?: string[];
   /** From the first one, px. */
   left: number;
 }
@@ -391,6 +391,8 @@ function aside(q: { x: number; y: number }, b: Spot, min: number): void {
   q.y = b.y + (dy / d) * min;
 }
 
+/** So many symbols fit in a tag; what is left is a number. */
+const FIT = 5;
 /** One tag per layer and one per stop, side by side. */
 export function tagsOf(marks: Mark[]): Tag[] {
   const tags: Omit<Tag, "left">[] = [];
@@ -398,9 +400,16 @@ export function tagsOf(marks: Mark[]): Tag[] {
     if (m.stop) tags.push({ layer: m.layer, text: String(m.stop), icon: false });
     else if (!tags.some((t) => t.layer === m.layer)) {
       const same = marks.filter((x) => x.layer === m.layer);
+      const paths = [...new Set(same.flatMap((x) => x.icon ?? []))];
+      if (paths.length > 1) {
+        // How many places have which is for the panel to say.
+        const over = paths.length > FIT ? paths.splice(FIT - 1).length : 0;
+        tags.push({ layer: m.layer, text: over ? `+${over}` : "", icon: true, paths });
+        continue;
+      }
       const text = m.share !== undefined ? `${Math.round(Math.max(...same.map((x) => x.share ?? 0)) * 100)}%` : same.reduce((n, x) => n + (x.count ?? 1), 0);
       const icon = m.layer === "service" || m.layer === "floors" || m.layer === "loot";
-      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, path: m.icon });
+      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, paths: m.icon ? paths : undefined });
     }
   }
   let left = 0;
@@ -412,7 +421,7 @@ export function tagsOf(marks: Mark[]): Tag[] {
 }
 /** Where a node's tags start, from its middle: right and up by this much. */
 const tagsOut = (q: Dot) => (isBody(q.node) ? Math.min(q.r, GLOBE) * 0.7 + 2 : 12);
-const tagWidth = (t: Pick<Tag, "text" | "icon">) => Math.max(18, t.text.length * 6.7 + 10 + (t.icon && t.text ? 12 : 0));
+const tagWidth = (t: Pick<Tag, "text" | "icon" | "paths">) => Math.max(18, t.text.length * 6.7 + 10 + (t.icon ? (t.paths?.length ?? 1) * 13 - (t.text ? 1 : 3) : 0));
 
 function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node })[]>, legs: Line[], sun: Spot | null): Label[] {
   const { sel, w, h } = o;

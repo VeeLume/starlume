@@ -5,7 +5,7 @@
   // planet, in a system on what is under the cursor. The page follows the zoom: close enough to a planet one is there, far enough
   // out one is back in the system. The picture is a canvas, every place on it a button.
   import { untrack, type Snippet } from "svelte";
-  import type { OutpostKind } from "$lib/bindings";
+  import type { OutpostKind, Service } from "$lib/bindings";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, km, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { LEAST, between, hold, scaleOf, settled, shift, around, under, type View } from "$lib/maps/star/camera";
@@ -31,6 +31,7 @@
     covered,
     corner,
     tip,
+    lit,
     onpick,
     onenter,
     onup,
@@ -47,6 +48,8 @@
     corner: [number, number];
     /** What to say about a place in short. */
     tip: (n: Node, title: string, of: Node[]) => Tip;
+    /** The services the map shows. */
+    lit: Service[];
     onpick: (n: Node) => void;
     /** Zoomed in as far as this planet. */
     onenter: (n: Node) => void;
@@ -410,8 +413,8 @@
       <span class="name">{l.name}{#if l.note}<small>{l.note}</small>{/if}</span>
       {#if l.tags.length}
         <span class="tags" style="left: {l.badge[0].toFixed(1)}px; top: {l.badge[1].toFixed(1)}px">
-          {#each l.tags as t (t.layer + t.text)}
-            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} path={t.path} /></span>
+          {#each l.tags as t (t.left)}
+            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} paths={t.paths} /></span>
           {/each}
         </span>
       {/if}
@@ -419,7 +422,7 @@
   {/each}
 
   {#if over && hovered}
-    <StarTip tip={tip(hovered.node, hovered.title, hovered.of)} around={over.around} room={[8, 8, w - covered - 8, h - 8]} />
+    <StarTip {lit} tip={tip(hovered.node, hovered.title, hovered.of)} around={over.around} room={[8, 8, w - covered - 8, h - 8]} />
   {/if}
 
   <StageFoot left={12} right={covered + 216} length={bar >= 0.99 ? gm(bar) : km(bar * 1e6)} width={view ? bar * view.s : 0}>

@@ -1,14 +1,26 @@
 <script lang="ts">
   // Services by name, two in a row: in the hover card and in an opened row.
+  // `short`: only their symbols, in one line, for a row of a list.
   import type { Service } from "$lib/bindings";
   import { service } from "$lib/maps/star/services";
 
-  let { of }: { of: Service[] } = $props();
+  let {
+    of,
+    lit = [],
+    short = false,
+  }: {
+    of: Service[];
+    /** The ones the map shows. */
+    lit?: Service[];
+    short?: boolean;
+  } = $props();
 </script>
 
-<ul>
+<ul class:short>
   {#each of as s (s)}
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d={service(s).icon} /></svg>{service(s).name}</li>
+    <li class:lit={lit.includes(s)} title={short ? service(s).name : undefined}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={service(s).icon} /></svg><span>{service(s).name}</span>
+    </li>
   {/each}
 </ul>
 
@@ -38,5 +50,22 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .lit svg {
+    stroke: var(--hue-apricot);
+  }
+  .short {
+    display: flex;
+    gap: 6px;
+  }
+  .short span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .short li:not(.lit) svg {
+    stroke: color-mix(in srgb, var(--text-dim) 70%, transparent);
   }
 </style>

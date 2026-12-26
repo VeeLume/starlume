@@ -1,15 +1,17 @@
 <script lang="ts">
   // The panel over the star map: where one is, with the way up and the next
-  // planet always in the same spot, and what there is to go to.
+  // planet always in the same spot, what the map's layers show around here,
+  // and what there is to go to.
   import { untrack } from "svelte";
-  import type { MapSiteView, OutpostKind } from "$lib/bindings";
+  import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import type { Atlas, Node } from "$lib/maps/star/atlas";
   import { OUTPOST } from "$lib/maps/star/glyphs";
   import { LAYER, type Stop } from "$lib/maps/star/layers";
   import { TRIP, beside, type At } from "$lib/maps/star/nav";
-  import { detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
+  import { FEW, detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
   import type { Offer } from "$lib/maps/star/services";
   import Glyph from "./Glyph.svelte";
+  import LayerTag from "./LayerTag.svelte";
   import StarRow from "./StarRow.svelte";
 
   let {
@@ -21,8 +23,10 @@
     kind,
     facts,
     offer,
+    lit,
     sites,
     onpick,
+    onfind,
     ongo,
     onhop,
     onkind,
@@ -38,9 +42,13 @@
     kind: OutpostKind | "";
     facts: (n: Node) => Fact[];
     offer: (n: Node) => Offer;
+    /** The services the map shows. */
+    lit: Service[];
     sites: MapSiteView[];
     /** A row of this list. */
     onpick: (n: Node) => void;
+    /** A place that is in none of its lists. */
+    onfind: (n: Node) => void;
     ongo: (to: At) => void;
     /** The planet or moon before or after. */
     onhop: (n: Node) => void;
@@ -49,7 +57,6 @@
     onsurface: () => void;
   } = $props();
 
-  const FEW = 5;
   const next = $derived(panel.body && beside(atlas.systems.get(panel.body.system)!, panel.body));
   const about = $derived(panel.body ? facts(panel.body) : []);
   const planOf = (n: Node) => sites.find((s) => n.maps.includes(s.id)) ?? null;
@@ -66,8 +73,13 @@
     return () => void (scroll && tops.set(key, last));
   });
   let last = 0;
-  const shownOf = (id: string, rows: Row[]) =>
-    unfolded.has(`${panel.key}|${id}`) || rows.slice(FEW).some((r) => r.node.id === sel) ? rows : rows.slice(0, FEW);
+  const shownOf = (id: string, rows: Row[], few: number) =>
+    unfolded.has(`${panel.key}|${id}`) || rows.slice(few).some((r) => r.node.id === sel) ? rows : rows.slice(0, few);
+  /** What a layer found stays open from place to place. */
+  let finds = $state.raw<ReadonlySet<string>>(new Set());
+  const flip = (id: string) => (finds = new Set(finds.has(id) ? [...finds].filter((x) => x !== id) : [...finds, id]));
+  const listed = $derived(new Set(panel.sections.flatMap((s) => s.rows.map((r) => r.node.id))));
+  const seek = (n: Node) => (listed.has(n.id) ? onpick(n) : onfind(n));
   const unfold = (id: string) => (unfolded = new Set([...unfolded, `${panel.key}|${id}`]));
   // A picked place comes into view, however it was picked.
   $effect(() => {
@@ -77,13 +89,13 @@
     const below = row.nextElementSibling ?? row;
     const [box, top, end] = [scroll.getBoundingClientRect(), row.getBoundingClientRect().top, below.getBoundingClientRect().bottom];
     if (top < box.top) scroll.scrollTop -= box.top - top + 8;
-    else if (end > box.bottom) scroll.scrollTop += Math.min(end - box.bottom, top - box.top) + 8;
+    else if (end > box.bottom) scroll.scrollTop += Math.min(end - box.bottom + 8, top - box.top);
   });
 </script>
 
 {#snippet place(r: Omit<Row, "node"> & { node: Node | null }, stop?: number)}
   {@const n = opened(r)}
-  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} plan={n && planOf(n)} {onpick} {onplan} />
+  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} plan={n && planOf(n)} {onpick} {onplan} />
 {/snippet}
 
 <aside class="pane" data-panel aria-label={panel.title}>
@@ -106,9 +118,11 @@
     <h2>{panel.title}</h2>
     <p>{panel.sub}</p>
   </header>
-  <div class="figs">
-    {#each panel.figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
-  </div>
+  {#if panel.figures.length}
+    <div class="figs">
+      {#each panel.figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
+    </div>
+  {/if}
   {#if panel.kinds.length}
     <div class="kinds" role="group" aria-label="Show one kind">
       {#each panel.kinds as k (k.kind)}
@@ -119,6 +133,26 @@
     </div>
   {/if}
   <div class="scroll" bind:this={scroll} onscroll={() => (last = scroll?.scrollTop ?? 0)}>
+    {#if panel.found.length}
+      <section>
+        <h3>On the map</h3>
+        {#each panel.found as f (f.id)}
+          {@const open = finds.has(f.id) && f.rows.length > 0}
+          <button type="button" class="find" aria-expanded={open} disabled={!f.rows.length} onclick={() => flip(f.id)}>
+            <span class="tag"><LayerTag layer={f.layer} icon paths={f.icon ? [f.icon] : undefined} /></span><span class="what">{f.name}</span>
+            <span class="value">{f.rows.length || "None here"}</span>
+            <svg class:open viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+          {#if open}
+            {@const all = unfolded.has(`${panel.key}|find ${f.id}`)}
+            <div class="in">
+              {#each all ? f.rows : f.rows.slice(0, FEW) as r (r.node.id)}<StarRow row={r} onpick={seek} />{/each}
+              {#if !all && f.rows.length > FEW}<button type="button" class="all" onclick={() => unfold(`find ${f.id}`)}>Show all {f.rows.length}</button>{/if}
+            </div>
+          {/if}
+        {/each}
+      </section>
+    {/if}
     {#if about.length}
       <section>
         <h3>Here</h3>
@@ -130,12 +164,12 @@
     {#if panel.key === TRIP}
       <section>
         {#each stops as s, i (i)}
-          {@render place({ node: s.node, name: s.name, small: s.what, value: s.gm === null ? (s.node && s.node === here ? "You are here" : "") : s.gm < 0.0005 ? "" : `${s.gm < 10 ? s.gm.toFixed(1) : Math.round(s.gm)} Gm` }, i + 1)}
+          {@render place({ node: s.node, has: [], name: s.name, small: s.what, value: s.gm === null ? (s.node && s.node === here ? "You are here" : "") : s.gm < 0.0005 ? "" : `${s.gm < 10 ? s.gm.toFixed(1) : Math.round(s.gm)} Gm` }, i + 1)}
         {/each}
       </section>
     {/if}
     {#each panel.sections as s (s.id)}
-      {@const rows = s.folds ? shownOf(s.id, s.rows) : s.rows}
+      {@const rows = shownOf(s.id, s.rows, s.few)}
       <section>
         <h3>{s.title}<span>{s.note}</span></h3>
         {#each rows as r (r.node.id)}{@render place(r)}{/each}
@@ -232,6 +266,10 @@
   }
   header {
     padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  header:has(+ .figs) {
+    border-bottom: 0;
   }
   h2 {
     margin: 0;
@@ -330,6 +368,7 @@
     font-weight: normal;
     color: var(--text-dim);
   }
+  .find,
   .site,
   .all {
     all: unset;
@@ -354,6 +393,7 @@
     height: 16px;
     color: color-mix(in srgb, var(--hue-sky) 70%, var(--text));
   }
+  .find:not(:disabled):hover,
   .site:hover,
   .all:hover {
     background: color-mix(in srgb, var(--text) 5%, transparent);
@@ -361,10 +401,39 @@
   .crumb:focus-visible,
   .hop button:focus-visible,
   .kinds button:focus-visible,
+  .find:focus-visible,
   .site:focus-visible,
   .all:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+  .find .what {
+    flex: 1;
+  }
+  .find:disabled {
+    cursor: default;
+    color: var(--text-dim);
+  }
+  .tag {
+    display: flex;
+    justify-content: center;
+    width: 16px;
+  }
+  .find svg {
+    color: var(--text-dim);
+    transition: transform 0.12s;
+  }
+  .find svg.open {
+    transform: rotate(90deg);
+  }
+  .find:disabled svg {
+    visibility: hidden;
+  }
+  .in {
+    padding-left: 26px;
+  }
+  .in .all {
+    padding-left: 34px;
   }
   .what {
     min-width: 0;

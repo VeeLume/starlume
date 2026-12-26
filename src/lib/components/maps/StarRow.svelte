@@ -1,7 +1,7 @@
 <script lang="ts">
   // A place in the star map's lists; the picked one opens in place, so the
   // list goes on below it.
-  import type { MapSiteView } from "$lib/bindings";
+  import type { MapSiteView, Service } from "$lib/bindings";
   import { isBody, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER } from "$lib/maps/star/layers";
@@ -16,6 +16,7 @@
     detail = null,
     facts = [],
     offer = null,
+    lit = [],
     plan = null,
     onpick,
     onplan,
@@ -28,6 +29,8 @@
     facts?: Fact[];
     /** What one can get done there. */
     offer?: Offer | null;
+    /** The services the map shows. */
+    lit?: Service[];
     /** Its (first) floor plan. */
     plan?: MapSiteView | null;
     onpick: (n: Node) => void;
@@ -40,7 +43,7 @@
 
 <button type="button" class="row" class:open={detail} aria-expanded={!!detail} disabled={!row.node} onclick={() => row.node && onpick(row.node)}>
   {#if stop}<span class="stop">{stop}</span>{:else if row.node}<Glyph id={glyphOf(row.node)} hue={hue(row.node)} />{/if}
-  <span class="what">{row.name}{#if row.small}<small>{row.small}</small>{/if}</span>
+  <span class="what">{row.name}{#if row.small}<small>{row.small}</small>{/if}{#if row.has.length && !detail}<span class="short"><ServiceList of={row.has} {lit} short /></span>{/if}</span>
   <span class="value">{row.value}</span>
 </button>
 {#if detail}
@@ -56,11 +59,11 @@
         <i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span>
       </div>
     {/each}
-    {#if offer?.has.length}<div class="has"><ServiceList of={offer.has} /></div>{/if}
+    {#if offer?.has.length}<div class="has"><ServiceList of={offer.has} {lit} /></div>{/if}
     {#if offer?.shops.length}
       <h4>Shops<span title="Reported by players on uexcorp.space">UEX</span></h4>
       <dl>
-        {#each offer.shops as s (s.kind)}<dt>{service(s.kind).name}</dt><dd>{s.names.join(", ")}</dd>{/each}
+        {#each offer.shops as s (s.kind)}<dt class:lit={lit.includes(s.kind)}>{service(s.kind).name}</dt><dd>{s.names.join(", ")}</dd>{/each}
       </dl>
     {/if}
     {#if detail.near.length}
@@ -125,6 +128,10 @@
     text-overflow: ellipsis;
     font-size: 0.75rem;
     color: var(--text-dim);
+  }
+  .short {
+    display: block;
+    padding: 4px 0 2px;
   }
   .value {
     font-variant-numeric: tabular-nums;
@@ -201,6 +208,9 @@
   }
   dt {
     color: var(--text);
+  }
+  .lit {
+    color: var(--hue-apricot);
   }
   dd {
     margin: 0;
