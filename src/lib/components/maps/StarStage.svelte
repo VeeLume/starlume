@@ -1,21 +1,21 @@
 <script lang="ts">
   // The star map to move around in (UX board "Map"): the system, a planet
   // with its moons, a globe with what stands on it. Dragging turns it, with
-  // the right button or Shift it moves; the wheel zooms to the cursor, and
-  // far enough out it goes a level up. The picture
-  // is a canvas, every place on it a button.
+  // the right button or Shift it moves; the wheel zooms on the middle, and far
+  // enough out it goes a level up. The picture is a canvas, every place on it a button.
   import { untrack, type Snippet } from "svelte";
   import type { OutpostKind } from "$lib/bindings";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, km, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { between, hold, scaleOf, shift, under, type View } from "$lib/maps/star/camera";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
-  import { LAYER, type Mark } from "$lib/maps/star/layers";
+  import type { Mark } from "$lib/maps/star/layers";
   import { focusOf, goal, next, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
+  import LayerTag from "./LayerTag.svelte";
   import StageControls from "./StageControls.svelte";
   import StageFoot from "./StageFoot.svelte";
 
@@ -26,6 +26,7 @@
     marks,
     legs,
     covered,
+    corner,
     onpick,
     onup,
     children,
@@ -37,6 +38,8 @@
     legs: [Node, Node][];
     /** What the panel takes on the right, px. */
     covered: number;
+    /** What the legend takes at the top left, px. */
+    corner: [number, number];
     onpick: (n: Node) => void;
     onup: () => void;
     children?: Snippet;
@@ -47,7 +50,8 @@
   let w = $state(0);
   let h = $state(0);
   let view = $state.raw<View | null>(null);
-  const size = $derived({ w: Math.max(200, w - covered), h });
+  /** What is free between the legend and the panel. */
+  const size = $derived({ w: Math.max(200, w - covered - corner[0]), h });
   const system = $derived(atlas.systems.get(at.system)!);
   const focus = $derived(focusOf(atlas, at));
   const globe = $derived(!!focus?.globe);
@@ -102,7 +106,7 @@
     if (view) fly({ ...view, pitch: flat ? 52 : 90 }, 400);
   }
 
-  const middle = $derived<[number, number]>([size.w / 2, h / 2 + 6]);
+  const middle = $derived<[number, number]>([corner[0] + size.w / 2, h / 2 + 6]);
   /** Counted from the middle of the view, y up. */
   function local(e: MouseEvent): [number, number] {
     const r = el!.getBoundingClientRect();
@@ -112,14 +116,15 @@
   const held = (v: View, spot: [number, number], to: [number, number]) =>
     hold(v, spot, to, focus ? focus.body.pos : [0, 0, 0], focus ? 0.4 : 85);
 
-  function zoom(k: number, to: [number, number] = [0, 0]) {
+  /** On the middle of the view, wherever the cursor is. */
+  function zoom(k: number) {
     if (!view) return;
     cancelAnimationFrame(flight);
     const open = goal(atlas, at, view, size).s;
     const s = view.s * k;
     if (k < 1 && s < open * 0.45 && (focus || at.group)) return onup();
     const zoomed = { ...view, s: clamp(s, open * (focus ? 0.4 : 0.7), focus ? open * 5 : Math.max(open * 6, 4000)) };
-    view = globe ? zoomed : held(zoomed, under(view, ...to), to);
+    view = globe ? zoomed : held(zoomed, under(view, 0, 0), [0, 0]);
   }
 
   const overPanel = (e: Event) => !!(e.target as HTMLElement).closest("[data-panel]");
@@ -127,7 +132,7 @@
     const on = (e: WheelEvent) => {
       if (overPanel(e)) return;
       e.preventDefault();
-      zoom(Math.exp(-e.deltaY * 0.0016), local(e));
+      zoom(Math.exp(-e.deltaY * 0.0016));
     };
     node.addEventListener("wheel", on, { passive: false });
     return { destroy: () => node.removeEventListener("wheel", on) };
@@ -168,8 +173,9 @@
   const keep = $derived(at.group?.nodes[0]?.kind === "rock" ? new Set(at.group.nodes.map((n) => n.id)) : null);
   const blocked = $derived<Box[]>([
     [w - covered, 0, w, h],
+    [0, 0, ...corner],
     [0, h - 48, globe ? 250 : 560, h],
-    [size.w - 230, h - 52, size.w, h],
+    [w - covered - 230, h - 52, w - covered, h],
   ]);
   const scene = $derived(
     view && w && h && system.nodes.size
@@ -231,9 +237,7 @@
       {#if l.tags.length}
         <span class="tags" style="left: {l.badge[0].toFixed(1)}px; top: {l.badge[1].toFixed(1)}px">
           {#each l.tags as t (t.layer + t.text)}
-            <span class="tag {t.layer}" style="--hue: var({LAYER[t.layer].hue}); left: {t.left - 9}px">
-              {#if t.icon}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={LAYER[t.layer].icon} /></svg>{/if}{t.text}
-            </span>
+            <span style="left: {t.left - 9}px"><LayerTag layer={t.layer} text={t.text} icon={t.icon} /></span>
           {/each}
         </span>
       {/if}
@@ -369,37 +373,9 @@
     transform: translate(0, -50%);
     pointer-events: none;
   }
-  .tag {
+  .tags > span {
     position: absolute;
     top: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--hue) 70%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--hue) 24%, var(--bg-sunk));
-    font: 500 11px/1 var(--font-mono);
-    color: color-mix(in srgb, var(--hue) 55%, var(--text-strong));
-  }
-  .tag.trip {
-    border-color: var(--bg-sunk);
-    background: var(--accent);
-    font-weight: 700;
-    color: var(--on-accent);
-  }
-  .tag svg {
-    width: 10px;
-    height: 10px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .mouse .button {
     fill: var(--text);

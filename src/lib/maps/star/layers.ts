@@ -16,7 +16,7 @@ export interface Mark {
   share?: number;
 }
 
-/** A layer's chip and tags. Icons are lucide's, 24-unit strokes. */
+/** A layer's mark. Icons are lucide's, 24-unit strokes. */
 export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
   trip: {
     hue: "--accent",
@@ -32,7 +32,7 @@ export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
     icon: "M14.5 12.5 6.6 20.4a1 1 0 1 1-3-3l7.9-7.9M15.7 4.3A12.5 12.5 0 0 0 5.5 3M17.7 3.7l2.6 2.6-6 6-2.6-2.6zM19.7 8.3A12.5 12.5 0 0 1 21 18.5",
   },
   floors: { hue: "--hue-sky", icon: "m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5" },
-  /** The places another page asked for; no chip. */
+  /** The places another page asked for; not in the legend. */
   loot: {
     hue: "--hue-apricot",
     icon: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zM12 22V12M3.29 7 12 12l8.71-5M7.5 4.27l9 5.15",

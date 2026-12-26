@@ -1,6 +1,6 @@
 <script lang="ts">
   // One floor plan to move around in (UX board "Map", floor maps): drag
-  // moves it, the wheel zooms to the cursor. The plan is a canvas, the marks
+  // moves it, the wheel zooms on the middle. The plan is a canvas, the marks
   // on it are buttons. The panels the page lays over it are its children;
   // `inset` is what they cover, so the plan sits in what is left.
   import { untrack, type Snippet } from "svelte";
@@ -118,17 +118,13 @@
     const y = (t + b) / 2 - (p.at[1] - view.y) * view.s;
     return x > l + 30 && x < r - 30 && y > t + 30 && y < b - 30;
   }
-  const local = (e: MouseEvent): [number, number] => {
-    const r = el!.getBoundingClientRect();
-    return [e.clientX - r.left - (stage.free[0] + stage.free[2]) / 2, e.clientY - r.top - (stage.free[1] + stage.free[3]) / 2];
-  };
   const overPanel = (e: Event) => !!(e.target as HTMLElement).closest("[data-panel]");
   function wheel(node: HTMLElement) {
     const on = (e: WheelEvent) => {
       if (overPanel(e)) return;
       e.preventDefault();
       cancelAnimationFrame(flight);
-      view = zoom(view, Math.exp(-e.deltaY * 0.0016), whole, local(e));
+      view = zoom(view, Math.exp(-e.deltaY * 0.0016), whole);
     };
     node.addEventListener("wheel", on, { passive: false });
     return { destroy: () => node.removeEventListener("wheel", on) };
