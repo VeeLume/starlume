@@ -10,8 +10,8 @@
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
   import { choose, focusOf, groupOf, home, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
-  import { panelOf, search, tipOf, whereabouts, type Fact } from "$lib/maps/star/panel";
-  import { SERVICES, inShort, offerOf, service } from "$lib/maps/star/services";
+  import { panelOf, search, tipOf, whereabouts, type Fact, type Find } from "$lib/maps/star/panel";
+  import { SERVICES, offerOf, service } from "$lib/maps/star/services";
   import type { MapUrl } from "$lib/maps/url";
   import { layerStore, loadLayers, locateLayers, oreAt, servicesAt } from "$lib/state/mapLayers.svelte";
   import { loadServices, mapStore, watchServices } from "$lib/state/maps.svelte";
@@ -87,9 +87,11 @@
   const ore = $derived(
     layerStore.ores.find((o) => o.id === miningUi.ore) ?? layerStore.ores.find((o) => o.name === "Laranite") ?? layerStore.ores[0] ?? null,
   );
-  const picked = storedValue<Service>("starlume.map.service", "refinery", (x): x is Service => SERVICES.includes(x as Service));
+  const chosen = storedValue<Service[]>("starlume.map.services", ["refinery"], (x): x is Service[] => Array.isArray(x) && x.every((s) => SERVICES.includes(s)));
   const services = $derived(SERVICES.filter((s) => layerStore.served.has(s)));
-  const errand = $derived<Service>(services.includes(picked.value) ? picked.value : (services[0] ?? "refinery"));
+  const picked = $derived(services.filter((s) => chosen.value.includes(s)));
+  /** The ones the map marks. */
+  const lit = $derived(on("service") ? picked : []);
   const oreShares = $derived(ore ? oreAt(ore.id) : new Map<string, number>());
   const layers = $derived(
     [
@@ -101,9 +103,9 @@
     ].filter((l) => l.has),
   );
   /** Picking one is asking to see it. */
-  function showService(s: Service) {
-    picked.value = s;
-    if (!on("service")) toggle("service");
+  function showServices(of: Service[]) {
+    chosen.value = of;
+    if (on("service") !== of.length > 0) toggle("service");
   }
   function showOre(id: string) {
     miningUi.ore = id;
@@ -116,7 +118,7 @@
     const add = (id: string, m: Mark) => out.set(id, [...(out.get(id) ?? []), m]);
     trip?.stops.forEach((s, i) => s.node && add(s.node.id, { layer: "trip", stop: i + 1 }));
     if (on("items")) for (const [id, h] of layerStore.held) add(id, { layer: "items", count: h.items + h.ships });
-    if (on("service")) for (const n of layerStore.served.get(errand) ?? []) add(n.id, { layer: "service", icon: service(errand).icon });
+    for (const s of lit) for (const n of layerStore.served.get(s) ?? []) add(n.id, { layer: "service", icon: service(s).icon });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
     if (on("floors")) for (const n of plans) add(n.id, { layer: "floors" });
     if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
@@ -125,14 +127,18 @@
   const legs = $derived(trip ? legsIn(atlas, system, trip.stops.map((s) => s.node)) : []);
 
   const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+  const heldText = (h: { items: number; ships: number }) => [h.items && many(h.items, "item"), h.ships && many(h.ships, "ship")].filter(Boolean).join(" and ");
+  /** What the panel lists of the layers that are on; a trip has its own list. */
+  const shows = $derived<Find[]>([
+    ...lit.map((s) => ({ id: s, layer: "service" as const, name: service(s).name, icon: service(s).icon, at: new Map((layerStore.served.get(s) ?? []).map((n) => [n.id, ""])) })),
+    ...(on("items") && layerStore.held.size ? [{ id: "items", layer: "items" as const, name: "Your items", at: new Map([...layerStore.held].map(([id, h]) => [id, heldText(h)])) }] : []),
+    ...(on("ore") && ore ? [{ id: "ore", layer: "ore" as const, name: ore.name, at: new Map([...oreShares].map(([id, x]) => [id, `${Math.round(x * 100)}%`])) }] : []),
+  ]);
   function facts(n: Node): Fact[] {
     const out: Fact[] = [];
     trip?.stops.forEach((s, i) => s.node === n && out.push({ layer: "trip", name: s.what, small: `Stop ${i + 1} of your trip`, value: "" }));
     const held = layerStore.held.get(n.id);
-    if (held) {
-      const name = [held.items && many(held.items, "item"), held.ships && many(held.ships, "ship")].filter(Boolean).join(" and ");
-      out.push({ layer: "items", name: `${name} of yours`, small: "My Items", value: "" });
-    }
+    if (held) out.push({ layer: "items", name: `${heldText(held)} of yours`, small: "My Items", value: "" });
     const share = oreShares.get(n.id);
     if (ore && share) out.push({ layer: "ore", name: ore.name, small: "Rock finder", value: `${Math.round(share * 100)}%` });
     return out;
@@ -140,19 +146,18 @@
 
   /** On hover: of the places a planet stands for only what the map shows. */
   const tip = (n: Node, title: string, of: Node[]) => {
-    const own = n.group ? [] : inShort(servicesAt(n));
     const more = (x: Node): Fact[] => {
       const all = facts(x).filter((f) => x === n || on(f.layer));
-      if (x !== n && on("service") && servicesAt(x).includes(errand)) all.push({ layer: "service", name: service(errand).name, small: "", value: "" });
+      if (x !== n) for (const s of lit) if (servicesAt(x).includes(s)) all.push({ layer: "service", name: service(s).name, small: "", value: "" });
       if (x.maps.length && on("floors")) all.push({ layer: "floors", name: "Floor map", small: "", value: x.maps.length > 1 ? String(x.maps.length) : "" });
       if (group?.what && group.nodes.includes(x)) all.push({ layer: "loot", name: group.what, small: "", value: "" });
       return all;
     };
-    return tipOf(atlas, n, title, of, mapStore.here, more, own);
+    return tipOf(atlas, n, title, of, more, servicesAt);
   };
 
   // ── The panel and the search ──────────────────────────────────────────────
-  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites }));
+  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites, finds: shows, services: servicesAt }));
   let stage = $state<StarStage>();
   /** One kind alone; the globe turns to where most of it is. */
   function only(k: OutpostKind) {
@@ -217,9 +222,9 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onenter={(n) => go({ ...home(system), sel: n.id })} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onenter={(n) => go({ ...home(system), sel: n.id })} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
-      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} kind={errand} bind:height={legend} ontoggle={toggle} onore={showOre} onkind={showService} />
+      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} />
     {/if}
     <StarPane
       {atlas}
@@ -230,8 +235,10 @@
       {kind}
       {facts}
       offer={(n) => offerOf(servicesAt(n), mapStore.about(n))}
+      {lit}
       sites={mapStore.sites}
       onpick={(n) => pick(n, panel.key)}
+      onfind={(n) => pick(n, null)}
       ongo={go}
       onhop={hop}
       onkind={only}

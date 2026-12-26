@@ -42,7 +42,7 @@ export const RELEASE_GUIDES: ReleaseGuide[] = [
       {
         kind: "new",
         title: "Map",
-        body: "Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon. Point at a place for what there is, or pick a service to see who has it. Contested zones and some other places have floor plans with doors, cards and fuses. The map button on an item's loot shows where it drops.",
+        body: "Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon. Point at a place for what there is, or pick one or more services to see who has them. Contested zones and some other places have floor plans with doors, cards and fuses. The map button on an item's loot shows where it drops.",
         href: "/map",
         action: "Open Map",
       },

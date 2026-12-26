@@ -30,12 +30,14 @@ export interface Tag {
   layer: Mark["layer"];
   text: string;
   icon: boolean;
-  /** Instead of the layer's own. */
-  path?: string;
+  /** Instead of the layer's own; several services share a tag. */
+  paths?: string[];
   /** From the first one, px. */
   left: number;
 }
 export type Side = "r" | "l" | "b" | "t";
+/** Where a place's tags are: at one of its corners, or straight beside it. */
+export type Corner = "tr" | "br" | "tl" | "bl" | Side;
 /** The button and the name on a dot. */
 export interface Label {
   id: string;
@@ -58,6 +60,7 @@ export interface Label {
   gap: number;
   /** Where the tags sit, from the button's corner, px. */
   badge: [number, number];
+  corner: Corner | null;
   tags: Tag[];
   /** The places the tags stand for. */
   of: Node[];
@@ -110,6 +113,8 @@ export interface Wish {
   /** The side each name had in the picture before: it stays there, and stays
    *  shown, while it can. */
   sides?: Map<string, Side>;
+  /** The same for the tags. */
+  corners?: Map<string, Corner>;
 }
 
 /** A globe: big enough for its ground, its grid and what stands on it. */
@@ -222,6 +227,14 @@ export function sceneOf(o: Wish): Scene {
       a.q.y = host.y + n * d;
       docks.push({ line: [host.x + c * host.r, host.y + n * host.r, a.q.x - c * 8, a.q.y - n * 8], alpha: a.q.alpha });
     });
+  }
+
+  // A station right over a city, seen on the globe: both stay in sight.
+  if (globe) {
+    for (const q of seen.values()) {
+      if (q.node.kind !== "station") continue;
+      for (const c of seen.values()) if (c.node.kind === "city") aside(q, c, 25);
+    }
   }
 
   /** What a node is drawn as when it is not itself in the picture. */
@@ -374,8 +387,8 @@ export function sceneOf(o: Wish): Scene {
   const dots = [...seen.values()];
   // An arrow to the right points on from behind the marks.
   for (const q of dots) {
-    const last = q.out && q.out.to[0] > 0.6 && tagsOf(marks.get(q.node.id) ?? []).at(-1);
-    if (q.out && last) q.out.reach = (tagsOut(q) + last.left + tagWidth(last)) / q.out.to[0];
+    const wide = q.out && q.out.to[0] > 0.6 && widthOf(tagsOf(marks.get(q.node.id) ?? []));
+    if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
   const scene = { system, view, w, h, project, place, far, close, docks, lifts, drops, legs };
   const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
@@ -391,6 +404,8 @@ function aside(q: { x: number; y: number }, b: Spot, min: number): void {
   q.y = b.y + (dy / d) * min;
 }
 
+/** So many symbols fit in a tag; what is left is a number. */
+const FIT = 5;
 /** One tag per layer and one per stop, side by side. */
 export function tagsOf(marks: Mark[]): Tag[] {
   const tags: Omit<Tag, "left">[] = [];
@@ -398,9 +413,16 @@ export function tagsOf(marks: Mark[]): Tag[] {
     if (m.stop) tags.push({ layer: m.layer, text: String(m.stop), icon: false });
     else if (!tags.some((t) => t.layer === m.layer)) {
       const same = marks.filter((x) => x.layer === m.layer);
+      const paths = [...new Set(same.flatMap((x) => x.icon ?? []))];
+      if (paths.length > 1) {
+        // How many places have which is for the panel to say.
+        const over = paths.length > FIT ? paths.splice(FIT - 1).length : 0;
+        tags.push({ layer: m.layer, text: over ? `+${over}` : "", icon: true, paths });
+        continue;
+      }
       const text = m.share !== undefined ? `${Math.round(Math.max(...same.map((x) => x.share ?? 0)) * 100)}%` : same.reduce((n, x) => n + (x.count ?? 1), 0);
       const icon = m.layer === "service" || m.layer === "floors" || m.layer === "loot";
-      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, path: m.icon });
+      tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon, paths: m.icon ? paths : undefined });
     }
   }
   let left = 0;
@@ -410,29 +432,94 @@ export function tagsOf(marks: Mark[]): Tag[] {
     return tag;
   });
 }
-/** Where a node's tags start, from its middle: right and up by this much. */
-const tagsOut = (q: Dot) => (isBody(q.node) ? Math.min(q.r, GLOBE) * 0.7 + 2 : 12);
-const tagWidth = (t: Pick<Tag, "text" | "icon">) => Math.max(18, t.text.length * 6.7 + 10 + (t.icon && t.text ? 12 : 0));
+/** How far a symbol reaches, with its ring when it is picked, px. */
+const reachOf = (q: Dot, sel: string) => (isBody(q.node) ? Math.min(q.r, GLOBE) + 1.5 : 11.5) + (q.node.id === sel ? 5 : 0);
+/** Where a node's tags start, from its middle: this much aside and up or down. */
+const cornerOf = (q: Dot, sel: string) => reachOf(q, sel) * 0.7;
+const tagWidth = (t: Pick<Tag, "text" | "icon" | "paths">) => Math.max(18, t.text.length * 6.7 + 10 + (t.icon ? (t.paths?.length ?? 1) * 13 - (t.text ? 1 : 3) : 0));
+
+const widthOf = (tags: Tag[]) => {
+  const last = tags.at(-1);
+  return last ? last.left + tagWidth(last) : 0;
+};
+const TALL = 18;
+/** How much of `a` lies under `b`, px². */
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+
+interface Strip {
+  tags: Tag[];
+  box: Box;
+  corner: Corner;
+}
+/** Every node's tags where they hide the least: no symbol, no other tags, no
+ *  panel. They stay where they were in the picture before while that is free. */
+function stripsOf(o: Wish, order: Dot[], marked: Map<string, Mark[]>, symbols: { box: Box; id: string }[], soft: Set<string>): Map<string, Strip> {
+  const strips = new Map<string, Strip>();
+  for (const q of order) {
+    const { id } = q.node;
+    const tags = tagsOf(marked.get(id) ?? []);
+    if (!tags.length) continue;
+    const wide = widthOf(tags);
+    const c = cornerOf(q, o.sel);
+    const d = reachOf(q, o.sel) + 2;
+    const at = (corner: Corner, x: number, y: number) => ({ corner, box: [q.x + x, q.y + y, q.x + x + wide, q.y + y + TALL] as Box });
+    const spots = [
+      at("tr", c, -c - TALL),
+      at("br", c, c),
+      at("tl", -c - wide, -c - TALL),
+      at("bl", -c - wide, c),
+      at("t", -wide / 2, -d - TALL),
+      at("b", -wide / 2, d),
+      at("r", d, -TALL / 2),
+      at("l", -d - wide, -TALL / 2),
+    ];
+    const hides = ({ box }: { box: Box }) => {
+      const beside = wide * TALL - shared(box, [4, 2, o.w - 4, o.h - 2]);
+      const panels = o.blocked.reduce((n, b) => n + shared(box, b), 0);
+      const signs = symbols.reduce((n, s) => (s.id === id ? n : n + shared(box, s.box) * (soft.has(s.id) ? 0.5 : 2)), 0);
+      const others = [...strips.values()].reduce((n, s) => n + shared(box, s.box), 0);
+      return (beside + panels) * 3 + signs + others;
+    };
+    const was = o.corners?.get(id);
+    // At the edge the arrow follows the tags, so these do not look for room.
+    let best = spots[0];
+    if (!q.out) {
+      let least = Infinity;
+      for (const s of spots) {
+        // A slight touch is better than a tag that jumps while one zooms.
+        const cost = s.corner === was ? hides(s) * 0.7 - 40 : hides(s);
+        if (cost < least) [best, least] = [s, cost];
+      }
+    }
+    strips.set(id, { tags, ...best });
+  }
+  return strips;
+}
 
 function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node })[]>, legs: Line[], sun: Spot | null): Label[] {
   const { sel, w, h } = o;
   // A name may cover a base or a bare Lagrange point that has no marks: that
   // one moves.
   const soft = new Set(dots.filter((q) => (q.node.kind === "rock" || q.node.kind === "lagrange") && !marked.has(q.node.id)).map((q) => q.node.id));
+  // What has barely faded in takes no room yet.
+  const symbols = dots
+    .filter((q) => q.r <= GLOBE && q.alpha >= 0.4)
+    .map((q) => {
+      const r = isBody(q.node) ? q.r + 3 : 8;
+      return { box: [q.x - r, q.y - r, q.x + r, q.y + r] as Box, id: q.node.id };
+    });
+  const order = [...dots].sort(
+    (a, b) =>
+      Number(b.node.id === sel) - Number(a.node.id === sel) ||
+      Number(marked.has(b.node.id)) - Number(marked.has(a.node.id)) ||
+      RANK[a.node.kind] - RANK[b.node.kind] ||
+      Number(!!o.sides?.has(b.node.id)) - Number(!!o.sides?.has(a.node.id)) ||
+      a.z - b.z,
+  );
+  const strips = stripsOf(o, order, marked, symbols, soft);
   const taken: { box: Box; id: string }[] = [
-    // What has barely faded in takes no room yet.
-    ...dots
-      .filter((q) => q.r <= GLOBE && q.alpha >= 0.4)
-      .map((q) => {
-        const r = isBody(q.node) ? q.r + 3 : 8;
-        return { box: [q.x - r, q.y - r, q.x + r, q.y + r] as Box, id: q.node.id };
-      }),
-    ...dots.flatMap((q) => {
-      const last = tagsOf(marked.get(q.node.id) ?? []).at(-1);
-      if (!last) return [];
-      const out = tagsOut(q);
-      return [{ box: [q.x + out - 9, q.y - out - 9, q.x + out - 9 + last.left + tagWidth(last), q.y - out + 9] as Box, id: q.node.id }];
-    }),
+    ...symbols,
+    ...[...strips].map(([id, { box }]) => ({ box, id })),
     ...dots.flatMap(({ x, y, out }) => {
       if (!out) return [];
       const [ax, ay] = [x + out.to[0] * (out.reach - 3), y + out.to[1] * (out.reach - 3)];
@@ -452,14 +539,6 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       return false;
     });
 
-  const order = [...dots].sort(
-    (a, b) =>
-      Number(b.node.id === sel) - Number(a.node.id === sel) ||
-      Number(marked.has(b.node.id)) - Number(marked.has(a.node.id)) ||
-      RANK[a.node.kind] - RANK[b.node.kind] ||
-      Number(!!o.sides?.has(b.node.id)) - Number(!!o.sides?.has(a.node.id)) ||
-      a.z - b.z,
-  );
   /** So many outposts get a name before a globe is all text. */
   let named = 16;
   return order.map((q): Label => {
@@ -474,15 +553,10 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
     const planet = q.out && nextTo(o.system, n);
     const note = planet ? gm(len(sub(n.pos, planet.pos))) : stop ? shortName(stop.of) : "";
     const weight = heap || kind === "marker" || kind === "array" ? 4 : kind === "planet" ? 1 : kind === "moon" || kind === "city" || kind === "gateway" ? 2 : 3;
-    const tags = tagsOf(marks);
+    const strip = strips.get(n.id);
+    const tags = strip?.tags ?? [];
 
-    const clear = (picked && !body ? 16 : body ? 8 : kind === "gateway" ? 13 : kind === "outpost" || kind === "rock" || kind === "marker" ? 9 : 11) + q.r;
-    const r = clear + (tags.length ? (body ? 5 : 13) : 0);
-    const out = tagsOut(q);
-    const last = tags.at(-1);
-    /** To the right the tags are in the way first. */
-    const right = last ? Math.max(r, out - 9 + last.left + tagWidth(last) + 7) : r;
-
+    const r = (picked && !body ? 16 : body ? 8 : kind === "gateway" ? 13 : kind === "outpost" || kind === "rock" || kind === "marker" ? 9 : 11) + q.r;
     const wide = Math.max(name.length * (weight === 1 ? 8 : 6.9), note.length * 6.6) + 6;
     const high = note ? 32 : 18;
     const quiet =
@@ -491,14 +565,29 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       (kind === "rock" && !heap && !picked && !o.keep?.has(n.id)) ||
       (kind === "array" && !picked) ||
       (kind === "outpost" && !picked && !heap && named-- <= 0);
+    /** How far off the name starts on each side: past the tags where they are. */
+    const off: Record<Side, number> = { r, l: r, b: r, t: r };
+    if (strip) {
+      const [x0, y0, x1, y1] = [strip.box[0] - q.x, strip.box[1] - q.y, strip.box[2] - q.x, strip.box[3] - q.y];
+      // One line of text fits between the symbol's middle and a tag at a corner.
+      const line = note ? high / 2 : 7;
+      if (y0 < line && y1 > -line) {
+        if (x1 > 0) off.r = Math.max(r, x1 + 7);
+        if (x0 < 0) off.l = Math.max(r, 7 - x0);
+      }
+      if (x0 < wide / 2 && x1 > -wide / 2) {
+        if (y1 > 0) off.b = Math.max(r, y1 + 3);
+        if (y0 < 0) off.t = Math.max(r, 3 - y0);
+      }
+    }
     const over = !o.keep && (kind === "planet" || kind === "station" || kind === "city" || kind === "gateway");
     let side: Side | null = null;
     if (!quiet) {
       const sides: [Side, Box][] = [
-        ["r", [q.x + right, q.y - high / 2, q.x + right + wide, q.y + high / 2]],
-        ["l", [q.x - r - wide, q.y - high / 2, q.x - r, q.y + high / 2]],
-        ["b", [q.x - wide / 2, q.y + r, q.x + wide / 2, q.y + r + high]],
-        ["t", [q.x - wide / 2, q.y - r - high, q.x + wide / 2, q.y - r]],
+        ["r", [q.x + off.r, q.y - high / 2, q.x + off.r + wide, q.y + high / 2]],
+        ["l", [q.x - off.l - wide, q.y - high / 2, q.x - off.l, q.y + high / 2]],
+        ["b", [q.x - wide / 2, q.y + off.b, q.x + wide / 2, q.y + off.b + high]],
+        ["t", [q.x - wide / 2, q.y - off.t - high, q.x + wide / 2, q.y - off.t]],
       ];
       const was = o.sides?.get(n.id);
       if (was) sides.sort(([a], [b]) => Number(b === was) - Number(a === was));
@@ -536,8 +625,9 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       title: heap ? `${heap} ${kind === "rock" ? rocksOf(n.system).toLowerCase() : "places"}` : n.name,
       weight,
       side,
-      gap: (side === "r" ? right : r) - half,
-      badge: [half + out, half - out],
+      gap: off[side ?? "r"] - half,
+      badge: strip ? [half + strip.box[0] - q.x, half + strip.box[1] - q.y] : [0, 0],
+      corner: strip?.corner ?? null,
       tags,
       of: [...new Set(marks.map((m) => m.of))],
       // A globe lies under what is on it, picked or not.

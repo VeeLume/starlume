@@ -1,16 +1,22 @@
 <script lang="ts">
   // What a place on the star map is, in short, while the pointer is on it: a
   // box beside it that takes no pointer itself. Looks like the graphs' tip.
+  import type { Service } from "$lib/bindings";
+  import { OUTPOST } from "$lib/maps/star/glyphs";
   import { LAYER } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
+  import Glyph from "./Glyph.svelte";
   import ServiceList from "./ServiceList.svelte";
 
   let {
     tip,
+    lit,
     around,
     room,
   }: {
     tip: Tip;
+    /** The services the map shows. */
+    lit: Service[];
     /** What it stays off: the place with its name and marks, px. */
     around: [number, number, number, number];
     /** Where it may lie, px. */
@@ -33,8 +39,16 @@
       {#each tip.figures as f (f.label)}<div><strong>{f.value}</strong><span>{f.label}</span></div>{/each}
     </div>
   {/if}
-  {#if tip.services.length}
-    <div class="part"><ServiceList of={tip.services} /></div>
+  {#each tip.offers as o (o.title)}
+    <div class="part">
+      {#if o.title}<h4>{o.title}</h4>{/if}
+      <ServiceList of={o.of} {lit} />
+    </div>
+  {/each}
+  {#if tip.kinds.length}
+    <div class="part kinds">
+      {#each tip.kinds as k (k.kind)}<Glyph id={k.kind} /><span>{k.n === 1 ? OUTPOST[k.kind].one : OUTPOST[k.kind].many}</span><em>{k.n}</em>{/each}
+    </div>
   {/if}
   {#if tip.facts.length}
     <ul class="part">
@@ -93,6 +107,22 @@
     margin: 8px 0 0;
     padding: 8px 0 0;
     border-top: 1px solid var(--border);
+  }
+  h4 {
+    margin: 0 0 5px;
+    font-family: var(--font-body);
+    font-size: 0.75rem;
+    font-weight: normal;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-dim);
+  }
+  .kinds {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 4px 9px;
+    color: var(--text);
   }
   ul {
     display: flex;

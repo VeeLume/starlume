@@ -2,11 +2,11 @@
   // A layer's mark: beside a place on the star map, and in the legend.
   import { LAYER, type LayerId } from "$lib/maps/star/layers";
 
-  let { layer, text = "", icon = false, path }: { layer: LayerId; text?: string; icon?: boolean; path?: string } = $props();
+  let { layer, text = "", icon = false, paths }: { layer: LayerId; text?: string; icon?: boolean; paths?: string[] } = $props();
 </script>
 
 <span class="tag" class:trip={layer === "trip"} style="--hue: var({LAYER[layer].hue})">
-  {#if icon}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={path ?? LAYER[layer].icon} /></svg>{/if}{text}
+  {#if icon}{#each paths ?? [LAYER[layer].icon] as d (d)}<svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{/each}{/if}{text}
 </span>
 
 <style>

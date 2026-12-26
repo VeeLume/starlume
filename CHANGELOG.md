@@ -13,8 +13,9 @@ are online. Game data is rebuilt once on the first start after updating.
   or bookmarked.
 - **Map**: Stanton, Pyro and Nyx, from the system down to the outposts on a
   moon, with your trip, your items, ores and services as layers: pick clinic,
-  refinery or ship parts and see who has it. Stations, cities and outposts
-  list their services and shops, as players report them on UEX. Contested
+  refinery, ship parts or several at once, and the panel beside the map lists
+  who has them. Stations, cities and outposts list their services and shops,
+  as players report them on UEX. Contested
   zones and some other places have floor plans, 23 in all, with doors, cards
   and fuses. The maps are made from your game files and were not walked in
   the game, so some floors can be incomplete. The map button on an item's
