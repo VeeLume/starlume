@@ -92,7 +92,9 @@ use serde::{Deserialize, Serialize};
 /// fields an older snapshot reads as empty.
 /// rev 40: loot by kind of container, with what drawing each takes.
 /// rev 41: sc-holotable v0.69: a loot box has the paint its slot asks for.
-pub const STARLUME_COOK_REV: u32 = 41;
+/// rev 42: sc-holotable v0.70: palettes are found by a material's path, a
+/// box without a paint has its material's, and spots count per spawn point.
+pub const STARLUME_COOK_REV: u32 = 42;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

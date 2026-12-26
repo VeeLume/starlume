@@ -3,6 +3,8 @@
 //! model's file name. Read on demand, not cooked: a better name needs no new
 //! cook.
 
+use sc_holotable::visuals::Part;
+
 use crate::loot::LootContainer;
 
 /// By how the model's file name starts, lower case; the first match counts.
@@ -54,9 +56,18 @@ impl LootContainer {
     pub fn name(&self) -> Option<String> {
         let part = &self.look.as_ref()?.scene.root;
         let model = &part.pieces.first()?.geometry;
-        let logo = part.palette.as_ref().map_or("", |p| &p.decal_texture);
-        Some(by_logo(name_of(model)?, model, logo))
+        Some(by_logo(name_of(model)?, model, logo_of(part)))
     }
+}
+
+/// The logo a box's paint puts on it. The palette its material brings
+/// instead ([`Part::palette_from`]) can name a logo the box does not show:
+/// an ammunition case's names the medical one.
+fn logo_of(part: &Part) -> &str {
+    let paint = part.palette.as_ref();
+    paint
+        .filter(|_| part.palette_from.is_none())
+        .map_or("", |p| &p.decal_texture)
 }
 
 /// `name` by the logo on it: a plastic box with a cross is a medical box.
@@ -101,7 +112,9 @@ fn name_of(model: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{by_logo, name_of};
+    use sc_holotable::visuals::{Palette, PaletteEntry, Part, Piece};
+
+    use super::{by_logo, logo_of, name_of};
 
     #[test]
     fn a_plain_box_is_what_its_logo_says() {
@@ -137,6 +150,32 @@ mod tests {
             let plain = name_of(model).expect("a model with a name");
             assert_eq!(by_logo(plain, model, &logo), name);
         }
+    }
+
+    #[test]
+    fn a_materials_palette_says_nothing_of_the_logo() {
+        let mut part = Part {
+            item: None,
+            cdf_attachment: None,
+            pieces: Vec::new(),
+            skeleton: None,
+            attachments: Vec::new(),
+            palette: Some(Palette {
+                name: String::new(),
+                entries: [PaletteEntry::default(); 3],
+                glass: None,
+                decal_texture: "brand/loot/medical/a.tif".into(),
+                decal_colors: [None; 3],
+                children: Vec::new(),
+            }),
+            palette_from: None,
+        };
+        assert_eq!(logo_of(&part), "brand/loot/medical/a.tif");
+        part.palette_from = Some(Piece {
+            geometry: "crate_weapon_3_01x005x0025_a.cga".into(),
+            material: None,
+        });
+        assert_eq!(logo_of(&part), "");
     }
 
     #[test]
