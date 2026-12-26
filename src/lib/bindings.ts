@@ -2417,20 +2417,7 @@ body: boolean;
  * The chance one of them yields the item, 0 to 1: at the worst of the
  * places and at the best.
  */
-low: number; high: number; 
-/**
- * How many of the site's places have one.
- */
-places: number; 
-/**
- * How many spots can hold one, over all the places.
- */
-spots: number; 
-/**
- * How many of them have one at a time, estimated from the spawn
- * weights; as many as the spots where it always stands.
- */
-boxes: number }
+low: number; high: number }
 /**
  * A ship missions spawn that carries the opened item.
  */
@@ -2510,6 +2497,11 @@ name: string; places: number;
  * The planet or moon all of them stand on, else their system.
  */
 at: string; onBody: boolean; 
+/**
+ * Where they are on the star map, each place once; empty when the map
+ * has none of them.
+ */
+onMap: string[]; 
 /**
  * The kinds of container that can hold it, best chance first; never
  * empty.

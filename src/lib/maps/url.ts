@@ -14,6 +14,9 @@ export const createMapUrl = () =>
     list: { kind: "one", default: "", narrows: false },
     group: { kind: "one", default: "", narrows: false },
     kind: { kind: "one", default: "", narrows: false },
+    /** What `group` has in common, where another page asked for it: an
+     *  item that drops there. */
+    for: { kind: "one", default: "", narrows: false },
     /** A floor plan: whose, which floor, one kind of thing, the picked one. */
     at: { kind: "one", default: "", narrows: false },
     floor: { kind: "one", default: "", narrows: false },
@@ -21,3 +24,10 @@ export const createMapUrl = () =>
     sel: { kind: "one", default: "", narrows: false },
   });
 export type MapUrl = ReturnType<typeof createMapUrl>;
+
+/** The map with these places on it (their ids there), and what for. One place
+ *  opens as itself. */
+export function mapHref(places: string[], what: string): string {
+  const to = new URLSearchParams(places.length === 1 ? { place: places[0] } : { group: places.join(","), for: what });
+  return `/map?${to}`;
+}

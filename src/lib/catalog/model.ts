@@ -234,26 +234,6 @@ export const fmtChances = (low: number, high: number) =>
 /** What a loot container is called. */
 export const boxName = (b: CatalogBoxView) => b.name ?? (b.body ? "On a body" : "Container");
 
-const boxes = (b: CatalogBoxView, n: number) => (b.body ? plural(n, "body", "bodies") : plural(n, "box", "boxes"));
-
-/** Every spot has its box; elsewhere they share the spots with other things. */
-const fixed = (b: CatalogBoxView) => Math.abs(b.boxes - b.spots) < 0.01;
-
-/** Where one can be, over all the places of the site. */
-export const spotCount = (b: CatalogBoxView) => (fixed(b) ? boxes(b, b.spots) : plural(b.spots, "spot"));
-
-/** How many stand at one of the site's places at a time: "about 3 boxes
- *  each". An estimate, so it says so, unless every spot has its box. */
-export function boxCount(b: CatalogBoxView, sitePlaces: number): string {
-  if (fixed(b) && sitePlaces === 1) return boxes(b, b.spots);
-  const each = b.boxes / Math.max(1, b.places);
-  const text = each < 0.75 ? `under ${boxes(b, 1)}` : `about ${boxes(b, Math.round(each))}`;
-  return sitePlaces > 1 ? `${text} each` : text;
-}
-
-/** Whether a kind of box has an estimate to show beside its spots. */
-export const isEstimate = (b: CatalogBoxView) => !fixed(b);
-
 /** The places of a site at one planet or moon: their names, and how many
  *  have none of their own. */
 export function spotNames(names: string[], unmarked: number): string {

@@ -225,7 +225,7 @@
     {/if}
   {/each}
 
-  <StageFoot left={inset[0] + 12} length="{bar} m" width={bar * view.s}>
+  <StageFoot left={inset[0] + 12} right={inset[2] + 126} length="{bar} m" width={bar * view.s}>
     <span><svg viewBox="0 0 24 16" aria-hidden="true"><path class="door" d="M3 8h18" /></svg>Door</span>
     <span><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M3 3h18v10H3zM7.5 3v10M12 3v10M16.5 3v10" /></svg>Stairs</span>
   </StageFoot>

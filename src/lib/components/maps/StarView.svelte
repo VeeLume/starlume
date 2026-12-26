@@ -9,7 +9,7 @@
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
-  import { choose, focusOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { choose, focusOf, groupOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
   import { panelOf, search, whereabouts, type Fact } from "$lib/maps/star/panel";
   import type { MapUrl } from "$lib/maps/url";
   import { layerStore, loadLayers, locateLayers, oreAt } from "$lib/state/mapLayers.svelte";
@@ -47,11 +47,11 @@
   const globe = $derived(v.deep !== "");
   const list = $derived(v.list);
   const together = $derived(v.group);
+  const what = $derived(v.for);
   const kind = $derived(v.kind as OutpostKind | "");
   /** The same one while its places are looked through: the view stays then. */
   const group = $derived.by<At["group"]>(() => {
-    const nodes = together.split(",").flatMap((id) => atlas.nodes.get(id) ?? []);
-    return nodes.length ? { nodes, up: nodes[0].up } : null;
+    return groupOf(together.split(",").flatMap((id) => atlas.nodes.get(id) ?? []), what);
   });
   const at = $derived<At>({ system, sel, globe, list, group });
   function go(to: At) {
@@ -63,6 +63,7 @@
       deep: to.globe ? "1" : "",
       list: to.list,
       group: to.group?.nodes.map((n) => n.id).join(",") ?? "",
+      for: to.group?.what ?? "",
       kind: same ? kind : "",
     });
   }
@@ -102,6 +103,7 @@
     if (on("refinery")) for (const n of layerStore.refineries) add(n.id, { layer: "refinery" });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
     if (on("floors")) for (const n of plans) add(n.id, { layer: "floors" });
+    if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
     return out;
   });
   const legs = $derived(trip ? legsIn(atlas, system, trip.stops.map((s) => s.node)) : []);

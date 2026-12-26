@@ -24,7 +24,6 @@
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
   import { KIND_TEXT, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
-  import { SHOW_UNRELEASED } from "$lib/unreleased";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -403,7 +402,7 @@
   /** An item plan's item on the Items page, while that page shows. */
   const itemLink = $derived.by(() => {
     const goal = plansStore.plans?.find((p) => p.id === detail?.id)?.goal;
-    return SHOW_UNRELEASED && detail && !detail.missing && goal?.kind === "item" ? `/catalog?sel=${encodeURIComponent(goal.items[0])}` : null;
+    return detail && !detail.missing && goal?.kind === "item" ? `/catalog?sel=${encodeURIComponent(goal.items[0])}` : null;
   });
 
   function open() {

@@ -187,7 +187,7 @@ function bodyPanel(w: PanelWish, s: System, body: Node, root: Crumb): Omit<Panel
 }
 
 function groupPanel(w: PanelWish, s: System, root: Crumb): Omit<Panel, "key" | "body" | "kinds" | "surface" | "sites"> {
-  const { nodes, up } = w.at.group!;
+  const { nodes, up, what } = w.at.group!;
   const body = up ? (s.nodes.get(up) ?? null) : null;
   const planet = body && upOf(w.atlas, body);
   const ground = nodes[0].kind === "outpost";
@@ -196,6 +196,21 @@ function groupPanel(w: PanelWish, s: System, root: Crumb): Omit<Panel, "key" | "
   const rows = [...nodes]
     .sort(far ? byDistance(off) : (a, b) => a.name.localeCompare(b.name))
     .map((n) => row(n, far ? gm(off(n)) : "", ground ? kindName(n) : ""));
+  const crumbs = [root, ...[planet, body].flatMap((b) => (b ? [{ name: b.name, to: { ...home(s.name), sel: b.id, globe: ground && b === body } }] : []))];
+  if (what) {
+    // The nearest first where the session tells where you are.
+    const away = new Map(nodes.map((n) => [n, (w.here && gap(w.atlas, w.here, n)) ?? Infinity]));
+    const at = (n: Node) => (body ? "" : (upOf(w.atlas, n)?.name ?? ""));
+    const sorted = [...nodes].sort((a, b) => away.get(a)! - away.get(b)! || at(a).localeCompare(at(b)) || a.name.localeCompare(b.name));
+    const known = Number.isFinite(away.get(sorted[0]));
+    return {
+      title: what,
+      sub: body ? `${ground ? "On" : "Around"} ${body.name}` : `In ${s.name}`,
+      figures: [count(nodes.length, "place"), ...(known ? [{ value: gm(away.get(sorted[0])!), label: "to the nearest" }] : [])],
+      crumbs,
+      sections: [{ id: GROUP, title: "Places", note: known ? "from you" : "", rows: sorted.map((n) => row(n, Number.isFinite(away.get(n)) ? gm(away.get(n)!) : "", at(n))), folds: false }],
+    };
+  }
   return {
     title: `${nodes.length} ${ground ? "places" : rocksOf(s.name).toLowerCase()}`,
     sub: body ? `${ground ? "On" : "Around"} ${body.name}` : `In ${s.name}`,
@@ -203,7 +218,7 @@ function groupPanel(w: PanelWish, s: System, root: Crumb): Omit<Panel, "key" | "
       ...(nearest !== null && Number.isFinite(nearest) ? [{ value: gm(nearest), label: "from you" }] : []),
       ...(ground ? [{ value: nearestMarker(middleOf(nodes.map((n) => n.off!))), label: "nearest marker" }] : []),
     ],
-    crumbs: [root, ...[planet, body].flatMap((b) => (b ? [{ name: b.name, to: { ...home(s.name), sel: b.id, globe: ground && b === body } }] : []))],
+    crumbs,
     sections: [{ id: GROUP, title: ground ? "Places" : "Bases", note: far ? `from ${body.name}` : "", rows, folds: false }],
   };
 }

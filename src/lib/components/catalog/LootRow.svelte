@@ -1,13 +1,15 @@
 <script lang="ts">
   // One kind of site an item drops at, led by the box most likely to hold it
   // (board "Item Catalog, pass 4"). It opens on every box there that can,
-  // then on the places.
+  // then on the places; the button at its end shows them on the Map.
+  import { Map as MapIcon } from "lucide-svelte";
   import Chevron from "$lib/components/Chevron.svelte";
   import type { CatalogBoxView, CatalogLootView } from "$lib/bindings";
-  import { boxCount, boxName, fmtChance, fmtChances, isEstimate, plural, spotCount, spotNames } from "$lib/catalog/model";
+  import { boxName, fmtChance, fmtChances, plural, spotNames } from "$lib/catalog/model";
+  import { mapHref } from "$lib/maps/url";
   import BoxPicture from "./BoxPicture.svelte";
 
-  let { site, best = false }: { site: CatalogLootView; best?: boolean } = $props();
+  let { site, item, best = false }: { site: CatalogLootView; /** What drops there. */ item: string; best?: boolean } = $props();
 
   let open = $state(false);
   const lead = $derived(site.boxes[0]);
@@ -17,18 +19,21 @@
 {#snippet chance(b: CatalogBoxView)}{fmtChances(b.low, b.high)}{/snippet}
 
 <div class="site">
-  <button type="button" class:best aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="thumb"><BoxPicture box={lead} /></span>
-    <span class="text">
-      <span class="name"><span title={site.name}>{site.name}</span><Chevron {open} /></span>
-      {#if where}<small>{where}</small>{/if}
-      <small>{boxName(lead)}</small>
-    </span>
-    <span class="figure">
-      <b>{@render chance(lead)}</b>
-      <small>{boxCount(lead, site.places)}</small>
-    </span>
-  </button>
+  <div class="row">
+    <button type="button" class:best aria-expanded={open} onclick={() => (open = !open)}>
+      <span class="thumb"><BoxPicture box={lead} /></span>
+      <span class="text">
+        <span class="name"><span title={site.name}>{site.name}</span><Chevron {open} /></span>
+        {#if where}<small>{where}</small>{/if}
+        <small>{boxName(lead)}</small>
+      </span>
+      <b class="figure">{@render chance(lead)}</b>
+    </button>
+    {#if site.onMap.length}
+      {@const tip = site.places > 1 ? "Show them on the map" : "Show it on the map"}
+      <a href={mapHref(site.onMap, item)} title={tip} aria-label={tip}><MapIcon size={15} /></a>
+    {/if}
+  </div>
   {#if open}
     <div class="inside">
       <ul class="boxes">
@@ -37,8 +42,6 @@
             <span class="large"><BoxPicture box={b} /></span>
             <b>{@render chance(b)}</b>
             <span>{boxName(b)}</span>
-            <small>{spotCount(b)}</small>
-            {#if isEstimate(b)}<small>{boxCount(b, site.places)}</small>{/if}
           </li>
         {/each}
       </ul>
@@ -60,6 +63,11 @@
   .site + :global(.site) {
     border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
   button {
     all: unset;
     box-sizing: border-box;
@@ -67,13 +75,31 @@
     grid-template-columns: 52px minmax(0, 1fr) auto;
     gap: 10px;
     align-items: center;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     min-height: 54px;
     padding: 5px 0;
     font-size: 0.84rem;
     cursor: pointer;
   }
-  button:focus-visible {
+  a {
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text-dim);
+  }
+  a:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-fill);
+    color: var(--text-strong);
+  }
+  button:focus-visible,
+  a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -114,10 +140,6 @@
     color: var(--text-dim);
   }
   .figure {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 1px;
     white-space: nowrap;
     color: var(--text);
     font-variant-numeric: tabular-nums;
@@ -125,7 +147,7 @@
   b {
     font-weight: 500;
   }
-  .best .figure b {
+  .best .figure {
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }

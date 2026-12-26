@@ -131,6 +131,9 @@ pub struct CatalogLootView {
     /// The planet or moon all of them stand on, else their system.
     pub at: String,
     pub on_body: bool,
+    /// Where they are on the star map, each place once; empty when the map
+    /// has none of them.
+    pub on_map: Vec<String>,
     /// The kinds of container that can hold it, best chance first; never
     /// empty.
     pub boxes: Vec<CatalogBoxView>,
@@ -152,13 +155,6 @@ pub struct CatalogBoxView {
     /// places and at the best.
     pub low: f32,
     pub high: f32,
-    /// How many of the site's places have one.
-    pub places: u32,
-    /// How many spots can hold one, over all the places.
-    pub spots: u32,
-    /// How many of them have one at a time, estimated from the spawn
-    /// weights; as many as the spots where it always stands.
-    pub boxes: f32,
 }
 
 /// A container to draw, and the install its files are read from.
@@ -577,9 +573,6 @@ fn box_view(r: &Reference, b: &svc_data::SiteBox) -> CatalogBoxView {
         body: kind.is_some_and(|k| k.body),
         low: b.low,
         high: b.high,
-        places: b.places,
-        spots: b.spots,
-        boxes: b.boxes,
     }
 }
 
@@ -643,6 +636,25 @@ fn detail(
     guids: &[String],
     name: &str,
 ) -> CatalogDetailView {
+    let sites = r
+        .loot
+        .as_deref()
+        .map(|l| svc_data::loot_sites::loot_sites(l, &r.cooked, guids))
+        .unwrap_or_default();
+    // Made in some milliseconds, so only for an item that needs it.
+    let map = (!sites.is_empty()).then(|| r.cooked.star_map());
+    let on_map = |guids: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for id in guids
+            .iter()
+            .filter_map(|g| r.cooked.star_place(map.as_ref()?, g))
+        {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    };
     let blueprints = r.blueprints.as_deref();
     let blueprint = blueprints.and_then(|index| {
         index.blueprints.iter().find(|b| {
@@ -687,13 +699,10 @@ fn detail(
             missions: b.granted_by.len() as u32,
         }),
         rewards,
-        loot: r
-            .loot
-            .as_deref()
-            .map(|l| svc_data::loot_sites::loot_sites(l, &r.cooked, guids))
-            .unwrap_or_default()
+        loot: sites
             .into_iter()
             .map(|l| CatalogLootView {
+                on_map: on_map(&l.guids),
                 name: l.name,
                 places: l.places,
                 at: l.at,

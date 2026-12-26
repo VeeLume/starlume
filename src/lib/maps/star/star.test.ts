@@ -3,7 +3,7 @@ import { gap, gm, nearestMarker, restName, shortName, way } from "./atlas";
 import { aroundBody, hold, shift, under, wholeSystem } from "./camera";
 import { atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
-import { SYSTEM, TRIP, beside, choose, focusOf, goal, home, listOf, next, pickOnMap, upFrom } from "./nav";
+import { GROUP, SYSTEM, TRIP, beside, choose, focusOf, goal, groupOf, home, listOf, next, pickOnMap, upFrom } from "./nav";
 import { detailOf, panelOf, search } from "./panel";
 import { sceneOf, tagsOf, type Wish } from "./scene";
 
@@ -68,6 +68,37 @@ describe("the camera", () => {
     const close = { ...goal(atlas, from, null, size), s: 1e6 };
     expect(next(atlas, from, at("Mine"), close, size).s).toBe(1e6);
     expect(next(atlas, from, at("Ice"), close, size).s).not.toBe(1e6);
+  });
+});
+
+describe("places another page asked for", () => {
+  const set = (...ids: string[]) => ({ ...home("One"), group: groupOf(ids.map(node), "Pistol") });
+
+  it("stays at the body all of them are at, else shows the system", () => {
+    const [ground, all] = [set("Farm", "Mine"), set("Farm", "Stop")];
+    expect(focusOf(atlas, ground)).toEqual({ body: node("Rock"), globe: true });
+    expect(focusOf(atlas, all)).toBeNull();
+    expect(goal(atlas, all, null, size)).toEqual(wholeSystem(one, size));
+    expect(upFrom(atlas, all)).toEqual(home("One"));
+    expect(upFrom(atlas, ground)).toEqual(at("Rock", { globe: true }));
+  });
+  it("lists them under what they are for, the nearest first", () => {
+    const wants = { atlas, trip: null, kind: "" as const, sites: [] };
+    const near = panelOf({ ...wants, at: set("Farm", "Stop"), here: node("Stop") });
+    expect([near.title, near.sub, near.figures[0].value]).toEqual(["Pistol", "In One", "2"]);
+    expect(near.sections[0].rows.map((r) => [r.node.id, r.small])).toEqual([
+      ["Stop", ""],
+      ["Farm", "Rock"],
+    ]);
+    const unknown = panelOf({ ...wants, at: set("Mine", "Farm"), here: null });
+    expect([unknown.sub, unknown.figures.length]).toEqual(["On Rock", 1]);
+    expect(unknown.sections[0].rows.map((r) => r.node.id + r.value)).toEqual(["Farm", "Mine"]);
+  });
+  it("keeps the set while its places are looked through, and to one system", () => {
+    const group = set("Farm", "Stop");
+    expect(choose(atlas, group, node("Farm"), GROUP).group).toBe(group.group);
+    expect(set("Farm", "Den").group?.nodes).toEqual([node("Farm")]);
+    expect(groupOf([], "Pistol")).toBeNull();
   });
 });
 

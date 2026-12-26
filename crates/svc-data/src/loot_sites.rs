@@ -22,6 +22,8 @@ use crate::names::real;
 pub struct LootSite {
     pub name: String,
     pub places: u32,
+    /// Their `StarMapObject` GUIDs.
+    pub guids: Vec<String>,
     /// The planet or moon all of them stand on, else their system.
     pub at: String,
     /// `at` is a planet or moon.
@@ -112,6 +114,7 @@ impl PlaceKind {
 
 /// A place with loot and where it stands.
 struct Place {
+    guid: String,
     name: String,
     kind: PlaceKind,
     /// What it lies in, nearest first; empty for a place in no system.
@@ -126,6 +129,7 @@ impl Place {
             .ok()
             .and_then(|g| Some((locations?, locations?.get(&g)?)));
         Self {
+            guid: guid.to_owned(),
             name: name.trim_matches('"').to_owned(),
             kind: found.map_or(PlaceKind::Other, |(_, l)| PlaceKind::of(&l.kind)),
             parents: found
@@ -400,6 +404,7 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
             _ => site.to_owned(),
         },
         places: places.len() as u32,
+        guids: places.iter().map(|(s, _)| s.place.guid.clone()).collect(),
         at: if same { first.at } else { system }.to_owned(),
         on_body: same && first.on_body,
         boxes: boxes(places),
@@ -478,6 +483,7 @@ mod tests {
             .collect();
         parents.push((system.into(), PlaceKind::Other));
         Place {
+            guid: format!("{name}-guid"),
             name: name.into(),
             kind,
             parents,
@@ -536,6 +542,8 @@ mod tests {
                 ("Rustville", 1, "Pyro I", true, 1, 0),
             ]
         );
+        assert_eq!(sites[0].guids, ["Checkmate-guid"]);
+        assert_eq!(sites[2].guids.len(), 2);
         assert_eq!(sites[2].spots[0].names, ["I", "II"]);
         let posts: Vec<(&str, f32)> = sites[1].spots.iter().map(|s| (&*s.at, s.chance)).collect();
         assert_eq!(posts, [("Daymar", 0.14), ("Cellin", 0.014)]);

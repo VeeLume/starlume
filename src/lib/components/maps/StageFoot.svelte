@@ -2,10 +2,16 @@
   // At the foot of a map: how long a length is, and what its marks mean.
   import type { Snippet } from "svelte";
 
-  let { left, length, width, children }: { left: number; length: string; /** px. */ width: number; children: Snippet } = $props();
+  let {
+    left,
+    right,
+    length,
+    width,
+    children,
+  }: { left: number; /** px it stays off the right edge, where the buttons are. */ right: number; length: string; /** px. */ width: number; children: Snippet } = $props();
 </script>
 
-<div class="foot" style="left: {left}px">
+<div class="foot" style="left: {left}px; max-width: calc(100% - {left + right}px)">
   <div class="bar"><span>{length}</span><i style="width: {Math.round(width)}px"></i></div>
   <div class="key">{@render children()}</div>
 </div>
@@ -15,6 +21,7 @@
     position: absolute;
     bottom: 12px;
     z-index: 7;
+    box-sizing: border-box;
     display: flex;
     align-items: flex-end;
     gap: 14px;
@@ -28,6 +35,7 @@
   /* As wide as the longest bar: the key beside it never moves. */
   .bar {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: 3px;
     width: 152px;
@@ -41,9 +49,13 @@
     border: 1px solid var(--text-faint);
     border-top: 0;
   }
+  /* One line: what does not fit goes, whole. */
   .key {
     display: flex;
+    flex-wrap: wrap;
     gap: 14px;
+    height: 1.4em;
+    overflow: hidden;
   }
   .key > :global(span) {
     display: flex;

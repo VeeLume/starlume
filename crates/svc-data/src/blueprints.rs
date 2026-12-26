@@ -346,11 +346,17 @@ fn variant_label(name: &str, family: &str) -> Option<String> {
             None => true,
         })
         .collect();
-    let label = rest
-        .join(" ")
-        .trim_matches(|c| matches!(c, '"' | '(' | ')'))
-        .to_owned();
-    (!label.is_empty()).then_some(label)
+    bare_label(&rest.join(" "))
+}
+
+/// What sets a member apart, without the quotes or brackets around all of
+/// it. Ones around a part of it stay: `"Big Boss" Pistol`. `None` when
+/// nothing is left.
+pub(crate) fn bare_label(text: &str) -> Option<String> {
+    let mark = |c| matches!(c, '"' | '(' | ')');
+    let bare = text.trim_matches(mark).trim();
+    let label = if bare.contains(mark) { text } else { bare };
+    (!label.is_empty()).then(|| label.to_owned())
 }
 
 /// Blueprint GUID → the missions whose reward pools hold it, once each.

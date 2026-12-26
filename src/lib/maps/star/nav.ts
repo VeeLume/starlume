@@ -6,11 +6,21 @@ import { isBody, isMoon, moonsOf, upOf, type Atlas, type Node, type System } fro
 import { aroundBody, aroundPlaces, facing, turner, wholeSystem, type Size, type View } from "./camera";
 import { add, sub, turnBetween, type Vec } from "./vec";
 
-/** Places that lie on one spot, opened together. */
+/** Places opened together: ones that lie on one spot, or the ones another
+ *  page asked for, which can be anywhere in the system. */
 export interface Group {
   nodes: Node[];
-  /** The body they are at. */
+  /** The body all of them are at. */
   up: string | null;
+  /** What another page asked for them for; empty: they lie on one spot. */
+  what: string;
+}
+/** Several places as a group; those of one system only, the first one's. */
+export function groupOf(places: Node[], what: string): Group | null {
+  if (!places.length) return null;
+  const nodes = places.filter((n) => n.system === places[0].system);
+  const up = nodes[0].up;
+  return { nodes, up: nodes.every((n) => n.up === up) ? up : null, what };
 }
 export interface At {
   system: string;
@@ -59,7 +69,7 @@ export function listOf(atlas: Atlas, at: At, trip: boolean): string {
 /** One level up: from a place's body to its planet, to the system. */
 export function upFrom(atlas: Atlas, at: At): At {
   const top = home(at.system);
-  if (at.group) return { ...top, sel: at.group.up ?? "", globe: onGround(at.group) };
+  if (at.group) return { ...top, sel: at.group.up ?? "", globe: !!at.group.up && onGround(at.group) };
   const f = focusOf(atlas, at);
   if (!f) return top;
   const s = atlas.systems.get(at.system)!;
@@ -84,7 +94,7 @@ export function choose(atlas: Atlas, at: At, n: Node, from: string | null): At {
 
 /** Picked on the map itself. */
 export function pickOnMap(atlas: Atlas, at: At, n: Node, trip: boolean): At {
-  if (n.group) return { ...home(at.system), group: { nodes: n.group, up: n.up } };
+  if (n.group) return { ...home(at.system), group: { nodes: n.group, up: n.up, what: "" } };
   if (n.id === at.sel) return isBody(n) && !isMoon(n) ? { ...home(at.system), sel: n.id, globe: true } : at;
   const list = listOf(atlas, at, trip);
   const listed = at.group ? at.group.nodes.some((x) => x.id === n.id) : list === (n.up ?? SYSTEM);
@@ -96,9 +106,11 @@ export function goal(atlas: Atlas, at: At, now: View | null, size: Size): View {
   const s = atlas.systems.get(at.system)!;
   const f = focusOf(atlas, at);
   if (at.group && !at.sel) {
-    const { nodes } = at.group;
+    const { nodes, what } = at.group;
+    if (what && !f) return wholeSystem(s, size);
     if (f?.globe) {
       const view = aroundBody(s, f.body, size, true);
+      if (what) return { ...view, ...facing(sideWithMost(nodes.map((n) => n.off!))) };
       const face = facing(nodes.reduce<Vec>((t, n) => add(t, n.off!), [0, 0, 0]));
       return { ...view, s: view.s * 3.6, yaw: face.yaw - 14, pitch: face.pitch - 12 };
     }

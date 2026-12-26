@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use sc_holotable::asset::RecordCollection;
 
-use crate::blueprints::{BlueprintIndex, Signals, group_families};
+use crate::blueprints::{BlueprintIndex, Signals, bare_label, group_families};
 use crate::cooked::CookedData;
 
 /// Which items of a type the catalog lists.
@@ -440,11 +440,7 @@ fn name_family(names: &[&str]) -> (String, Vec<Option<String>>) {
         .join(" ");
     let labels = words
         .iter()
-        .map(|w| {
-            let label = w[lead..w.len() - trail].join(" ");
-            let label = label.trim_matches(|c| matches!(c, '"' | '(' | ')')).trim();
-            (!label.is_empty()).then(|| label.to_owned())
-        })
+        .map(|w| bare_label(&w[lead..w.len() - trail].join(" ")))
         .collect();
     (family, labels)
 }
@@ -711,6 +707,21 @@ mod tests {
         let (name, labels) = name_family(&["Star Kitten Helmet", "Voss"]);
         assert_eq!(name, "Voss");
         assert_eq!(labels[0].as_deref(), Some("Star Kitten Helmet"));
+        // Marks around a part of the label stay in pairs.
+        let (name, labels) = name_family(&[
+            "Coda \"Big Boss\" Pistol",
+            "Coda Pistol (Modified)",
+            "Coda (Modified)",
+        ]);
+        assert_eq!(name, "Coda");
+        assert_eq!(
+            labels,
+            [
+                Some("\"Big Boss\" Pistol".into()),
+                Some("Pistol (Modified)".into()),
+                Some("Modified".into())
+            ]
+        );
     }
 
     #[test]

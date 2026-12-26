@@ -360,7 +360,7 @@ export function tagsOf(marks: Mark[]): Tag[] {
     else if (!tags.some((t) => t.layer === m.layer)) {
       const same = marks.filter((x) => x.layer === m.layer);
       const text = m.share !== undefined ? `${Math.round(Math.max(...same.map((x) => x.share ?? 0)) * 100)}%` : same.reduce((n, x) => n + (x.count ?? 1), 0);
-      const icon = m.layer === "refinery" || m.layer === "floors";
+      const icon = m.layer === "refinery" || m.layer === "floors" || m.layer === "loot";
       tags.push({ layer: m.layer, text: icon && text === 1 ? "" : String(text), icon });
     }
   }

@@ -81,7 +81,7 @@
 </script>
 
 {#snippet loot(i: number)}
-  {#if detail?.loot[i]}<LootRow site={detail.loot[i]} best={i === 0} />{/if}
+  {#if detail?.loot[i]}<LootRow site={detail.loot[i]} item={shelved.item.name} best={i === 0} />{/if}
 {/snippet}
 
 <article>

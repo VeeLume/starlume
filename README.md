@@ -83,6 +83,18 @@ Fit your ships and see what a swap does before you buy it:
 Ships reads your game install. Pictures and prices come from the internet when
 online features are on (see [Online and privacy](#online-and-privacy)).
 
+### Items
+
+Every item in the game and each way to get it: shops, the player market,
+crafting, mission rewards and loot. Loot shows a picture of the box to look for
+and the chance that one holds the item, and any item can go into your plans.
+
+### Map
+
+Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon,
+with your trip, refineries and ores as layers. Contested zones and some other
+places have floor plans. All of it is made from your game install.
+
 ### My Items *(opt-in)*
 
 Finds every item and ship on your account:
@@ -95,6 +107,12 @@ Finds every item and ship on your account:
 
 My Items reads your inventory from CIG's game services, so it only works when
 you switch those on (see [Online and privacy](#online-and-privacy)).
+
+### Friends *(opt-in)*
+
+Who of your in-game friends is online, on its own page, on Home and in the
+sidebar, with a notification for the friends you pick. The list is checked every
+few minutes and never saved to disk. It reads CIG's game services as well.
 
 ## Install
 
@@ -129,13 +147,13 @@ parses the game data locally. Online use is limited and under your control:
 
 ### Unofficial APIs *(off by default)*
 
-Some features (My Items, the "owned blueprint" marks in mission text, and the
-Dev Tracker) read through services the game client and the RSI launcher
+Some features (My Items, Friends, the "owned blueprint" marks in mission text,
+and the Dev Tracker) read through services the game client and the RSI launcher
 themselves use: your own account data from CIG's game services, and RSI's
 Spectrum forums and chat with your launcher session. **These are not an
 official public API, and using them may be against CIG's Terms of Service.**
 Starlume only reads and never changes or posts anything; the account data it
-reads is only ever your own. Each feature stays off until you turn on **Allow unofficial
+reads is your own, and with Friends on also which of your friends are online. Each feature stays off until you turn on **Allow unofficial
 API calls** in Settings → Online & privacy and then enable that feature. Use
 them at your own risk.
 
