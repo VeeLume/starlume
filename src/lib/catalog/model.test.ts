@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItemView } from "$lib/bindings";
-import { UNKNOWN, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotNames, wordsOf } from "./model";
+import { UNKNOWN, boxCount, boxName, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotCount, spotNames, wordsOf } from "./model";
 
 const item = (over: Partial<CatalogItemView>): CatalogItemView => ({
   guids: [over.name ?? "x"],
@@ -111,6 +111,17 @@ it("lists each shelf of a scope once", () => {
   const names = shelvesOf("Ship parts").map((s) => s.name);
   expect(new Set(names).size).toBe(names.length);
   expect(names[0]).toBe("Shields");
+});
+
+it("words a loot container and where it can be", () => {
+  const box = { picture: 0, name: "Weapon case", body: false, low: 0.1, high: 0.1, places: 1, spots: 36, boxes: 2.9 };
+  expect([boxName(box), spotCount(box), boxCount(box, 1)]).toEqual(["Weapon case", "36 spots", "about 3 boxes"]);
+  expect(boxCount({ ...box, places: 6 }, 8)).toBe("under 1 box each");
+  const always = { ...box, places: 2, boxes: 36 };
+  expect([spotCount(always), boxCount(always, 1), boxCount(always, 2)]).toEqual(["36 boxes", "36 boxes", "about 18 boxes each"]);
+  expect(boxName({ ...box, name: null })).toBe("Container");
+  const body = { ...box, picture: null, name: null, body: true, spots: 1, boxes: 1 };
+  expect([boxName(body), spotCount(body)]).toEqual(["On a body", "1 body"]);
 });
 
 it("names the places of a loot site", () => {

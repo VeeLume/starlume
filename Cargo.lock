@@ -5005,17 +5005,20 @@ dependencies = [
 
 [[package]]
 name = "sc-render"
-version = "0.6.27"
-source = "git+https://github.com/VeeLume/sc-render?tag=v0.6.27#141d4dbaeae2c9c010e918dee17d2c5f15d47a34"
+version = "0.7.0"
+source = "git+https://github.com/VeeLume/sc-render?tag=v0.7.0#f7de5d49c6a1df0c92d817cddc74c80944fc4fdb"
 dependencies = [
+ "half",
  "image_dds",
  "sc-discovery",
  "sc-extract",
  "sc-items",
  "sc-items-visuals",
  "serde",
+ "serde_json",
  "specta",
  "thiserror 2.0.18",
+ "urlencoding",
 ]
 
 [[package]]
@@ -6703,13 +6706,12 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-sc-render"
-version = "0.6.27"
-source = "git+https://github.com/VeeLume/sc-render?tag=v0.6.27#141d4dbaeae2c9c010e918dee17d2c5f15d47a34"
+version = "0.7.0"
+source = "git+https://github.com/VeeLume/sc-render?tag=v0.7.0#f7de5d49c6a1df0c92d817cddc74c80944fc4fdb"
 dependencies = [
  "sc-render",
  "tauri",
  "tauri-plugin",
- "urlencoding",
  "webview2-com",
  "windows-core 0.62.2",
 ]

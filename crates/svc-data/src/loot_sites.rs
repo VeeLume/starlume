@@ -26,14 +26,29 @@ pub struct LootSite {
     pub at: String,
     /// `at` is a planet or moon.
     pub on_body: bool,
-    /// The chance one container yields the item: at the worst of the
-    /// places and at the best.
-    pub low: f32,
-    pub high: f32,
-    pub containers: u32,
+    /// The kinds of container that can hold the item, the best chance
+    /// first; never empty.
+    pub boxes: Vec<SiteBox>,
     /// The same places by where they stand and by chance, best first.
     /// Empty when that says nothing more than the site does.
     pub spots: Vec<LootSpot>,
+}
+
+/// One kind of container at a site.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SiteBox {
+    /// The [`LootIndex::containers`] index, when the kind is known.
+    pub container: Option<u32>,
+    /// The chance one of them yields the item: at the worst of the places
+    /// and at the best.
+    pub low: f32,
+    pub high: f32,
+    /// How many of the places have one.
+    pub places: u32,
+    /// How many spots can hold one, over all the places.
+    pub spots: u32,
+    /// How many stand there at a time ([`LootAt::boxes`]).
+    pub boxes: f32,
 }
 
 /// The places of a site at one planet or moon, with one chance.
@@ -45,19 +60,25 @@ pub struct LootSpot {
     /// How many carry nothing but the site's name.
     pub unmarked: u32,
     pub chance: f32,
-    pub containers: u32,
 }
 
 /// Where any of `guids` drops, the best chance first; among equals a site
-/// that is good everywhere before one that is good in a few places. A
-/// place counts the container kind most likely to hold the item.
+/// that is good everywhere before one that is good in a few places.
 pub fn loot_sites(loot: &LootIndex, cooked: &CookedData, guids: &[String]) -> Vec<LootSite> {
-    let mut best: BTreeMap<u32, (f32, u32)> = BTreeMap::new();
+    let mut best: Best = BTreeMap::new();
     for drop in guids.iter().flat_map(|g| loot.get(g)) {
-        for &(place, containers) in &drop.places {
-            let at = best.entry(place).or_default();
-            if (drop.chance, containers) > *at {
-                *at = (drop.chance, containers);
+        for at in &drop.places {
+            let fill = Fill {
+                container: drop.container,
+                chance: drop.chance,
+                spots: at.spots,
+                boxes: at.boxes,
+            };
+            let fills = best.entry(at.place).or_default();
+            match fills.iter_mut().find(|f| f.container == fill.container) {
+                Some(f) if (f.chance, f.spots) < (fill.chance, fill.spots) => *f = fill,
+                Some(_) => {}
+                None => fills.push(fill),
             }
         }
     }
@@ -279,31 +300,69 @@ fn shown(chance: f32) -> u32 {
     (chance * 1000.0).round() as u32
 }
 
-/// A place an item drops at, its chance and its containers.
-type Found<'a> = (&'a Sorted<'a>, f32, u32);
+/// One kind of container at one place.
+#[derive(Debug, Clone, Copy)]
+struct Fill {
+    container: Option<u32>,
+    chance: f32,
+    spots: u32,
+    boxes: f32,
+}
 
-/// The sites of one item: `best` has its places with their chance and
-/// containers.
-fn sites(sorted: &[Sorted], best: &BTreeMap<u32, (f32, u32)>) -> Vec<LootSite> {
+/// An item's places, each with every kind of container that can hold it.
+type Best = BTreeMap<u32, Vec<Fill>>;
+
+/// A place an item drops at and its containers.
+type Found<'a> = (&'a Sorted<'a>, &'a [Fill]);
+
+/// The sites of one item.
+fn sites(sorted: &[Sorted], best: &Best) -> Vec<LootSite> {
     let mut by_site: BTreeMap<(&str, &str), Vec<Found>> = BTreeMap::new();
-    for (&place, &(chance, containers)) in best {
+    for (&place, fills) in best {
         let s = &sorted[place as usize];
         by_site
             .entry((&s.site, s.system))
             .or_default()
-            .push((s, chance, containers));
+            .push((s, fills));
     }
     let mut out: Vec<LootSite> = by_site
         .into_iter()
         .map(|((site, system), places)| one_site(site, system, &places))
         .collect();
-    out.sort_by_key(|s| {
-        (
-            Reverse(shown(s.high)),
-            Reverse(shown(s.low)),
-            Reverse(s.containers),
-        )
-    });
+    out.sort_by_key(|s| rank(&s.boxes[0]));
+    out
+}
+
+/// The best chance first; among equals the one as good everywhere, then the
+/// one there are more of.
+fn rank(b: &SiteBox) -> (Reverse<u32>, Reverse<u32>, Reverse<u32>) {
+    (
+        Reverse(shown(b.high)),
+        Reverse(shown(b.low)),
+        Reverse((b.boxes * 100.0).round() as u32),
+    )
+}
+
+/// The kinds of container at a site's places, best first.
+fn boxes(places: &[Found]) -> Vec<SiteBox> {
+    let mut by_kind: BTreeMap<Option<u32>, SiteBox> = BTreeMap::new();
+    for fill in places.iter().flat_map(|p| p.1) {
+        let b = by_kind.entry(fill.container).or_insert(SiteBox {
+            container: fill.container,
+            low: fill.chance,
+            high: fill.chance,
+            places: 0,
+            spots: 0,
+            boxes: 0.0,
+        });
+        b.low = b.low.min(fill.chance);
+        b.high = b.high.max(fill.chance);
+        b.places += 1;
+        b.spots += fill.spots;
+        b.boxes += fill.boxes;
+    }
+    let mut out: Vec<SiteBox> = by_kind.into_values().collect();
+    out.sort_by_key(rank);
     out
 }
 
@@ -311,7 +370,9 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
     let first = places[0].0;
     let same = places.iter().all(|(s, ..)| s.at == first.at);
     let mut spots: BTreeMap<(Reverse<u32>, &str), LootSpot> = BTreeMap::new();
-    for &(s, chance, containers) in places {
+    for &(s, fills) in places {
+        // A place shows its best container; the site has the others.
+        let chance = fills.iter().map(|f| f.chance).fold(0.0, f32::max);
         let spot = spots
             .entry((Reverse(shown(chance)), s.at))
             .or_insert_with(|| LootSpot {
@@ -319,9 +380,7 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
                 names: Vec::new(),
                 unmarked: 0,
                 chance,
-                containers: 0,
             });
-        spot.containers += containers;
         if s.mark.is_empty() {
             spot.unmarked += 1;
         } else {
@@ -335,7 +394,6 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
     if places.len() == 1 || (spots.len() == 1 && spots[0].names.is_empty()) {
         spots.clear();
     }
-    let chances = || places.iter().map(|p| p.1);
     LootSite {
         name: match places {
             [(only, ..)] => only.place.name.clone(),
@@ -344,9 +402,7 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
         places: places.len() as u32,
         at: if same { first.at } else { system }.to_owned(),
         on_body: same && first.on_body,
-        low: chances().fold(f32::INFINITY, f32::min),
-        high: chances().fold(0.0, f32::max),
-        containers: places.iter().map(|p| p.2).sum(),
+        boxes: boxes(places),
         spots,
     }
 }
@@ -442,7 +498,7 @@ mod tests {
             place("Rustville", Outpost, Some("Pyro I"), "Pyro"),
             place("Ashland", Outpost, Some("Ignis"), "Pyro"),
         ];
-        let best = BTreeMap::from([
+        let best = only(&[
             (0, (0.024, 1)),
             (1, (0.024, 1)),
             (2, (0.14, 10)),
@@ -461,7 +517,7 @@ mod tests {
                     s.places,
                     &*s.at,
                     s.on_body,
-                    s.containers,
+                    s.boxes[0].spots,
                     s.spots.len(),
                 )
             })
@@ -483,6 +539,48 @@ mod tests {
         assert_eq!(sites[2].spots[0].names, ["I", "II"]);
         let posts: Vec<(&str, f32)> = sites[1].spots.iter().map(|s| (&*s.at, s.chance)).collect();
         assert_eq!(posts, [("Daymar", 0.14), ("Cellin", 0.014)]);
-        assert_eq!((sites[1].low, sites[1].high), (0.014, 0.14));
+        assert_eq!(
+            (sites[1].boxes[0].low, sites[1].boxes[0].high),
+            (0.014, 0.14)
+        );
+    }
+
+    /// Places with one kind of container each.
+    fn only(places: &[(u32, (f32, u32))]) -> Best {
+        let fill = |(chance, spots)| Fill {
+            container: None,
+            chance,
+            spots,
+            boxes: spots as f32,
+        };
+        places.iter().map(|&(p, f)| (p, vec![fill(f)])).collect()
+    }
+
+    #[test]
+    fn a_site_lists_its_boxes_best_first() {
+        let places = [
+            place("Checkmate", PlaceKind::Other, None, "Pyro"),
+            place("Orbituary", PlaceKind::Other, None, "Pyro"),
+        ];
+        let fill = |container, chance, spots| Fill {
+            container: Some(container),
+            chance,
+            spots,
+            boxes: spots as f32 / 12.0,
+        };
+        let best = Best::from([
+            (0, vec![fill(1, 0.018, 217), fill(0, 0.73, 36)]),
+            (1, vec![fill(0, 0.73, 12)]),
+        ]);
+        let sites = sites(&sort_out(&places), &best);
+        // The best box leads, however many of the others there are.
+        let read: Vec<Vec<(Option<u32>, u32)>> = sites
+            .iter()
+            .map(|s| s.boxes.iter().map(|b| (b.container, b.spots)).collect())
+            .collect();
+        assert_eq!(
+            read,
+            [vec![(Some(0), 36), (Some(1), 217)], vec![(Some(0), 12)]]
+        );
     }
 }

@@ -80,6 +80,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         mining_capture::mining_read_screenshot,
         catalog::catalog_items,
         catalog::catalog_item,
+        catalog::catalog_box,
         catalog::catalog_ships,
         maps::map_sites,
         maps::map_place,

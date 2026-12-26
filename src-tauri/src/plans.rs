@@ -645,11 +645,10 @@ fn loot_offer(
 ) -> Option<LootOffer> {
     let drops = loot.get(item);
     let best = drops.first()?;
-    let (top, _) = best.places.first()?;
-    let place = loot.place(*top);
+    let place = loot.place(best.places.first()?.place);
     let places: HashSet<u32> = drops
         .iter()
-        .flat_map(|d| d.places.iter().map(|(p, _)| *p))
+        .flat_map(|d| d.places.iter().map(|p| p.place))
         .collect();
     Some(LootOffer {
         chance: f64::from(best.chance),
