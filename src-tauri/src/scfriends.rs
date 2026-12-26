@@ -212,9 +212,12 @@ fn timing(app: &AppHandle) -> Timing {
         (s.friends_visible_minutes, s.friends_hidden_minutes)
     };
     let notify = load_config().notify;
+    // Before the lock: this waits for the main thread, which may itself be
+    // waiting for the lock in `sc_friends_state`.
+    let visible = crate::window::is_shown(app);
     let held = HELD.lock().unwrap();
     Timing {
-        visible: crate::window::is_shown(app),
+        visible,
         // Someone no longer on the list has no bell to switch off, so they
         // must not keep the checks running.
         watching: match &held.list {

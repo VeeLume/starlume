@@ -73,6 +73,8 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Whether the main window can be seen: built, not in the tray, not minimized.
+/// Off the main thread this waits for it, so never call it holding a lock
+/// that a synchronous command takes: both would wait forever.
 pub fn is_shown(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
