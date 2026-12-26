@@ -2,6 +2,8 @@
   // Acceleration per direction, normal against boosted (dashed), with the
   // figures beside it; hovering a row lights its axis. Six axes around a
   // hexagon: forward up, retro down, the sides and up/down between.
+  // A 0 is not a figure: every ship moves every way, so the data has no
+  // thruster that points there (sc-vehicles' `Flight::compute`).
   import type { AccelView } from "$lib/bindings";
 
   let { normal, boosted }: { normal: AccelView; boosted: AccelView } = $props();
@@ -14,6 +16,8 @@
     ["down", "Down", 240],
     ["left", "Strafe left", 300],
   ];
+
+  const shown = (g: number) => (g > 0 ? g.toFixed(2) : "–");
 
   let on = $state<number | null>(null);
   const top = $derived(Math.max(4, Math.ceil(Math.max(...AXES.map(([k]) => boosted[k])))));
@@ -39,7 +43,10 @@
     {#each AXES as [k, label], i (k)}
       <span class="k" class:on={on === i} onmouseenter={() => (on = i)} onmouseleave={() => (on = null)} role="presentation"
         >{label}</span
-      ><span class="v">{normal[k].toFixed(2)}</span><span class="v">{boosted[k].toFixed(2)}</span>
+      ><span class="v" title={normal[k] > 0 ? undefined : "Not known"}>{shown(normal[k])}</span><span
+        class="v"
+        title={boosted[k] > 0 ? undefined : "Not known"}>{shown(boosted[k])}</span
+      >
     {/each}
   </div>
 </div>

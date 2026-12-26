@@ -116,15 +116,6 @@
         <dt>Cargo</dt>
         <dd>{fmt(s.storage.cargo)}<small>SCU</small></dd>
       {/if}
-      {#if s.insurance}
-        <dt>Insurance claim</dt>
-        <dd>{fmt(s.insurance.waitMinutes, 1)}<small>min</small></dd>
-        <dt>Expedited</dt>
-        <dd>{fmt(s.insurance.mandatoryMinutes, 1)}<small>min for</small> {fmt(s.insurance.expediteFee)}<small>aUEC</small></dd>
-      {:else}
-        <dt>Insurance claim</dt>
-        <dd>—</dd>
-      {/if}
     </dl>
   </section>
 </div>

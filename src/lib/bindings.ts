@@ -3540,10 +3540,6 @@ amount: number }
  */
 export type InstallView = { channel: string; platform: string; directory: string; version: string; build_id: string }
 /**
- * What an insurance claim costs.
- */
-export type InsuranceView = { waitMinutes: number; mandatoryMinutes: number; expediteFee: number }
-/**
  * One placed interior geometry file.
  */
 export type InteriorBrush = { geometry: string; 
@@ -6294,7 +6290,7 @@ aimAssist: [number, number] | null;
 /**
  * The radar cross-section seen from the side, the front and above.
  */
-crossSection: [number, number, number] | null; storage: StorageView | null; armor: ArmorView | null; shield: ShieldView | null; hull: HullView; insurance: InsuranceView | null; 
+crossSection: [number, number, number] | null; storage: StorageView | null; armor: ArmorView | null; shield: ShieldView | null; hull: HullView; 
 /**
  * The loadout's seats by what they control.
  */

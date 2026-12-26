@@ -24,9 +24,10 @@ pub struct ShipRow {
     pub crew: i32,
     /// The stock loadout's seats by what they control.
     pub seats: crate::Seats,
-    /// The base hull this is an edition or reward version of (the record
-    /// its insurance returns), when it is one: the ship picker lists it
-    /// under its base.
+    /// The ship this is an edition or reward version of, when it is one:
+    /// another paint, name or set of changeable parts of it
+    /// (sc-vehicles' `same_ship_as`). The picker lists it under that ship.
+    /// Never a third ship's edition itself.
     pub base: Option<String>,
     /// A ground vehicle.
     pub ground: bool,
@@ -117,8 +118,7 @@ pub fn ships(cooked: &CookedData) -> Vec<ShipRow> {
                 crew: v.crew_size,
                 seats: crate::seats(cooked, v, &v.stock),
                 base: v
-                    .insured_as
-                    .filter(|b| *b != e.guid && v.listing != Listing::Base)
+                    .same_ship_as
                     .filter(|b| index.listed.iter().any(|l| l.guid == *b))
                     .map(|b| b.to_string()),
                 ground: v.ground,
@@ -135,54 +135,5 @@ pub fn ships(cooked: &CookedData) -> Vec<ShipRow> {
         })
         .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name).then(a.record_name.cmp(&b.record_name)));
-    group_editions(&mut rows);
     rows
-}
-
-/// Every edition under one root hull. Insurance names a base only one step
-/// up (the F8C PYAM Exec's base is the F8C Executive Edition, itself a
-/// base), so the chain is followed to its root; and a base whose name
-/// extends another base's of the same maker (`Anvil F8C Lightning
-/// Executive Edition`, `Anvil Terrapin Medic`) goes under the shorter one,
-/// longest match first.
-fn group_editions(rows: &mut [ShipRow]) {
-    let names: Vec<(String, String, Option<String>)> = rows
-        .iter()
-        .filter(|r| r.base.is_none())
-        .map(|r| (r.guid.clone(), r.name.clone(), r.manufacturer.clone()))
-        .collect();
-    for r in rows.iter_mut().filter(|r| r.base.is_none()) {
-        // The same name twice (two records of one hull): the first is the
-        // hull, the rest its editions. Else the longest name it extends.
-        let twin = names
-            .iter()
-            .find(|(_, n, m)| *n == r.name && *m == r.manufacturer)
-            .filter(|(g, _, _)| *g != r.guid);
-        r.base = twin
-            .or_else(|| {
-                names
-                    .iter()
-                    .filter(|(g, n, m)| {
-                        *g != r.guid && *m == r.manufacturer && r.name.starts_with(&format!("{n} "))
-                    })
-                    .max_by_key(|(_, n, _)| n.len())
-            })
-            .map(|(g, _, _)| g.clone());
-    }
-    let parent: std::collections::HashMap<String, Option<String>> = rows
-        .iter()
-        .map(|r| (r.guid.clone(), r.base.clone()))
-        .collect();
-    for r in rows.iter_mut() {
-        let mut root = r.base.clone();
-        let mut hops = 0;
-        while let Some(up) = root.as_ref().and_then(|b| parent.get(b).cloned().flatten()) {
-            root = Some(up);
-            hops += 1;
-            if hops > 8 {
-                break;
-            }
-        }
-        r.base = root;
-    }
 }

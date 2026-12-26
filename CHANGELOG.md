@@ -39,6 +39,11 @@ are online. Game data is rebuilt once on the first start after updating.
   or station an item drops at instead of only the planet or moon, and counts
   every place it drops at.
 - **Fixed: the MDC and the Ursa Medivac** were missing from Ships on 5.0.
+- **Ships of their own**: the Golem OX, the Fortune and the Freelancer MAX,
+  among others, are no longer listed as editions of another ship.
+- **Insurance times and costs are gone** from Ships: the game no longer uses
+  the figures its files hold. A strafe the files do not tell shows as a dash
+  instead of 0.
 
 ## [0.8.1] - 2026-12-19
 

@@ -94,7 +94,9 @@ use serde::{Deserialize, Serialize};
 /// rev 41: sc-holotable v0.69: a loot box has the paint its slot asks for.
 /// rev 42: sc-holotable v0.70: palettes are found by a material's path, a
 /// box without a paint has its material's, and spots count per spawn point.
-pub const STARLUME_COOK_REV: u32 = 42;
+/// rev 43: sc-holotable v0.71: which records are the same ship, and the
+/// slots a player changes.
+pub const STARLUME_COOK_REV: u32 = 43;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

@@ -53,7 +53,7 @@ scraper = "0.20"
 # The SC data backbone — ONE pin for the whole app (the whole point of the
 # consolidation). Base features here; svc-data adds `foundations` on the same
 # pin (Cargo unions features across the workspace).
-sc-holotable = { git = "https://github.com/VeeLume/sc-holotable.git", tag = "sc-holotable/v0.70.0", features = ["installs"] }
+sc-holotable = { git = "https://github.com/VeeLume/sc-holotable.git", tag = "sc-holotable/v0.71.0", features = ["installs"] }
 # The gRPC lab's shipped client: game services, Spectrum, patch notes,
 # comm-links. ONE
 # pin for every service that uses it. `telemetry` adds the game's local
@@ -96,8 +96,8 @@ mod-mining = { path = "crates/mod-mining" }
 mod-plans = { path = "crates/mod-plans" }
 mod-session = { path = "crates/mod-session" }
 mod-ships = { path = "crates/mod-ships" }
-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.0" }
-tauri-plugin-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.0" }
+sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.1" }
+tauri-plugin-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.1" }
 svc-discovery = { path = "crates/svc-discovery" }
 svc-data = { path = "crates/svc-data" }
 svc-capture = { path = "crates/svc-capture" }
@@ -113,7 +113,7 @@ sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0
 # located, read and voted over frames. Pinned by commit until it tags a
 # release; built on the same sc-holotable tag as the root pin, so the two
 # share one sc-holotable.
-sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "e122a4a" }
+sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "6f166ae" }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }
