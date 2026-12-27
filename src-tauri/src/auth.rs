@@ -14,11 +14,14 @@
 //! 3. `fetch_profile` reads `GET /api/me` with the token — Discord username +
 //!    avatar for the sidebar. `svc-sync` (later) uses the same token.
 //!
-//! **Dev profile mode** (`STARLUME_PROFILE`, debug builds only — see
-//! `app_kit::profile` and CONTRIBUTING "Testing with two accounts"): the login
-//! uses a **loopback callback** (ephemeral `127.0.0.1` port) instead of the
-//! deep link — deep links are machine-global and always land in the first
-//! instance — and `login_start` returns the sign-in URL instead of opening
+//! **Dev builds** (`app_kit::is_dev_build`) use a **loopback callback**
+//! (ephemeral `127.0.0.1` port) instead of the deep link: deep links are
+//! machine-global and belong to the installed app. They keep their token in a
+//! keyring slot of their own.
+//!
+//! **Dev profile mode** (`STARLUME_PROFILE`, dev builds only — see
+//! `app_kit::profile` and CONTRIBUTING "Testing with two accounts"):
+//! `login_start` also returns the sign-in URL instead of opening
 //! the browser, so the URL can be pasted into whichever browser session holds
 //! the second Discord account. The keyring slot is profile-suffixed.
 
@@ -34,6 +37,7 @@ const KEYRING_SERVICE: &str = "starlume";
 fn keyring_user() -> String {
     match app_kit::profile() {
         Some(p) => format!("device-token--{p}"),
+        None if app_kit::is_dev_build() => "device-token--dev".into(),
         None => "device-token".into(),
     }
 }
@@ -88,9 +92,9 @@ pub(crate) fn auth_status(state: tauri::State<'_, AppState>) -> AuthStatus {
 
 /// Kick off the browser login. Fails fast when no server is configured.
 ///
-/// Returns `None` in the normal flow (browser opened, deep-link callback
-/// expected). In dev profile mode it returns `Some(sign-in URL)` for the
-/// user to open manually — with a loopback callback already listening.
+/// Returns `None` in the normal flow (browser opened, callback expected). In
+/// dev profile mode it returns `Some(sign-in URL)` for the user to open
+/// manually. Dev builds have a loopback callback already listening.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn login_start(
@@ -104,23 +108,23 @@ pub(crate) fn login_start(
     let nonce = uuid::Uuid::new_v4().to_string();
     *state.pending_login.lock().unwrap() = Some(nonce.clone());
 
-    if app_kit::profile().is_some() {
+    let mut url = format!("{server}/auth/desktop/start?nonce={nonce}");
+    if app_kit::is_dev_build() {
         let redirect = start_loopback_listener(app.clone(), server.clone())?;
-        let url = format!(
-            "{server}/auth/desktop/start?nonce={nonce}&redirect={}",
-            url::form_urlencoded::byte_serialize(redirect.as_bytes()).collect::<String>()
-        );
+        url.push_str("&redirect=");
+        url.extend(url::form_urlencoded::byte_serialize(redirect.as_bytes()));
+    }
+    if app_kit::profile().is_some() {
         return Ok(Some(url));
     }
 
-    let url = format!("{server}/auth/desktop/start?nonce={nonce}");
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| AppError::Internal(format!("failed to open browser: {e}")))?;
     Ok(None)
 }
 
-/// One-shot loopback HTTP listener for the dev-profile login. Returns the
+/// One-shot loopback HTTP listener for a dev build's login. Returns the
 /// redirect URI to hand to the server. Dev-only plumbing: the thread lives
 /// until a connection arrives (leaks on an abandoned login — acceptable).
 fn start_loopback_listener(app: AppHandle, server: String) -> Result<String, AppError> {

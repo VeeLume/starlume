@@ -14,18 +14,49 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::{AppState, auth, ipc, langpatch, watch, window};
 
+/// The tray glyph. A dev build's has its colours turned (violet to green), to
+/// tell it from the installed app's beside it.
+fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
+    // Its own glyph (icons/source/tray.svg): the app icon's tile would
+    // shrink to a dark square at tray size.
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    if !app_kit::is_dev_build() {
+        return Ok(icon);
+    }
+    let mut rgba = icon.rgba().to_vec();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        px[..3].rotate_left(1);
+    }
+    Ok(tauri::image::Image::new_owned(
+        rgba,
+        icon.width(),
+        icon.height(),
+    ))
+}
+
+/// A dev build under its own app id, so that it runs beside the installed app:
+/// the id names the single-instance lock and the webview's data folder, the
+/// name the autostart entry.
+fn context() -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    if app_kit::is_dev_build() {
+        context.config_mut().identifier.push_str(".dev");
+        context.package_info_mut().name = app_kit::app_name().into();
+        for window in &mut context.config_mut().app.windows {
+            window.title = app_kit::app_name().into();
+        }
+    }
+    context
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Starlume", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
 
     TrayIconBuilder::with_id("main")
-        // Its own glyph (icons/source/tray.svg): the app icon's tile would
-        // shrink to a dark square at tray size.
-        .icon(tauri::image::Image::from_bytes(include_bytes!(
-            "../icons/tray.png"
-        ))?)
-        .tooltip("Starlume")
+        .icon(tray_icon()?)
+        .tooltip(app_kit::app_name())
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -61,8 +92,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     // MUST be first — see module docs. Skipped in dev profile mode: a
     // profile instance runs *beside* the default instance by design (the
-    // two-account test setup; its auth uses a loopback callback, so it
-    // doesn't need the deep-link forwarding either).
+    // two-account test setup).
     if app_kit::profile().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // A second launch without a deep link is the user looking for the
@@ -92,16 +122,9 @@ pub fn run() {
                 tracing::warn!("bindings export failed: {e}");
             }
 
-            // Dev builds aren't installed, so the NSIS-time scheme
-            // registration never ran — register starlume:// at runtime.
-            // Not in profile mode: registration is machine-global and would
-            // steal the scheme from the default instance (profiles use the
-            // loopback auth callback instead).
-            #[cfg(debug_assertions)]
-            if app_kit::profile().is_none() {
-                app.deep_link().register_all()?;
-            }
-
+            // starlume:// is registered by the installer only: it is
+            // machine-global, and a dev build would take it from the
+            // installed app (dev builds sign in over a loopback callback).
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
@@ -216,7 +239,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
