@@ -14,25 +14,27 @@ use anyhow::{Context, anyhow};
 use rayon::prelude::*;
 use sc_holotable::asset::{AssetSource, Guid, Material, MeshGeometry, object_container::Socpak};
 use sc_holotable::locations::{
-    Bodies, InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, Transform,
+    Bodies, InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, PlacementId,
+    Transform,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::ground::Ground;
+use crate::ground::{Ground, Land};
 use crate::sites::{self, Source};
 
 type V = [f64; 3];
 
 /// Raise it when an outside would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const OUTSIDE_REV: u32 = 3;
+pub const OUTSIDE_REV: u32 = 4;
 
 /// A smaller part than this, corner to corner (m), is lost at a station's
 /// size.
 const LEAST: f64 = 3.0;
 /// The same for what stands on the ground: an outpost is a tenth of that.
 const LEAST_ON_GROUND: f64 = 1.5;
-/// How far the ground is shown, in reaches of the place, and at least (m).
+/// How far the ground hides what is under it, in reaches of the place, and at
+/// least (m).
 const AROUND: (f64, f64) = (2.0, 150.0);
 /// What lies farther out (m) are the surroundings, not the place.
 const REACH: f64 = 13_000.0;
@@ -59,8 +61,9 @@ pub struct Outside {
     /// it opens with.
     pub middle: [f32; 3],
     pub radius: f32,
-    /// Which of the shapes is the ground it stands on.
-    pub ground: Option<u32>,
+    /// It stands on the ground of a planet or moon
+    /// ([`Land`](crate::Land)).
+    pub grounded: bool,
     /// Little endian, one after the other: every shape's triangles (`u32`,
     /// counted from the shape's first corner), where its parts stand (3 x 4
     /// row-major, `f32`), and its corners (3 `u16`, in 1/65535 of its box).
@@ -114,27 +117,38 @@ pub enum SpotSize {
     Xl,
 }
 
-/// The outside of the place a star map entry stands for. `maps` are the
-/// floor plans it has, `bodies` the planets and moons it may stand on. Blocking for some seconds, on half the processor's
-/// cores: the game may be running.
+/// The outside of the place a star map entry stands for, and the ground around
+/// it (`None` for one that stands on none): reading a body's ground is most of
+/// the work, and both need it. `maps` are the floor plans it has, `bodies` the
+/// planets and moons it may stand on. Blocking for some seconds, on half the
+/// processor's cores: the game may be running.
 pub fn build_outside(
     assets: &AssetSource,
     entry: &str,
     maps: &[String],
     bodies: &Bodies,
-) -> anyhow::Result<Outside> {
-    let guid = (entry.parse::<Guid>()).map_err(|e| anyhow!("{entry} is no GUID: {e}"))?;
+) -> anyhow::Result<(Outside, Option<Land>)> {
     crate::on_half_the_cores(|| {
-        let graph = ObjectContainers::systems(assets, 1).context("reading the star systems")?;
-        let (place, roots) = (graph.placements_of(guid).iter())
-            .map(|id| (*id, graph.interior_roots(*id)))
-            .max_by_key(|(_, roots)| roots.len())
-            .filter(|(_, roots)| !roots.is_empty())
-            .with_context(|| format!("{entry} stands nowhere in this build"))?;
+        let (graph, place) = placed(assets, entry)?;
+        let roots = graph.interior_roots(place);
         let ground = Ground::read(assets, bodies, graph.get(place))?;
         drop(graph);
-        assemble(assets, &roots, maps, ground.as_ref())
+        let outside = assemble(assets, &roots, maps, ground.as_ref())?;
+        Ok((outside, ground.map(|g| g.land())))
     })?
+}
+
+/// The star systems, and where in them the place of a star map entry is.
+fn placed(assets: &AssetSource, entry: &str) -> anyhow::Result<(ObjectContainers, PlacementId)> {
+    let guid = (entry.parse::<Guid>()).map_err(|e| anyhow!("{entry} is no GUID: {e}"))?;
+    let graph = ObjectContainers::systems(assets, 1).context("reading the star systems")?;
+    let place = (graph.placements_of(guid).iter())
+        .map(|id| (*id, graph.interior_roots(*id).len()))
+        .max_by_key(|(_, roots)| *roots)
+        .filter(|(_, roots)| *roots > 0)
+        .with_context(|| format!("{entry} stands nowhere in this build"))?
+        .0;
+    Ok((graph, place))
 }
 
 fn assemble(
@@ -173,13 +187,10 @@ fn assemble(
         spots: spots_of(&site, maps, middle, ground),
         middle,
         radius,
+        grounded: ground.is_some(),
         ..Outside::default()
     };
-    let mut shown = kept.clone();
-    shown.extend(&parts[all..]);
-    pack(&mut out, &shown, &solids);
-    // The ground is the last of the solids, so of the shapes too.
-    out.ground = (parts.len() > all).then(|| out.shapes.len() as u32 - 1);
+    pack(&mut out, &kept, &solids);
     tracing::debug!(
         parts = site.brushes.len(),
         kept = kept.len(),

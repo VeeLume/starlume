@@ -43,6 +43,7 @@ use rayon::prelude::*;
 use sc_holotable::asset::AssetSource;
 use sc_holotable::locations::{InteriorRoot, LocationInterior};
 
+pub use ground::{LAND_REV, Land};
 pub use model::{
     Door, DoorNeed, Floor, Level, Line, Outline, Place, PlaceKind, PlaceMap, Room, Shape, Stairs,
     Thing, ThingKind, size,

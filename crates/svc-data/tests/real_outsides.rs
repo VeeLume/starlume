@@ -8,7 +8,8 @@
 //!
 //! `STARLUME_REAL_CACHE` is a copy of the app's `cache` folder, or an empty
 //! one: the game data is read into it first (minutes). The outsides stay
-//! there to look at. `PLACES=Seraphim,CRU-L1` takes only those.
+//! there to look at. `PLACES=Seraphim,CRU-L1` takes only those, `SHARD=0/2`
+//! every second one, for two runs side by side.
 
 use std::time::Instant;
 
@@ -18,7 +19,7 @@ use svc_maps::{SpotKind, StarKind};
 /// An outpost stands on the ground, but for the laser platforms above it and
 /// what is on ArcCorp, which has no terrain.
 fn on_ground(p: &svc_maps::StarPlace, o: &svc_maps::Outside, city: Option<&str>) -> bool {
-    o.ground.is_some() || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
+    o.grounded || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
 }
 
 #[test]
@@ -42,10 +43,15 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
         .map(|b| b.id.clone());
     let bodies = cooked.ships.travel.bodies().clone();
     drop(cooked);
+    let shard = std::env::var("SHARD").ok().map(|s| {
+        let (k, n) = s.split_once('/').expect("SHARD=0/2");
+        (k.parse::<usize>().unwrap(), n.parse::<usize>().unwrap())
+    });
     let mut wrong = vec![];
-    for (system, p) in (map.systems.iter()).flat_map(|s| s.places.iter().map(|p| (&s.name, p))) {
+    let all = (map.systems.iter()).flat_map(|s| s.places.iter().map(|p| (&s.name, p)));
+    for (i, (system, p)) in all.filter(|(_, p)| p.outside).enumerate() {
         let picked = |o: &str| o.split(',').any(|n| p.name.contains(n));
-        if !p.outside || only.as_deref().is_some_and(|o| !picked(o)) {
+        if only.as_deref().is_some_and(|o| !picked(o)) || shard.is_some_and(|(k, n)| i % n != k) {
             continue;
         }
         let start = Instant::now();
@@ -75,8 +81,38 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             count(SpotKind::Docking),
             count(SpotKind::Inside),
             p.maps.len(),
-            o.ground.is_some(),
+            o.grounded,
         );
+        // The ground around it, for zooming in on it from its globe.
+        let start = Instant::now();
+        match service.build_land(&install, &p.id, &p.maps, &bodies) {
+            Err(e) => wrong.push(format!("{}: {e:#}", p.name)),
+            Ok(land) if land.is_some() != o.grounded => {
+                wrong.push(format!("{}: ground {}", p.name, land.is_some()));
+            }
+            Ok(None) => {}
+            Ok(Some(land)) => {
+                // The star map has it at the same spot, or a mark would jump.
+                let on = p.offset.unwrap_or_default().map(f64::from);
+                let off = (0..3).map(|i| (land.at[i] - on[i] * 1000.0).powi(2));
+                let off = off.sum::<f64>().sqrt();
+                // Its own z is up there. A few camps lean with their slope
+                // (Bullock's Reach by 16 degrees).
+                let far = land.at.iter().map(|x| x * x).sum::<f64>().sqrt();
+                let up: f64 = (0..3).map(|i| land.turn[i][2] * land.at[i] / far).sum();
+                let [low, high] = land.spans[land.spans.len() - 1];
+                eprintln!(
+                    "  ground in {:.1?}: {} squares, {} kB, {low:.0} to {high:.0} m close by, {off:.1} m off, {:.1} degrees askew",
+                    start.elapsed(),
+                    land.spans.len(),
+                    land.heights.len() / 1024,
+                    up.min(1.0).acos().to_degrees(),
+                );
+                if off > 50.0 || up < 0.9 {
+                    wrong.push(format!("{}: {off} m off, up {up}", p.name));
+                }
+            }
+        }
         // The Lazarus Complex is no part of the hub one goes there from.
         let apart = p.maps.iter().filter(|m| *m == "lazarus").count();
         let bare = o.shapes.len() < 2

@@ -51,6 +51,7 @@ pub mod cooked;
 pub mod craft;
 pub mod crafting;
 pub mod hud;
+pub mod lands;
 pub mod legality;
 pub mod loot;
 pub mod loot_names;
@@ -222,7 +223,8 @@ pub struct DataService {
     /// `(build key, star map entry) → its outside`: megabytes, so only the
     /// last one looked at.
     outside: Mutex<Option<outsides::Held>>,
-    /// Held while a map, an outside or a relief is built: one at a time.
+    /// Held while a map, an outside, a relief or a land is built: one at a
+    /// time.
     map_build: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the

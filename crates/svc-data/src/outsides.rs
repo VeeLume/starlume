@@ -9,9 +9,9 @@ use std::time::Instant;
 use anyhow::Context;
 use sc_holotable::asset::{AssetSource, Guid, ProcessedSnapshot};
 use sc_holotable::locations::Bodies;
-use svc_maps::{OUTSIDE_REV, Outside};
+use svc_maps::{Land, OUTSIDE_REV, Outside};
 
-use crate::{DataService, InstallRef, cache};
+use crate::{DataService, InstallRef, cache, lands};
 
 /// Every saved outside's name starts so.
 pub(crate) const PREFIX: &str = "outside-";
@@ -74,12 +74,28 @@ impl DataService {
         if let Some(held) = self.outside(install, entry) {
             return Ok(held);
         }
+        Ok(self.build_place(install, entry, maps, bodies)?.0)
+    }
+
+    /// Both what stands there and the ground around it, which are one read of
+    /// the game files, each saved in its file. The caller holds `map_build`.
+    pub(crate) fn build_place(
+        &self,
+        install: &InstallRef,
+        entry: &str,
+        maps: &[String],
+        bodies: &Bodies,
+    ) -> anyhow::Result<(Arc<Outside>, Option<Land>)> {
         let start = Instant::now();
         let assets = AssetSource::open(&install.p4k_path)
             .with_context(|| format!("opening {}", install.p4k_path.display()))?;
-        let built = Arc::new(svc_maps::build_outside(&assets, entry, maps, bodies)?);
+        let (built, land) = svc_maps::build_outside(&assets, entry, maps, bodies)?;
+        let built = Arc::new(built);
         drop(assets);
-        // It is there either way; the next start only builds it again.
+        // They are there either way; the next start only builds them again.
+        if let Err(e) = lands::save(&self.build_dir(install), install, entry, &land) {
+            tracing::warn!("{e:#}");
+        }
         let bytes = save(&self.build_dir(install), install, entry, &built)
             .inspect_err(|e| tracing::warn!("{e:#}"))
             .unwrap_or(0);
@@ -87,13 +103,14 @@ impl DataService {
             entry,
             shapes = built.shapes.len(),
             spots = built.spots.len(),
+            ground = land.is_some(),
             bytes,
             elapsed_ms = start.elapsed().as_millis(),
             "read a place from outside"
         );
         let key = (install.build_key(), entry.to_owned());
         *self.outside.lock().unwrap() = Some((key, Arc::clone(&built)));
-        Ok(built)
+        Ok((built, land))
     }
 }
 

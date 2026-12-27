@@ -6,9 +6,9 @@ import { isBody, isMoon, type Node } from "./atlas";
 import { inSight, rimOf, seenFrom, turner } from "./camera";
 import { ball, ground } from "./globe";
 import { GLYPH, glyphOf, type GlyphId } from "./glyphs";
-import type { Relief, ReliefPainter } from "./relief";
+import { DEEP, type Relief, type ReliefPainter } from "./relief";
 import { GLOBE, type Dot, type Line, type Scene } from "./scene";
-import { RAD, add, clamp, hash, len, sub, unit, type Vec } from "./vec";
+import { RAD, add, clamp, hash, len, ramp, sub, unit, type Vec } from "./vec";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -24,8 +24,14 @@ export interface Ground {
   painter: ReliefPainter;
   shows: number;
 }
+/** A place one is down at: what is around it, painted already, and how far
+ *  the globe's ball lies from its ground, in radii of the body. */
+export interface Near {
+  canvas: HTMLCanvasElement;
+  level: number;
+}
 
-export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: number, land: Ground | null): void {
+export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: number, land: Ground | null, near: Near | null = null): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -42,7 +48,7 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
 
   for (const q of scene.dots) if (isBody(q.node)) {
     if (q.r <= GLOBE) body(ctx, scene, q, inks);
-    else globe(ctx, scene, q, inks, dpr, q.node === scene.globe ? land : null);
+    else globe(ctx, scene, q, inks, dpr, q.node === scene.globe ? land : null, near);
   }
   stroke(ctx, scene.drops, inks.clear(45, "--text-strong"), 1.1);
   ctx.fillStyle = inks.clear(45, "--text-strong");
@@ -165,12 +171,17 @@ function star(ctx: Ctx, { project }: Scene, inks: Inks): void {
 }
 
 /** How much of its hue a body's ground has, percent. */
-const strongOf = (b: Node): number => (isMoon(b) ? 46 : 78);
+export const strongOf = (b: Node): number => (isMoon(b) ? 46 : 78);
 
 /** A body one sees the ground of. */
-function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Ground | null): void {
-  const middle = seenFrom(scene.view)(scene.place(q.node));
-  const look = scene.project(scene.view.c);
+function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Ground | null, near: Near | null): void {
+  const { w, h, view } = scene;
+  const middle = seenFrom(view)(scene.place(q.node));
+  const look = scene.project(view.c);
+  if (scene.down && q.r > DEEP) {
+    if (near) ctx.drawImage(near.canvas, 0, 0, w, h);
+    return;
+  }
   const e = rimOf(middle, q.r);
   const edge = { x: look.x + e.x, y: look.y - e.y, r: e.r };
   if (!land || land.shows < 1) {
@@ -185,13 +196,17 @@ function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Gr
     shade(ctx, edge, inks);
   }
   if (land?.shows) {
-    const { w, h, view } = scene;
-    land.painter.paint({ relief: land.relief, middle, r: q.r, view, w, h, look: [look.x, look.y], dpr, hue: q.node.hue, strong: strongOf(q.node), air: q.node.air }, inks);
+    // The ball ends at the ground of the place, not above the eye.
+    const r = q.r * (1 + (near?.level ?? 0) * ramp(Math.log(q.r), Math.log(3000), Math.log(30000)));
+    land.painter.paint({ relief: land.relief, middle, r, view, w, h, look: [look.x, look.y], dpr, hue: q.node.hue, strong: strongOf(q.node), air: q.node.air }, inks);
     ctx.globalAlpha = land.shows;
     ctx.drawImage(land.painter.canvas, 0, 0, w, h);
     ctx.globalAlpha = 1;
   }
-  grid(ctx, scene, q, middle, inks);
+  if (near) ctx.drawImage(near.canvas, 0, 0, w, h);
+  ctx.globalAlpha = scene.down ? 1 - ramp(Math.log(q.r), Math.log(2000), Math.log(8000)) : 1;
+  if (ctx.globalAlpha > 0.01) grid(ctx, scene, q, middle, inks);
+  ctx.globalAlpha = 1;
 }
 
 const TONES = 26;

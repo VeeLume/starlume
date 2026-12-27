@@ -6,10 +6,10 @@
   import { onMount, untrack } from "svelte";
   import type { MapSiteView } from "$lib/bindings";
   import type { Hologram } from "$lib/maps/outside/draw";
-  import { OUT, axes, between, closer, named, near, nearest, project, scale, shifted, tilts, whole, type Orbit, type Outside, type OutsideMark } from "$lib/maps/outside/model";
-  import { LAYER } from "$lib/maps/star/layers";
+  import { OUT, TILTS, axes, between, closer, lookOf, near, nearest, project, scale, shifted, whole, type Orbit, type Outside, type OutsideMark } from "$lib/maps/outside/model";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import SpotMark from "./SpotMark.svelte";
+  import SpotMarks from "./SpotMarks.svelte";
   import StageControls from "./StageControls.svelte";
   import StageFoot from "./StageFoot.svelte";
 
@@ -88,7 +88,7 @@
     frame = 0;
     if (!holo || !orbit || !w || !h) return;
     holo.resize(w, h, window.devicePixelRatio || 1);
-    holo.draw(orbit, middle);
+    holo.draw(lookOf(orbit, h, middle));
     drawn = { orbit, mid: middle, h };
     clearTimeout(later);
     if (performance.now() - looked > 200) void look();
@@ -271,7 +271,7 @@
     if (!moved) el?.setPointerCapture(e.pointerId);
     moved = true;
     const { from } = drag;
-    orbit = drag.moves ? shifted(from, dx, dy, h, outside) : { ...from, yaw: from.yaw - dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, ...tilts(outside)) };
+    orbit = drag.moves ? shifted(from, dx, dy, h, outside) : { ...from, yaw: from.yaw - dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, ...TILTS) };
   }
   function up() {
     drag = null;
@@ -288,22 +288,13 @@
   }
 
   // ── The marks ─────────────────────────────────────────────────────────────
-  let hovered = $state("");
   const placed = $derived.by(() => {
-    if (!drawn) return [];
-    const { orbit: o, mid, h: high } = drawn;
-    const out = marks.flatMap((m, i) => {
-      const p = project(o, high, m.at);
-      const [x, y] = p ? [p.x + mid[0], p.y + mid[1]] : [-1, -1];
-      if (!p || x < 4 || y < 4 || x > w - covered || y > h - 4) return [];
-      const on = m.row === sel || m.row === over || m.id === hovered;
-      const hidden = seen[i] === false && !on && !m.site;
-      return [{ m, x, y, on, hidden, far: p.far }];
-    });
-    const names = named(out.filter((p) => p.m.site || p.m.id === hovered).map((p) => ({ id: p.m.id, x: p.x, y: p.y, w: p.m.name.length * 7, rank: p.m.id === hovered ? 0 : 1 })));
-    return out.map((p) => ({ ...p, named: names.has(p.m.id) }));
+    const now = drawn;
+    return (p: Vec) => {
+      const q = now && project(now.orbit, now.h, p);
+      return q && { x: q.x + now.mid[0], y: q.y + now.mid[1] };
+    };
   });
-  const dim = $derived(!!(over || sel) && marks.some((m) => m.row === (over || sel)));
 
   const LENGTHS = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10];
   const px = $derived(drawn ? scale(drawn.orbit, drawn.h) : 1);
@@ -326,25 +317,7 @@
 >
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   {#if failed}<p class="failed">The 3D view does not start on this computer.</p>{/if}
-  {#each placed as p (p.m.id)}
-    <button
-      type="button"
-      class="spot"
-      class:way={p.m.site}
-      class:hidden={p.hidden}
-      class:dim={dim && !p.on}
-      class:on={p.on}
-      data-id={p.m.id}
-      style="left: {p.x.toFixed(1)}px; top: {p.y.toFixed(1)}px"
-      aria-label={p.m.name}
-      onclick={() => pick(p.m)}
-      onpointerenter={() => (hovered = p.m.id)}
-      onpointerleave={() => (hovered = "")}
-    >
-      {#if p.m.site}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={LAYER.floors.icon} /></svg>{:else}<SpotMark kind={p.m.kind} short={p.m.short} />{/if}
-      {#if p.named}<span class="name">{p.m.name}</span>{/if}
-    </button>
-  {/each}
+  <SpotMarks {marks} {seen} {sel} {over} room={[w - covered, h]} at={placed} onpick={pick} />
 
   <StageFoot left={12} right={covered + 126} length={bar >= 1000 ? `${bar / 1000} km` : `${bar} m`} width={drawn ? bar * px : 0}>
     {#if has("hangar")}<span><SpotMark kind="hangar" key />Hangar</span>{/if}
@@ -383,67 +356,5 @@
     top: 45%;
     text-align: center;
     color: var(--text-dim);
-  }
-  .spot {
-    all: unset;
-    position: absolute;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    margin: -13px 0 0 -13px;
-    cursor: pointer;
-    transition: opacity 0.12s;
-  }
-  .spot:hover,
-  .spot.on {
-    z-index: 3;
-  }
-  .spot.dim {
-    opacity: 0.45;
-  }
-  /* Behind the place: it is there, but not to fly to from this side. */
-  .spot.hidden {
-    opacity: 0.18;
-  }
-  .spot:hover {
-    opacity: 1;
-  }
-  .spot:focus-visible {
-    outline: 2px solid var(--accent);
-    border-radius: var(--radius);
-  }
-  .spot.on > :global(.mark) {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-  .way {
-    z-index: 2;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow: 0 0 0 1px var(--bg-sunk);
-  }
-  svg {
-    width: 15px;
-    height: 15px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .name {
-    position: absolute;
-    left: calc(100% + 5px);
-    width: max-content;
-    font-size: 0.8rem;
-    line-height: 18px;
-    color: var(--text-strong);
-    text-shadow:
-      0 0 3px var(--bg-sunk),
-      0 0 3px var(--bg-sunk),
-      0 1px 2px var(--bg-sunk);
-    pointer-events: none;
   }
 </style>

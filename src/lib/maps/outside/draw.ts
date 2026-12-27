@@ -10,17 +10,23 @@ import {
   BufferGeometry,
   Camera,
   Color,
+  DataArrayTexture,
   DoubleSide,
   FloatType,
   GLSL3,
   HalfFloatType,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   InstancedMesh,
+  LinearFilter,
+  Matrix3,
   Matrix4,
   Mesh,
   NearestFilter,
   PerspectiveCamera,
   PlaneGeometry,
   Points,
+  RedFormat,
   Scene,
   ShaderMaterial,
   UnsignedByteType,
@@ -29,8 +35,10 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import type { Vec } from "$lib/maps/star/vec";
-import { FOV, axes, type Orbit, type Outside } from "./model";
+import { inPlace, type Land } from "$lib/maps/star/land";
+import { INKED, type Relief, type soilOf } from "$lib/maps/star/relief";
+import { len, type Vec } from "$lib/maps/star/vec";
+import type { Look, Outside } from "./model";
 
 /** sRGB, 0 to 1. */
 export type Ink = [number, number, number];
@@ -50,62 +58,134 @@ void main() {
   gl_Position = projectionMatrix * v;
 }`,
   // The shapes carry no normals: each triangle's own is what a hologram needs.
-  // The ground's are shorter, down to nothing at its rim: that tells it apart
-  // in the next step, and by how much it shows.
-  fragmentShader: `in vec3 vWorld; in float vFar; out vec4 o;
-#ifdef GROUND
-uniform vec3 piece;
-#endif
+  fragmentShader: `in vec3 vWorld; in float vFar;
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 earth;
+uniform float shown;
 void main() {
-  float shows = 1.0;
-#ifdef GROUND
-  shows = 0.5 * (1.0 - smoothstep(0.5, 0.97, distance(vWorld.xy, piece.xy) / piece.z));
-  if (shows < 0.004) discard;
-#endif
-  o = vec4(normalize(cross(dFdx(vWorld), dFdy(vWorld))) * shows, vFar);
+  // It comes in grain by grain; twice the size, that is a fade.
+  if (shown < 1.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= shown) discard;
+  o = vec4(normalize(cross(dFdx(vWorld), dFdy(vWorld))), vFar);
+  earth = vec4(0.0);
+}`,
+};
+
+/** Steps along a side of the ground's squares, as it is drawn. */
+const STEPS = 192;
+// The ground around a place, out of its squares of heights (star/land.ts).
+// `p` is a point of the place's flat plane, in m. How high the ground is there
+// comes out the same from every square's triangles, so where two squares
+// meet or lie over each other there is nothing to see.
+const HEIGHTS = `
+uniform highp sampler2DArray heights;
+uniform float reach, squares, base;
+uniform vec3 down; // where the place is, from the body's middle, in its frame
+float of(vec2 p, float k) {
+  return textureLod(heights, vec3((p * exp2(k) / reach + 1.0) * 0.5, k), 0.0).r;
+}
+// Between two squares, the coarser one at the finer one's edge.
+float finest(vec2 p) {
+  float t = log2(reach / max(max(abs(p.x), abs(p.y)), 1e-3));
+  return clamp(floor(t) - 1.0 + smoothstep(0.0, 0.35, fract(t)), 0.0, squares - 1.0);
+}
+float height(vec2 p, float t) {
+  float k = floor(t), f = t - k;
+  float h = of(p, k);
+  return f > 0.0 ? mix(h, of(p, min(k + 1.0, squares - 1.0)), f) : h;
+}
+`;
+const EARTH = {
+  vertexShader: `in float square; out vec2 vP; out float vFar;
+${HEIGHTS}
+void main() {
+  vec2 p = position.xy * reach * exp2(-square);
+  float h = height(p, finest(p));
+  // As it is: a million metres and back would leave no centimetres.
+  vec3 way = down + vec3(p, 0.0);
+  float far = length(way);
+  float more = (dot(p, p) + 2.0 * dot(p, down.xy)) / (far + base);
+  float k = (h - more) / far;
+  vP = p;
+  vec4 v = viewMatrix * vec4(vec3(p, 0.0) * (1.0 + k) + down * k, 1.0);
+  vFar = -v.z;
+  gl_Position = projectionMatrix * v;
+}`,
+  fragmentShader: `in vec2 vP; in float vFar;
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 earth;
+${INKED}
+${HEIGHTS}
+uniform mat3 seen; // right, up and away, from the place's frame
+uniform vec3 eye;
+uniform vec3 middle; // of the body in the picture, and its radius, px
+uniform float r, radius, side, mpp, shown;
+uniform vec2 usual;
+void main() {
+  float cover = shown * (1.0 - smoothstep(0.6, 0.98, length(vP) / reach));
+  if (cover < 0.004) discard;
+  vec3 n = normalize(down + vec3(vP, 0.0));
+  float pixel = vFar * mpp / max(dot(n, normalize(eye - vec3(vP, 0.0))), 0.25);
+  float grain = 2.0 * reach / side;
+  float t = clamp(min(finest(vP), log2(grain / pixel)), 0.0, squares - 1.0);
+  float far = max(grain * exp2(-t), pixel);
+  vec2 slope = vec2(
+    height(vP + vec2(far, 0.0), t) - height(vP - vec2(far, 0.0), t),
+    height(vP + vec2(0.0, far), t) - height(vP - vec2(0.0, far), t)
+  ) / (2.0 * far);
+  vec3 tilt = vec3(raised(slope, far / radius), 0.0);
+  vec3 rough = normalize(n - tilt + n * dot(n, tilt));
+  float rise = clamp((base + height(vP, t) - radius - usual.x) / max(usual.y - usual.x, 1.0), 0.0, 1.0);
+  o = vec4(rough, vFar);
+  earth = vec4(inked(seen * n, seen * rough, rise, middle, r), cover);
 }`,
 };
 const QUAD = `out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const LOOK = `precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D t; uniform vec2 px; uniform float mpp; uniform vec3 sun; uniform vec3 dark, lit, line; uniform vec2 deep;
+uniform sampler2D t, soil; uniform vec2 px; uniform float mpp; uniform vec3 sun; uniform vec3 dark, lit, line; uniform vec2 deep;
 vec4 at(vec2 d) { return texture(t, vUv + d * px); }
 void main() {
   vec4 c = at(vec2(0.0));
   if (c.w == 0.0) { o = vec4(0.0); return; }
-  float shows = length(c.xyz);
-  c.xyz /= shows;
-  bool earth = shows < 0.75;
-  shows = earth ? shows * 2.0 : 1.0;
-  float ground = mpp * c.w; // metres a pixel covers here
+  vec4 earth = texture(soil, vUv);
+  bool ground = earth.a > 0.0;
+  float size = mpp * c.w; // metres a pixel covers here
   float edge = 0.0;
+  // The ground lies flat: how much farther it is from pixel to pixel.
+  vec2 lie = vec2(0.0);
   // The second difference of the depth: a slanted wall is no edge.
   for (int i = 0; i < 2; i++) {
     vec2 d = i == 0 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
     vec4 a = at(d), b = at(-d);
     if (a.w == 0.0 || b.w == 0.0) { edge = 1.0; continue; }
-    edge = max(edge, 0.7 * smoothstep(3.0, 12.0, abs(a.w + b.w - 2.0 * c.w) / ground));
-    edge = max(edge, 0.3 * smoothstep(0.9, 0.5, min(dot(c.xyz, normalize(a.xyz)), dot(c.xyz, normalize(b.xyz)))));
+    if (ground) { lie += d * (abs(a.w - c.w) < abs(b.w - c.w) ? a.w - c.w : c.w - b.w); continue; }
+    edge = max(edge, 0.7 * smoothstep(3.0, 12.0, abs(a.w + b.w - 2.0 * c.w) / size));
+    edge = max(edge, 0.3 * smoothstep(0.9, 0.5, min(dot(c.xyz, a.xyz), dot(c.xyz, b.xyz))));
   }
   // How shut in it is: what stands in front of it close by.
   float shut = 0.0;
   for (int r = 0; r < 4; r++) for (int d = 0; d < 8; d++) {
     float turn = float(d) * 0.785 + float(r) * 0.4, far = float(4 << r);
-    vec4 q = at(vec2(cos(turn), sin(turn)) * far);
+    vec2 to = vec2(cos(turn), sin(turn)) * far;
+    vec4 q = at(to);
     if (q.w == 0.0) continue;
-    float over = (c.w - q.w) / ground;
+    float over = (c.w + dot(lie, to) - q.w) / size;
     shut += smoothstep(1.0, 4.0, over) * (1.0 - smoothstep(far * 4.0, far * 10.0, over));
   }
   float open = 1.0 - 0.8 * shut / 32.0;
+  if (ground) {
+    // Inked already, like the globe it is a part of.
+    vec3 ink = earth.rgb * mix(1.0, open, 0.8);
+    o = vec4(mix(pow((ink + 0.055) / 1.055, vec3(2.4)), ink / 12.92, lessThan(ink, vec3(0.04045))), earth.a);
+    return;
+  }
   // From far off lines would fill whole surfaces.
-  float fine = 1.0 - 0.75 * smoothstep(1.0, 7.0, ground * 2.0);
+  float fine = 1.0 - 0.75 * smoothstep(1.0, 7.0, size * 2.0);
   float light = 0.10 + 0.80 * max(dot(c.xyz, sun), 0.0) + 0.10 * c.z;
   float haze = clamp((c.w - deep.x) / (deep.y - deep.x), 0.0, 1.0);
   vec3 ink = mix(dark, lit, clamp(light * open, 0.0, 1.0));
-  // The ground is there for the place to stand on: darker, with faint lines.
-  if (earth) { ink = mix(dark, ink, 0.24); edge *= 0.3; }
   ink = mix(ink, line, edge * fine * (1.0 - 0.45 * haze));
-  o = vec4(mix(ink, dark, 0.35 * haze), shows);
+  o = vec4(mix(ink, dark, 0.35 * haze), 1.0);
 }`;
 const SHOW = `precision highp float;
 in vec2 vUv; out vec4 o; uniform sampler2D t;
@@ -129,19 +209,41 @@ void main() {
 };
 /** A mark sits in its hangar, not on the wall: so far in (m) it still shows. */
 const SLACK = 70;
-const NEAR = 5;
+
+/** The ground of a body around a place, and how it is inked this time. */
+export interface Earth {
+  land: Land;
+  /** How low and how high the ground of that body usually is, m. */
+  usual: Relief["usual"];
+  soil: ReturnType<typeof soilOf>;
+  /** The body's middle in the picture's axes (right, up, away) and its
+   *  radius there, px. */
+  middle: Vec;
+  r: number;
+  /** How far it has come in, 0 to 1. */
+  shows: number;
+}
+
+/** The ground of one place on the graphics card. */
+interface Squares {
+  of: Land;
+  material: ShaderMaterial;
+  meshes: Mesh[];
+  heights: DataArrayTexture;
+}
 
 export class Hologram {
+  readonly canvas: HTMLCanvasElement;
   readonly #gl: WebGLRenderer;
   readonly #shapes = new Scene();
   readonly #quad = new Mesh(new PlaneGeometry(2, 2));
   readonly #flat = new Scene();
   readonly #still = new Camera();
-  readonly #camera = new PerspectiveCamera(FOV, 1, NEAR, 200_000);
-  readonly #depth = new WebGLRenderTarget(1, 1, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
+  readonly #camera = new PerspectiveCamera();
+  readonly #depth = new WebGLRenderTarget(1, 1, { count: 2, type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
   readonly #ink = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
-  readonly #solid = new ShaderMaterial({ glslVersion: GLSL3, ...SHAPES, side: DoubleSide });
-  readonly #earth = new ShaderMaterial({ glslVersion: GLSL3, ...SHAPES, side: DoubleSide, defines: { GROUND: "" }, uniforms: { piece: { value: new Vector3() } } });
+  readonly #solid = new ShaderMaterial({ glslVersion: GLSL3, ...SHAPES, side: DoubleSide, uniforms: { shown: { value: 1 } } });
+  #earth: Squares | null = null;
   readonly #look: ShaderMaterial;
   readonly #show: ShaderMaterial;
   #marks: { points: Points<BufferGeometry, ShaderMaterial>; scene: Scene; out: WebGLRenderTarget; n: number } | null = null;
@@ -150,6 +252,9 @@ export class Hologram {
   #gone = false;
 
   constructor(canvas: HTMLCanvasElement, inks: Inks) {
+    this.canvas = canvas;
+    // What the ground is inked like needs no more than a screen does.
+    this.#depth.textures[1].type = UnsignedByteType;
     this.#gl = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "high-performance" });
     this.#gl.autoClear = false;
     this.#gl.setClearColor(0, 0);
@@ -160,7 +265,8 @@ export class Hologram {
       fragmentShader: LOOK,
       depthTest: false,
       uniforms: {
-        t: { value: this.#depth.texture },
+        t: { value: this.#depth.textures[0] },
+        soil: { value: this.#depth.textures[1] },
         px: { value: new Vector2() },
         mpp: { value: 1 },
         sun: { value: new Vector3() },
@@ -186,8 +292,7 @@ export class Hologram {
       const few = s.corners.length / 3 < 65536;
       g.setIndex(new BufferAttribute(few ? Uint16Array.from(s.indices) : s.indices, 1));
       const n = s.parts.length / 12;
-      const mesh = new InstancedMesh(g, s.ground ? this.#earth : this.#solid, n);
-      if (s.ground) this.#earth.uniforms.piece.value.set(s.low[0] + s.size[0] / 2, s.low[1] + s.size[1] / 2, s.size[0] / 2);
+      const mesh = new InstancedMesh(g, this.#solid, n);
       mesh.frustumCulled = false;
       box.makeScale(...s.size).setPosition(...s.low);
       for (let i = 0; i < n; i++) {
@@ -216,6 +321,63 @@ export class Hologram {
     this.#marks = { points, scene, n: marks.length, out: new WebGLRenderTarget(marks.length, 1, { type: UnsignedByteType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false }) };
   }
 
+  /** The shapes go, the ground stays. */
+  clear() {
+    this.#drop();
+  }
+
+  /** The ground around the place, instead of another's; `null`: none. */
+  #ground(land: Land | null): Squares | null {
+    if (this.#earth?.of === land) return this.#earth;
+    if (this.#earth) {
+      for (const m of this.#earth.meshes) {
+        this.#shapes.remove(m);
+        m.geometry.dispose();
+      }
+      this.#earth.material.dispose();
+      this.#earth.heights.dispose();
+      this.#earth = null;
+    }
+    if (!land) return null;
+    const [squares, each] = [land.spans.length, land.side * land.side];
+    const metres = new Float32Array(squares * each);
+    land.spans.forEach(([low, high], k) => {
+      const step = (high - low) / 65535;
+      for (let i = k * each; i < (k + 1) * each; i++) metres[i] = low + land.heights[i] * step;
+    });
+    const heights = new DataArrayTexture(metres, land.side, land.side, squares);
+    heights.format = RedFormat;
+    heights.type = FloatType;
+    heights.minFilter = heights.magFilter = LinearFilter;
+    heights.needsUpdate = true;
+    const down = inPlace(land, land.at);
+    const uniforms: Record<string, { value: unknown }> = {
+      heights: { value: heights },
+      reach: { value: land.reach },
+      squares: { value: squares },
+      side: { value: land.side },
+      base: { value: len(land.at) },
+      radius: { value: land.radius },
+      down: { value: new Vector3(...down) },
+      seen: { value: new Matrix3() },
+      eye: { value: new Vector3() },
+      middle: { value: new Vector3() },
+      usual: { value: new Vector2() },
+    };
+    for (const name of ["r", "mpp", "shown", "raise", "round_"]) uniforms[name] = { value: 1 };
+    for (const name of ["dark", "land", "bright"]) uniforms[name] = { value: new Vector3() };
+    const material = new ShaderMaterial({ glslVersion: GLSL3, ...EARTH, side: DoubleSide, uniforms });
+    const mesh = (hole: boolean, of: number[]) => {
+      const m = new Mesh(square(hole, of), material);
+      m.frustumCulled = false;
+      this.#shapes.add(m);
+      return m;
+    };
+    const wide = Array.from({ length: squares - 1 }, (_, k) => k);
+    const meshes = [...(wide.length ? [mesh(true, wide)] : []), mesh(false, [squares - 1])];
+    return (this.#earth = { of: land, material, meshes, heights });
+  }
+
   resize(w: number, h: number, dpr: number) {
     // Setting a size makes the canvas anew, even the same one.
     if (this.#size.w === w && this.#size.h === h && this.#size.dpr === dpr) return;
@@ -230,22 +392,41 @@ export class Hologram {
     this.#depth.setSize(fw, fh);
     this.#ink.setSize(fw, fh);
     this.#look.uniforms.px.value.set(1 / fw, 1 / fh);
-    this.#look.uniforms.mpp.value = (2 * Math.tan((FOV * Math.PI) / 360)) / fh;
   }
 
-  /** `middle`: where the orbit's middle is on the canvas, px. */
-  draw(orbit: Orbit, middle: [number, number]) {
+  /** `shows`: how far the place's shapes have come in, 0 to 1. */
+  draw(look: Look, earth: Earth | null = null, shows = 1) {
     if (this.#gone) return;
-    const { w, h } = this.#size;
-    const [right, up, towards] = axes(orbit);
+    const { w, h, dpr } = this.#size;
+    const [right, up, towards] = look.axes;
     const camera = this.#camera;
+    camera.fov = (Math.atan(h / 2 / look.focal) * 360) / Math.PI;
     camera.aspect = w / h;
-    camera.setViewOffset(w, h, w / 2 - middle[0], h / 2 - middle[1], w, h);
-    camera.position.set(...(orbit.c.map((x, i) => x + towards[i] * orbit.d) as Vec));
-    camera.up.set(...up);
-    camera.lookAt(...orbit.c);
+    [camera.near, camera.far] = look.depth;
+    camera.setViewOffset(w, h, w / 2 - look.middle[0], h / 2 - look.middle[1], w, h);
+    camera.position.set(...look.eye);
+    camera.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(...right), new Vector3(...up), new Vector3(...towards)));
     camera.updateMatrixWorld();
+    this.#solid.uniforms.shown.value = shows;
+    const ground = this.#ground(earth?.land ?? null);
+    if (ground && earth) {
+      const { soil, usual } = earth;
+      const u = ground.material.uniforms;
+      // Row by row: right, up and away.
+      u.seen.value.set(...right, ...up, ...towards.map((x) => -x));
+      u.eye.value.set(...look.eye);
+      u.middle.value.set(...earth.middle);
+      u.r.value = earth.r;
+      // As the globe has it, which is not drawn at twice the size.
+      u.mpp.value = 1 / (look.focal * dpr);
+      u.shown.value = earth.shows;
+      u.usual.value.set(...usual);
+      u.raise.value = soil.raise;
+      u.round_.value = soil.round_;
+      for (const ink of ["dark", "land", "bright"] as const) u[ink].value.set(...soil[ink]);
+    }
     const u = this.#look.uniforms;
+    u.mpp.value = 1 / ((look.focal * this.#depth.height) / h);
     u.sun.value.set(...([0, 1, 2].map((i) => right[i] * -0.45 + up[i] * 0.75 + towards[i] * 0.5) as Vec)).normalize();
     const { middle: m, radius } = this.#place;
     const far = Math.hypot(...m.map((x, i) => x - camera.position.getComponent(i)));
@@ -278,7 +459,8 @@ export class Hologram {
   }
 
   #drop() {
-    for (const mesh of [...this.#shapes.children] as InstancedMesh[]) {
+    // The ground is in the same scene, and stays.
+    for (const mesh of this.#shapes.children.filter((m) => m instanceof InstancedMesh)) {
       mesh.geometry.dispose();
       mesh.dispose();
       this.#shapes.remove(mesh);
@@ -291,11 +473,39 @@ export class Hologram {
   dispose() {
     this.#gone = true;
     this.#drop();
-    for (const x of [this.#depth, this.#ink, this.#solid, this.#earth, this.#look, this.#show, this.#quad.geometry]) x.dispose();
+    this.#ground(null);
+    for (const x of [this.#depth, this.#ink, this.#solid, this.#look, this.#show, this.#quad.geometry]) x.dispose();
     this.#gl.dispose();
     // A browser only holds so many; the next place wants its own.
     this.#gl.forceContextLoss();
   }
+}
+
+/** A square of triangles from -1 to 1, one for each of the ground's squares in
+ *  `of`; with a hole where the next finer one lies. */
+function square(hole: boolean, of: number[]): InstancedBufferGeometry {
+  const g = new InstancedBufferGeometry();
+  const wide = STEPS + 1;
+  const points = new Float32Array(wide * wide * 3);
+  for (let i = 0; i < wide * wide; i++) {
+    points[i * 3] = ((i % wide) / STEPS) * 2 - 1;
+    points[i * 3 + 1] = (Math.floor(i / wide) / STEPS) * 2 - 1;
+  }
+  // It goes a little under the finer one, so no gap shows between them.
+  const [from, to] = [STEPS / 4 + 2, (STEPS * 3) / 4 - 2];
+  const corners: number[] = [];
+  for (let y = 0; y < STEPS; y++) {
+    for (let x = 0; x < STEPS; x++) {
+      if (hole && x >= from && x < to && y >= from && y < to) continue;
+      const a = y * wide + x;
+      corners.push(a, a + 1, a + wide + 1, a, a + wide + 1, a + wide);
+    }
+  }
+  g.setAttribute("position", new BufferAttribute(points, 3));
+  g.setIndex(corners);
+  g.setAttribute("square", new InstancedBufferAttribute(new Float32Array(of), 1));
+  g.instanceCount = of.length;
+  return g;
 }
 
 /** A CSS colour (any the browser knows, `color-mix` too) as numbers. */

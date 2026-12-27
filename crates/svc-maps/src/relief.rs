@@ -9,14 +9,11 @@ use serde::{Deserialize, Serialize};
 
 /// Raise it when a relief would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const RELIEF_REV: u32 = 1;
+pub const RELIEF_REV: u32 = 2;
 
 /// Heights around the body, and from pole to pole.
-const WIDE: usize = 2048;
+const WIDE: usize = 4096;
 const HIGH: usize = WIDE / 2;
-/// Each height is the mean of this many by as many: single points of rough
-/// ground would be noise.
-const FINE: usize = 2;
 /// So much of the ground is lower than `low`, and higher than `high`: one
 /// deep crater must not make the rest of a body all one shade.
 const BEYOND: f64 = 0.02;
@@ -79,15 +76,11 @@ fn way(x: f64, y: f64) -> [f64; 3] {
 }
 
 fn relief(radius: f64, height: impl Fn([f64; 3]) -> f64 + Sync) -> Relief {
-    let part = |k: usize| (k as f64 + 0.5) / FINE as f64;
     let metres: Vec<f64> = (0..WIDE * HIGH)
         .into_par_iter()
         .map(|i| {
             let (x, y) = ((i % WIDE) as f64, (i / WIDE) as f64);
-            let sum: f64 = (0..FINE * FINE)
-                .map(|k| height(way(x + part(k % FINE), y + part(k / FINE))))
-                .sum();
-            sum / (FINE * FINE) as f64
+            height(way(x + 0.5, y + 0.5))
         })
         .collect();
     let (floor, ceiling) =

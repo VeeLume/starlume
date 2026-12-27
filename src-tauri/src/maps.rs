@@ -86,8 +86,6 @@ pub struct OutsideView {
     pub spots: Vec<OutsideSpot>,
     pub middle: [f32; 3],
     pub radius: f32,
-    /// Which of the shapes is the ground it stands on.
-    pub ground: Option<u32>,
 }
 
 /// What a star map entry (`place`) looks like from outside. The first look at
@@ -106,7 +104,6 @@ pub(crate) async fn map_outside(
         spots: outside.spots.clone(),
         middle: outside.middle,
         radius: outside.radius,
-        ground: outside.ground,
     })
 }
 
@@ -199,6 +196,42 @@ pub(crate) async fn map_relief(
     .await
     .map_err(|e| AppError::Internal(e.to_string()))??;
     Ok(RawBytes(relief.map_or_else(Vec::new, |r| r.packed())))
+}
+
+/// The ground around a place ([`Land::packed`](svc_maps::Land::packed)); no
+/// bytes for one that stands on none. `place` is its star map entry. The
+/// first look at one in a build reads the game files for some seconds, shown
+/// as an activity.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_land(
+    app: AppHandle,
+    channel: String,
+    place: String,
+) -> Result<RawBytes, AppError> {
+    let install = install_for(&app, &channel).await?;
+    let data = app.state::<AppState>().data.clone();
+    let cooked = cooked_for(&app, &channel).await?;
+    let land = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(held) = data.land(&install, &place) {
+            return Ok(held);
+        }
+        let map = cooked.star_map().map;
+        let entry = (map.systems.into_iter())
+            .flat_map(|s| s.places)
+            .find(|p| p.id == place);
+        let (name, maps) = entry.map_or((place.clone(), vec![]), |p| (p.name, p.maps));
+        let _activity = Activity::start(
+            &app,
+            ActivityKind::Map,
+            Some(&install.channel_key),
+            format!("Reading {name}"),
+        );
+        data.build_land(&install, &place, &maps, cooked.ships.travel.bodies())
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(RawBytes(land.map_or_else(Vec::new, |l| l.packed())))
 }
 
 /// Every body and place of every system.

@@ -87,6 +87,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         maps::map_outside,
         maps::map_outside_data,
         maps::map_relief,
+        maps::map_land,
         maps::star_map,
         maps::star_places,
         maps::star_services,

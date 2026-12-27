@@ -7,13 +7,16 @@ import { listen } from "@tauri-apps/api/event";
 import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
 import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
+import { landOf, type Land } from "$lib/maps/star/land";
 import { reliefOf, type Relief } from "$lib/maps/star/relief";
 import { dataStore } from "./data.svelte";
 import { refreshPrices } from "./itemCatalog.svelte";
 
 const HELD = 4;
-/** Of four megabytes each. */
-const RELIEFS = 3;
+/** Of sixteen megabytes each. */
+const RELIEFS = 2;
+/** Of six. */
+const LANDS = 2;
 
 let _sites = $state.raw<MapSiteView[]>([]);
 /** By place, the last one asked for at the end. Raw: replaced, never edited. */
@@ -34,6 +37,11 @@ let _reliefs = $state.raw<[string, Relief | null][]>([]);
 /** The build they are of, and what is being read. */
 let _reliefFrom = "";
 const _reliefAsked = new Set<string>();
+
+/** The ground around the places zoomed in on last, the same way. */
+let _lands = $state.raw<[string, Land | null][]>([]);
+let _landFrom = "";
+const _landAsked = new Set<string>();
 
 let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
@@ -75,6 +83,9 @@ export const mapStore = {
   outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
   /** A body's ground; `undefined` until it is read, `null` without any. */
   relief: (id: string): Relief | null | undefined => _reliefs.find(([k]) => k === id)?.[1],
+  /** The ground around a place; `undefined` until it is read, `null` for one
+   *  that stands on none. */
+  land: (id: string): Land | null | undefined => _lands.find(([k]) => k === id)?.[1],
   get outsideError() {
     return _outsideError;
   },
@@ -219,4 +230,31 @@ export async function loadRelief(channel: string, id: string): Promise<void> {
   // Raw bytes, whatever the generated type says (`RawBytes`).
   const relief = result.status === "ok" ? reliefOf(result.data as unknown as ArrayBuffer) : null;
   _reliefs = [..._reliefs, [id, relief] as [string, Relief | null]].slice(-RELIEFS);
+}
+
+/** Read the ground around a place, unless it is held; the first time in a
+ *  build this takes a few seconds. One whose ground cannot be read counts as
+ *  standing on none: it is looked at by itself then. */
+export async function loadLand(channel: string, id: string): Promise<Land | null> {
+  const from = buildOf(channel);
+  if (from !== _landFrom) {
+    _landFrom = from;
+    _lands = [];
+    _landAsked.clear();
+  }
+  const held = _lands.find(([k]) => k === id);
+  if (held) {
+    _lands = [..._lands.filter((l) => l !== held), held];
+    return held[1];
+  }
+  if (_landAsked.has(id)) return null;
+  _landAsked.add(id);
+  const result = await commands.mapLand(channel, id);
+  if (from !== _landFrom) return null;
+  _landAsked.delete(id);
+  if (result.status === "error") console.warn(`no ground around ${id}: ${result.error.message}`);
+  // Raw bytes, whatever the generated type says (`RawBytes`).
+  const land = result.status === "ok" ? landOf(result.data as unknown as ArrayBuffer) : null;
+  _lands = [..._lands, [id, land] as [string, Land | null]].slice(-LANDS);
+  return land;
 }

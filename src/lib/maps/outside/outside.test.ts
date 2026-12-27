@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapSiteView, OutsideSpot } from "$lib/bindings";
-import { axes, between, closer, marksOf, named, near, nearest, outsideOf, project, rowsOf, shifted, tilts, whole, type Orbit } from "./model";
+import { axes, between, closer, marksOf, named, near, nearest, outsideOf, project, rowsOf, shifted, whole, type Orbit } from "./model";
 
 const free = { w: 900, h: 700 };
 const place = { middle: [100, -50, 20] as [number, number, number], radius: 1000 };
@@ -14,12 +14,10 @@ describe("the shapes", () => {
     new Float32Array(data, 24, 36).set([...Array(36).keys()]);
     new Uint16Array(data, 24 + 144, 21).set([...Array(21).keys()]);
     const box = { low: [0, 0, 0] as [number, number, number], size: [1, 1, 1] as [number, number, number] };
-    const o = outsideOf({ ...place, ground: 1, spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
+    const o = outsideOf({ ...place, spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
     expect([...o.shapes[1].indices]).toEqual([2, 1, 0]);
     expect(o.shapes[1].parts.length).toBe(24);
     expect(o.shapes[1].parts[0]).toBe(12);
-    expect(o.shapes.map((s) => s.ground)).toEqual([false, true]);
-    expect(o.grounded).toBe(true);
     expect([...o.shapes[1].corners]).toEqual([...Array(12).keys()].map((i) => i + 9));
   });
 });
@@ -62,13 +60,11 @@ describe("the camera", () => {
     const far = shifted(start, 1e6, 0, free.h, place);
     expect(Math.hypot(...far.c.map((x, i) => x - place.middle[i]))).toBeCloseTo(place.radius);
   });
-  it("comes close to a shelter and stays over its ground", () => {
+  it("comes close to a shelter", () => {
     const shelter = { ...place, radius: 50 };
     const all = whole(shelter, free);
     expect(nearest(shelter)).toBeLessThan(all.d / 4);
     expect(near(all, [100, -20, 20], shelter).d).toBeLessThan(all.d);
-    expect(tilts({ grounded: true })[0]).toBeGreaterThan(0);
-    expect(tilts({ grounded: false })[0]).toBeLessThan(0);
   });
   it("turns the short way", () => {
     const a: Orbit = { ...start, yaw: 350 };

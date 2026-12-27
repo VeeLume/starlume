@@ -10,6 +10,8 @@ export interface View {
   /** Degrees; pitch 90 looks straight down. */
   yaw: number;
   pitch: number;
+  /** Turned in the picture's own plane; only down at a place (stand.ts). */
+  roll?: number;
 }
 /** The part of the picture that nothing covers, px. */
 export interface Size {
@@ -24,15 +26,24 @@ export const NEAR = EYE * 0.6;
 /** Every map opens turned the same way, so a place is where you last saw it. */
 const OPEN = { yaw: -30, pitch: 52 };
 
+type Turn = Pick<View, "yaw" | "pitch" | "roll">;
 /** Into the camera's axes: right, up, away. */
-export function turner(v: Pick<View, "yaw" | "pitch">): (p: Vec) => Vec {
+export function turner(v: Turn): (p: Vec) => Vec {
   const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
   const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  const [cr, sr] = [Math.cos((v.roll ?? 0) * RAD), Math.sin((v.roll ?? 0) * RAD)];
   return (p) => {
     const x = p[0] * a - p[1] * b;
     const y = p[0] * b + p[1] * a;
-    return [x, y * sp + p[2] * cp, y * cp - p[2] * sp];
+    const up = y * sp + p[2] * cp;
+    return [x * cr + up * sr, up * cr - x * sr, y * cp - p[2] * sp];
   };
+}
+/** Those axes themselves. */
+export function axesOf(v: Turn): [Vec, Vec, Vec] {
+  const turn = turner(v);
+  const [x, y, z] = [turn([1, 0, 0]), turn([0, 1, 0]), turn([0, 0, 1])];
+  return [0, 1, 2].map((i): Vec => [x[i], y[i], z[i]]) as [Vec, Vec, Vec];
 }
 
 /** A body's symbol, px: small ones stay visible, big ones stay apart. */

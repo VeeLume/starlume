@@ -5,8 +5,8 @@
 // map (`project` in scene.ts), so a place stands where its ground is.
 
 import type { Inks } from "../paint";
-import { EYE, NEAR } from "./camera";
-import { RAD, clamp, type Vec } from "./vec";
+import { EYE, NEAR, axesOf, type View } from "./camera";
+import { clamp, ramp, type Vec } from "./vec";
 
 export interface Relief {
   /** Heights around the body, and from its north pole to the south one. */
@@ -34,16 +34,20 @@ export function reliefOf(bytes: ArrayBuffer): Relief | null {
   return { wide, high, radius, floor, ceiling, usual: [low, top], steep, heights };
 }
 
+/** So many steps around a body is how fine its steepness is measured: rough
+ *  ground is the steeper the closer one looks. */
+const AROUND = 2048;
 /** The root mean square slope, in steps of height per radius. Of the middle
- *  latitudes, from every fourth height: that says enough. */
+ *  latitudes, from every so many heights: that says enough. */
 function steepness(heights: Uint16Array, wide: number, high: number): number {
-  const angle = (2 * Math.PI) / wide;
+  const by = Math.max(1, Math.round(wide / AROUND));
+  const angle = (2 * Math.PI * by) / wide;
   let [sum, count] = [0, 0];
-  for (let y = high >> 2; y < (high * 3) >> 2; y += 4) {
+  for (let y = high >> 2; y < (high * 3) >> 2; y += 4 * by) {
     const across = angle * Math.sin(((y + 0.5) / high) * Math.PI);
-    for (let x = 0; x < wide - 1; x += 4) {
+    for (let x = 0; x < wide - by; x += 4 * by) {
       const i = y * wide + x;
-      sum += ((heights[i + 1] - heights[i]) / across) ** 2 + ((heights[i + wide] - heights[i]) / angle) ** 2;
+      sum += ((heights[i + by] - heights[i]) / across) ** 2 + ((heights[i + wide * by] - heights[i]) / angle) ** 2;
       count++;
     }
   }
@@ -56,7 +60,7 @@ export interface Globe {
   /** Its middle in the camera's axes (right, up, away) and its radius, px. */
   middle: Vec;
   r: number;
-  view: { yaw: number; pitch: number };
+  view: Pick<View, "yaw" | "pitch" | "roll">;
   /** The picture, and where the camera looks in it, px. */
   w: number;
   h: number;
@@ -66,6 +70,50 @@ export interface Globe {
   /** How much of the hue its ground has, percent. */
   strong: number;
   air: boolean;
+}
+
+/** How ground is inked, for the globe and for what lies around a place on it
+ *  (outside/draw.ts): both have to look the same where one becomes the other.
+ *  All ways are in the camera's axes. */
+export const INKED = `
+uniform float raise;
+uniform vec3 dark, land, bright;
+uniform float round_;
+const float PI = 3.141592653589793;
+// A slope as it is shown, seen in steps this wide (radians of the body).
+// From far off a real mountain is flat: raised, the more the farther. On the
+// ground it is as steep as it is.
+vec2 raised(vec2 slope, float wide) {
+  slope *= max(1.0, raise * pow(wide * ${AROUND.toFixed(1)} / (2.0 * PI), 0.6));
+  // A cliff is no brighter than a steep slope.
+  return slope / sqrt(1.0 + dot(slope, slope));
+}
+// n is up there, rough the slope's own up, rise how high it is, 0 to 1.
+vec3 inked(vec3 n, vec3 rough, float rise, vec3 middle, float r) {
+  vec3 sun = normalize(vec3(-0.6, 0.62, -0.5));
+  float lit = dot(rough, sun) - dot(n, sun);
+  float tone = 0.2 + 0.36 * rise + 0.62 * lit;
+  vec3 ink = mix(dark, land, clamp(tone, 0.05, 1.0));
+  ink = mix(ink, bright, clamp(tone - 1.0, 0.0, 0.4));
+  // A ball is darker towards its edge.
+  vec3 far = middle + vec3(0.0, 0.0, ${EYE.toFixed(1)});
+  float flat_ = sqrt(max(1.0 - r * r / dot(far, far), 0.1));
+  float shade = length(n.xy / flat_ - vec2(-0.28, 0.4)) / 1.56;
+  ink = mix(ink, bright, 0.1 * round_ * (1.0 - smoothstep(0.0, 0.38, shade)));
+  return mix(ink, dark, round_ * (0.5 * smoothstep(0.38, 0.8, shade) + 0.34 * smoothstep(0.8, 1.0, shade)));
+}`;
+/** What `inked` needs to know of a body, by its uniforms' names; `r`: its
+ *  radius in the picture, px. */
+export function soilOf(relief: Pick<Relief, "steep">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks) {
+  return {
+    // A flat moon shows its hills, a rough planet is not all noise.
+    raise: clamp(0.3 / relief.steep, 2, 16),
+    dark: rgb(inks.clear(100, "--bg-sunk")),
+    land: rgb(inks.dim(100, hue, strong)),
+    bright: rgb(inks.clear(100, "--text-strong")),
+    // Close to the ground there is no ball to be seen any more.
+    round_: 1 - ramp(Math.log(r), Math.log(2500), Math.log(20000)),
+  };
 }
 
 const EVERYWHERE = `#version 300 es
@@ -81,13 +129,12 @@ uniform vec2 look;
 uniform float dpr;
 uniform float radius;
 uniform vec2 usual;
-uniform float raise;
-uniform vec3 dark, land, bright, glow;
+uniform vec3 glow;
 uniform float air;
 out vec4 o;
+${INKED}
 const float EYE = ${EYE.toFixed(1)};
 const float NEAR = ${NEAR.toFixed(1)};
-const float PI = 3.141592653589793;
 
 float height(vec3 d, float lod) {
   return textureLod(heights, vec2(atan(d.y, d.x) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI), lod).r;
@@ -135,36 +182,23 @@ void main() {
     height(normalize(d + east * far), lod) - height(normalize(d - east * far), lod),
     height(normalize(d + north * far), lod) - height(normalize(d - north * far), lod)
   ) / (2.0 * far * radius);
-  // From this far a real mountain is flat: raised, the more the farther.
-  slope *= raise * pow(far / grain, 0.6);
-  // A cliff is no brighter than a steep slope.
-  slope /= sqrt(1.0 + dot(slope, slope));
+  slope = raised(slope, far);
   vec3 rough = turn * normalize(d - east * slope.x - north * slope.y);
-  vec3 sun = normalize(vec3(-0.6, 0.62, -0.5));
-  float lit = dot(rough, sun) - dot(n, sun);
   float rise = clamp((height(d, lod) - usual.x) / max(usual.y - usual.x, 1.0), 0.0, 1.0);
-
-  float tone = LOW + RISE * rise + LIT * lit;
-  vec3 ink = mix(dark, land, clamp(tone, 0.05, 1.0));
-  ink = mix(ink, bright, clamp(tone - 1.0, 0.0, 0.4));
-  // Darker towards the edge.
-  float flat_ = sqrt(max(1.0 - r * r / dot(middle + vec3(0.0, 0.0, EYE), middle + vec3(0.0, 0.0, EYE)), 0.1));
-  float shade = length(n.xy / flat_ - vec2(-0.28, 0.4)) / 1.56;
-  ink = mix(ink, bright, 0.1 * (1.0 - smoothstep(0.0, 0.38, shade)));
-  ink = mix(ink, dark, 0.5 * smoothstep(0.38, 0.8, shade) + 0.34 * smoothstep(0.8, 1.0, shade));
+  vec3 ink = inked(n, rough, rise, middle, r);
   float whole = clamp((1.0 - out_) * r * k * dpr + 0.5, 0.0, 1.0);
   o = vec4(ink * whole, whole);
-}`
-  .replace("LOW", "0.2")
-  .replace("RISE", "0.36")
-  .replace("LIT", "0.62");
+}`;
 
 /** The camera's axes as the shader takes them, column by column. */
-function columns({ yaw, pitch }: Globe["view"]): number[] {
-  const [a, b] = [Math.cos(yaw * RAD), Math.sin(yaw * RAD)];
-  const [sp, cp] = [Math.sin(pitch * RAD), Math.cos(pitch * RAD)];
-  return [a, b * sp, b * cp, -b, a * sp, a * cp, 0, cp, -sp];
+function columns(view: Globe["view"]): number[] {
+  const [right, up, away] = axesOf(view);
+  return [0, 1, 2].flatMap((i) => [right[i], up[i], away[i]]);
 }
+
+/** Larger than this (px) one is so close to the ground that it is all around,
+ *  and the squares around a place cover the picture. */
+export const DEEP = 2e5;
 
 export class ReliefPainter {
   readonly canvas = document.createElement("canvas");
@@ -233,13 +267,12 @@ export class ReliefPainter {
     gl.uniform1f(at("dpr"), g.dpr);
     gl.uniform1f(at("radius"), g.relief.radius);
     gl.uniform2f(at("usual"), ...g.relief.usual);
-    // A flat moon shows its hills, a rough planet is not all noise.
-    gl.uniform1f(at("raise"), clamp(0.3 / g.relief.steep, 2, 16));
-    gl.uniform3f(at("dark"), ...this.#rgb(inks.clear(100, "--bg-sunk")));
-    gl.uniform3f(at("land"), ...this.#rgb(inks.dim(100, g.hue, g.strong)));
-    gl.uniform3f(at("bright"), ...this.#rgb(inks.clear(100, "--text-strong")));
-    gl.uniform3f(at("glow"), ...this.#rgb(inks.clear(100, g.hue)));
-    gl.uniform1f(at("air"), g.air ? 1 : 0);
+    const soil = soilOf(g.relief, g.hue, g.strong, g.r, this.rgb, inks);
+    gl.uniform1f(at("raise"), soil.raise);
+    gl.uniform1f(at("round_"), soil.round_);
+    for (const ink of ["dark", "land", "bright"] as const) gl.uniform3f(at(ink), ...soil[ink]);
+    gl.uniform3f(at("glow"), ...this.rgb(inks.clear(100, g.hue)));
+    gl.uniform1f(at("air"), g.air ? 1 - ramp(Math.log(g.r), Math.log(2e4), Math.log(DEEP)) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -259,7 +292,7 @@ export class ReliefPainter {
   }
 
   /** An ink as numbers, 0 to 1: painted once and read back. */
-  #rgb(ink: string): [number, number, number] {
+  readonly rgb = (ink: string): Vec => {
     let rgb = this.#inks.get(ink);
     if (!rgb) {
       const dot = this.#dot!;
@@ -270,7 +303,7 @@ export class ReliefPainter {
       this.#inks.set(ink, (rgb = [r / 255, g / 255, b / 255]));
     }
     return rgb;
-  }
+  };
 
   /** Gives the graphics card its memory back. */
   free(): void {

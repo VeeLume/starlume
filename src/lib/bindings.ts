@@ -759,6 +759,20 @@ async mapRelief(channel: string, body: string) : Promise<Result<RawBytes, AppErr
 }
 },
 /**
+ * The ground around a place ([`Land::packed`](svc_maps::Land::packed)); no
+ * bytes for one that stands on none. `place` is its star map entry. The
+ * first look at one in a build reads the game files for some seconds, shown
+ * as an activity.
+ */
+async mapLand(channel: string, place: string) : Promise<Result<RawBytes, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_land", { channel, place }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every body and place of every system.
  */
 async starMap(channel: string) : Promise<Result<StarMap, AppError>> {
@@ -4348,11 +4362,7 @@ map: string | null; at: [number, number, number] }
  * A place from outside. The shapes themselves are bytes
  * ([`map_outside_data`]); this says what lies where in them.
  */
-export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number; 
-/**
- * Which of the shapes is the ground it stands on.
- */
-ground: number | null }
+export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number }
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
