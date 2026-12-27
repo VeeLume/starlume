@@ -106,7 +106,9 @@ impl PlaceKind {
     fn of(kind: &LocationKind) -> Self {
         match kind {
             LocationKind::Planet | LocationKind::Moon => Self::Body,
-            LocationKind::Outpost | LocationKind::OutpostInvalidQt => Self::Outpost,
+            LocationKind::Outpost
+            | LocationKind::OutpostInvalidQt
+            | LocationKind::OutpostOnInteraction => Self::Outpost,
             _ => Self::Other,
         }
     }

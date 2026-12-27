@@ -140,7 +140,9 @@ pub(crate) fn build_loot(
             .or_else(|| {
                 matches!(
                     location.kind,
-                    LocationKind::Outpost | LocationKind::OutpostInvalidQt
+                    LocationKind::Outpost
+                        | LocationKind::OutpostInvalidQt
+                        | LocationKind::OutpostOnInteraction
                 )
                 .then_some("Unnamed outpost")
             })

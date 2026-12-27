@@ -8,33 +8,17 @@
 //!   cargo test -p mod-ships --test real_ships -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use std::time::Instant;
 
 use mod_ships::{LoadoutInput, Mode, PowerInput, Slot, System, candidates, ships, slots, view};
 use svc_data::ships::{Loadout, RecordCollection};
-use svc_data::{CookedData, DataService, InstallRef, Recipes};
-
-/// The install under test. A patched p4k is another build: a fixed id keeps
-/// answering with the game the cache was first made from.
-fn install() -> InstallRef {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let patched = std::fs::metadata(&p4k)
-        .and_then(|m| m.modified())
-        .expect("read the p4k's date")
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("a date after 1970")
-        .as_secs();
-    InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: format!("real-test-{patched}"),
-        version: "real-test".into(),
-    }
-}
+use svc_data::{CookedData, DataService, Recipes};
 
 fn cooked() -> std::sync::Arc<CookedData> {
-    let install = install();
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
@@ -119,11 +103,11 @@ fn centaurus_stock_slots() {
     assert!(systems.contains(&System::Coolers));
     assert!(systems.contains(&System::Shields));
     eprintln!(
-        "index: {} vehicles, {} containers, {} profiles, {} axes",
+        "index: {} vehicles, {} containers, {} profiles, {} hulls",
         cooked.ships.vehicles.len(),
         cooked.ships.containers.len(),
         cooked.ships.profiles.len(),
-        cooked.ships.axes.len()
+        cooked.ships.frames.len()
     );
 
     // The page's view, stock, power-on in SCM then NAV (spviewer, LIVE
@@ -1202,13 +1186,49 @@ fn every_ship_takes_its_free_pips() {
     );
 }
 
+/// Whatever flies has thrust every way: a 0 in one direction means the data
+/// was read wrongly (60 ships had no strafe before sc-holotable v0.72.1).
+#[test]
+#[ignore = "needs a real Data.p4k"]
+fn every_ship_moves_every_way() {
+    let cooked = cooked();
+    let (mut flying, mut stuck) = (0, Vec::new());
+    for row in ships(&cooked) {
+        let input = LoadoutInput {
+            ship: row.guid.clone(),
+            edits: Vec::new(),
+        };
+        let power = PowerInput::default();
+        let Ok(v) = view(&cooked, &Recipes::default(), &input, &power) else {
+            continue;
+        };
+        let Some(f) = v.summary.flight else { continue };
+        flying += 1;
+        for (how, a) in [("", f.acceleration), ("boosted ", f.acceleration_boosted)] {
+            let six = a.map(|a| [a.forward, a.backward, a.left, a.right, a.up, a.down]);
+            if !six.is_some_and(|s| s.iter().all(|g| *g > 0.0 && *g < 40.0)) {
+                stuck.push(format!("{} {how}{six:?}", row.name));
+            }
+        }
+        if ["Gladius", "Cutlass Black", "Terrapin", "Reliant Kore"]
+            .iter()
+            .any(|n| row.name.ends_with(n))
+        {
+            eprintln!("{}: {:.2?}", row.name, f.acceleration);
+        }
+    }
+    eprintln!("{flying} ships fly");
+    assert!(flying > 200);
+    assert!(stuck.is_empty(), "{stuck:#?}");
+}
+
 /// A part marked crafted moves the page's figures, per port: a shield
 /// crafted at Q1000 adds its own capacity gain and no more, a plant its
 /// pips, a cooler its coolant, a drive its speed; at Q500 nothing changes.
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn crafted_parts_move_the_figures() {
-    let install = install();
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service.load(&install, |_| {}).expect("load real install");
     let blueprints = service.blueprints(&install).expect("cooked blueprints");

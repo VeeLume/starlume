@@ -1024,14 +1024,14 @@ pub fn view(
         ratio,
         pips,
     });
-    let no_axes = Default::default();
+    let no_frames = Default::default();
     let flight = Flight::compute(
         vehicle,
         &loadout.mounted,
         &index.vehicles,
         items,
         &index.components,
-        index.axes.get(&loadout.vehicle).unwrap_or(&no_axes),
+        index.frames.get(&loadout.vehicle).unwrap_or(&no_frames),
     );
     let quantum = crafted_quantum(index, &loadout, &crafted).map(|q| {
         // A jump as the player waits for it: spool-up, then the travel

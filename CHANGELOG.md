@@ -15,13 +15,13 @@ are online. Game data is rebuilt once on the first start after updating.
   moon, with your trip, your items, ores and services as layers: pick clinic,
   refinery, ship parts or several at once, and the panel beside the map lists
   who has them. Stations, cities and outposts list their services and shops,
-  as players report them on UEX. Click a
-  station, or zoom in on it, to look around it in 3D, with its hangars by
-  size, landing pads and docking ports. From there, or straight from the map,
-  you get to the floor plans of contested zones and some other places, 23 in
-  all, with doors, cards and fuses. The maps are made from your game files and were not walked in
-  the game, so some floors can be incomplete. The map button on an item's
-  loot shows the places it drops at.
+  as players report them on UEX. Click a station, or zoom in on it, to look
+  around it in 3D, with its hangars by size, landing pads and docking ports.
+  From there, or straight from the map, you get to the floor plans of
+  contested zones and some other places, 23 in all, with doors, cards and
+  fuses. The maps are made from your game files and were not walked in the
+  game, so some floors can be incomplete. The map button on an item's loot
+  shows the places it drops at.
 - **Friends** (opt-in): who of your in-game friends is online, on its own
   page, on Home and in the sidebar, and a notification for the friends you
   pick.
@@ -31,6 +31,8 @@ are online. Game data is rebuilt once on the first start after updating.
 - **Session captures** are kept until they reach the size set in Settings,
   no longer only for the newest 100 sessions.
 - **Rock finder**: By ore lists every place a rock spawns at.
+- **Fixed: ores at Lagrange points on Star Citizen 5.0** name the point you
+  can quantum to again, not a gas pocket the star map does not list.
 - **Fixed: a hotfix nobody shipped** on Home's Game status when your build
   was newer than the one in the patch notes.
 - **Fixed: a saved loadout whose ship left the game** shows as such in Plans.
@@ -44,8 +46,9 @@ are online. Game data is rebuilt once on the first start after updating.
 - **Ships of their own**: the Golem OX, the Fortune and the Freelancer MAX,
   among others, are no longer listed as editions of another ship.
 - **Insurance times and costs are gone** from Ships: the game no longer uses
-  the figures its files hold. A strafe the files do not tell shows as a dash
-  instead of 0.
+  the figures its files hold.
+- **Fixed: accelerations** follow the game's own rule now. 60 ships had no
+  strafe at all, and others too much or too little.
 
 ## [0.8.1] - 2026-12-19
 

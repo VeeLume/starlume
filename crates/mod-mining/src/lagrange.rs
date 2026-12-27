@@ -62,7 +62,9 @@ impl Points {
         for l in locations.values() {
             if !matches!(
                 l.kind,
-                LocationKind::Asteroid | LocationKind::AsteroidValidQt
+                LocationKind::LagrangePoint
+                    | LocationKind::Asteroid
+                    | LocationKind::AsteroidValidQt
             ) {
                 continue;
             }

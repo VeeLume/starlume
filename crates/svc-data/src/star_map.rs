@@ -15,10 +15,8 @@ fn kind_of(kind: &LocationKind) -> RawKind {
         LocationKind::LandingZone => RawKind::LandingZone,
         LocationKind::Manmade | LocationKind::ManmadeVisibleOnInteraction => RawKind::Manmade,
         LocationKind::Asteroid | LocationKind::AsteroidValidQt => RawKind::Asteroid,
-        LocationKind::Outpost => RawKind::Outpost,
-        LocationKind::Unrecognized(name) if name.contains("LagrangePoint") => {
-            RawKind::LagrangePoint
-        }
+        LocationKind::Outpost | LocationKind::OutpostOnInteraction => RawKind::Outpost,
+        LocationKind::LagrangePoint => RawKind::LagrangePoint,
         _ => RawKind::Other,
     }
 }

@@ -47,12 +47,13 @@ fn label(kind: &LocationKind, name: &str) -> Option<&'static str> {
         }
         LocationKind::Planet => "Planet",
         LocationKind::Moon => "Moon",
-        LocationKind::Asteroid | LocationKind::AsteroidValidQt => "Lagrange point",
+        LocationKind::LagrangePoint => "Lagrange point",
+        LocationKind::Asteroid | LocationKind::AsteroidValidQt => "Asteroid field",
         LocationKind::Anomaly | LocationKind::ManmadeJumpPoint => "Jump point",
         LocationKind::Manmade => "Station",
         LocationKind::ManmadeVisibleOnInteraction => "Rest stop",
         LocationKind::LandingZone => "City",
-        LocationKind::Outpost => "Outpost",
+        LocationKind::Outpost | LocationKind::OutpostOnInteraction => "Outpost",
         _ => return None,
     })
 }

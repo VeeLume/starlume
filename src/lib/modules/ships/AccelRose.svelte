@@ -2,11 +2,11 @@
   // Acceleration per direction, normal against boosted (dashed), with the
   // figures beside it; hovering a row lights its axis. Six axes around a
   // hexagon: forward up, retro down, the sides and up/down between.
-  // A 0 is not a figure: every ship moves every way, so the data has no
-  // thruster that points there (sc-vehicles' `Flight::compute`).
+  // Neither nothing nor a 0 is a figure: every ship moves every way, so the
+  // data does not say which way a thruster points.
   import type { AccelView } from "$lib/bindings";
 
-  let { normal, boosted }: { normal: AccelView; boosted: AccelView } = $props();
+  let { normal, boosted }: { normal: AccelView | null; boosted: AccelView | null } = $props();
 
   const AXES: [keyof AccelView, string, number][] = [
     ["forward", "Forward", 0],
@@ -20,7 +20,7 @@
   const shown = (g: number) => (g > 0 ? g.toFixed(2) : "–");
 
   let on = $state<number | null>(null);
-  const top = $derived(Math.max(4, Math.ceil(Math.max(...AXES.map(([k]) => boosted[k])))));
+  const top = $derived(Math.max(4, Math.ceil(Math.max(...AXES.map(([k]) => boosted?.[k] ?? 0)))));
   const r = $derived(85 / top);
   const pt = (g: number, deg: number) => [100 + Math.sin((deg * Math.PI) / 180) * g * r, 100 - Math.cos((deg * Math.PI) / 180) * g * r];
   const poly = (fn: (k: keyof AccelView, deg: number) => number[]) =>
@@ -35,17 +35,17 @@
       {@const [x, y] = pt(top, d)}
       <line class="ax" class:on={on === i} x1="100" y1="100" x2={x} y2={y}></line>
     {/each}
-    <polygon class="lo" points={poly((k, d) => pt(normal[k], d))}></polygon>
-    <polygon class="hi" points={poly((k, d) => pt(boosted[k], d))}></polygon>
+    <polygon class="lo" points={poly((k, d) => pt(normal?.[k] ?? 0, d))}></polygon>
+    <polygon class="hi" points={poly((k, d) => pt(boosted?.[k] ?? 0, d))}></polygon>
   </svg>
   <div class="tbl">
     <span class="h">G</span><span class="h r">normal</span><span class="h r">boost</span>
     {#each AXES as [k, label], i (k)}
       <span class="k" class:on={on === i} onmouseenter={() => (on = i)} onmouseleave={() => (on = null)} role="presentation"
         >{label}</span
-      ><span class="v" title={normal[k] > 0 ? undefined : "Not known"}>{shown(normal[k])}</span><span
+      ><span class="v" title={normal?.[k] ? undefined : "Not known"}>{shown(normal?.[k] ?? 0)}</span><span
         class="v"
-        title={boosted[k] > 0 ? undefined : "Not known"}>{shown(boosted[k])}</span
+        title={boosted?.[k] ? undefined : "Not known"}>{shown(boosted?.[k] ?? 0)}</span
       >
     {/each}
   </div>

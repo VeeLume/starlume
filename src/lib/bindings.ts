@@ -3274,7 +3274,11 @@ rotation: number[];
 /**
  * deg/s at full boost (capacitor level 6): pitch, yaw, roll.
  */
-rotationBoosted: number[]; acceleration: AccelView; accelerationBoosted: AccelView; 
+rotationBoosted: number[]; 
+/**
+ * `None` when the hull does not say which way a thruster points.
+ */
+acceleration: AccelView | null; accelerationBoosted: AccelView | null; 
 /**
  * SCU per minute at full thrust: main, retro, manoeuvring.
  */
