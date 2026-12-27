@@ -745,6 +745,20 @@ async mapOutsideData(channel: string, place: string) : Promise<Result<RawBytes, 
 }
 },
 /**
+ * How high the ground of a planet or moon is all around it
+ * ([`Relief::packed`](svc_maps::Relief::packed)); no bytes for one without
+ * ground. `body` is its star map entry. The first look at one in a build
+ * reads the game files for some seconds, shown as an activity.
+ */
+async mapRelief(channel: string, body: string) : Promise<Result<RawBytes, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_relief", { channel, body }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every body and place of every system.
  */
 async starMap(channel: string) : Promise<Result<StarMap, AppError>> {

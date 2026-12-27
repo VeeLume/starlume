@@ -162,6 +162,45 @@ async fn outside_of(
     Ok(outside)
 }
 
+/// How high the ground of a planet or moon is all around it
+/// ([`Relief::packed`](svc_maps::Relief::packed)); no bytes for one without
+/// ground. `body` is its star map entry. The first look at one in a build
+/// reads the game files for some seconds, shown as an activity.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_relief(
+    app: AppHandle,
+    channel: String,
+    body: String,
+) -> Result<RawBytes, AppError> {
+    let install = install_for(&app, &channel).await?;
+    let data = app.state::<AppState>().data.clone();
+    let cooked = cooked_for(&app, &channel).await?;
+    let relief = tauri::async_runtime::spawn_blocking(move || {
+        let Some(of) = cooked.star_body(&body) else {
+            return Ok(None);
+        };
+        if let Some(held) = data.relief(&install, of) {
+            return Ok(held);
+        }
+        let map = cooked.star_map().map;
+        let name = (map.systems.into_iter())
+            .flat_map(|s| s.bodies)
+            .find(|b| b.id == body)
+            .map_or(body, |b| b.name);
+        let _activity = Activity::start(
+            &app,
+            ActivityKind::Map,
+            Some(&install.channel_key),
+            format!("Reading the ground of {name}"),
+        );
+        data.build_relief(&install, of)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(RawBytes(relief.map_or_else(Vec::new, |r| r.packed())))
+}
+
 /// Every body and place of every system.
 #[tauri::command]
 #[specta::specta]

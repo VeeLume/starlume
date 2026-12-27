@@ -7,10 +7,13 @@ import { listen } from "@tauri-apps/api/event";
 import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
 import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
+import { reliefOf, type Relief } from "$lib/maps/star/relief";
 import { dataStore } from "./data.svelte";
 import { refreshPrices } from "./itemCatalog.svelte";
 
 const HELD = 4;
+/** Of four megabytes each. */
+const RELIEFS = 3;
 
 let _sites = $state.raw<MapSiteView[]>([]);
 /** By place, the last one asked for at the end. Raw: replaced, never edited. */
@@ -25,6 +28,12 @@ let _req = 0;
 let _outside = $state.raw<{ id: string; from: string; outside: Outside } | null>(null);
 let _outsideError = $state("");
 let _outsideReq = 0;
+
+/** The ground of the bodies looked at last, by body; `null`: it has none. */
+let _reliefs = $state.raw<[string, Relief | null][]>([]);
+/** The build they are of, and what is being read. */
+let _reliefFrom = "";
+const _reliefAsked = new Set<string>();
 
 let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
@@ -64,6 +73,8 @@ export const mapStore = {
   /** What there is at a place, by UEX; null where UEX has nothing. */
   about: (n: Node): StarServicesView | null => _about.get(n.id) ?? null,
   outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
+  /** A body's ground; `undefined` until it is read, `null` without any. */
+  relief: (id: string): Relief | null | undefined => _reliefs.find(([k]) => k === id)?.[1],
   get outsideError() {
     return _outsideError;
   },
@@ -182,4 +193,30 @@ export async function loadOutside(channel: string, id: string): Promise<void> {
   }
   // Raw bytes, whatever the generated type says (`RawBytes`).
   _outside = { id, from, outside: outsideOf(view.data, data.data as unknown as ArrayBuffer) };
+}
+
+/** Read the ground of a planet or moon, unless it is held. The first time in
+ *  a build this takes some seconds; the globe shows a stand-in meanwhile, and
+ *  keeps it if the ground cannot be read. */
+export async function loadRelief(channel: string, id: string): Promise<void> {
+  const from = buildOf(channel);
+  if (from !== _reliefFrom) {
+    _reliefFrom = from;
+    _reliefs = [];
+    _reliefAsked.clear();
+  }
+  const held = _reliefs.find(([k]) => k === id);
+  if (held) {
+    _reliefs = [..._reliefs.filter((r) => r !== held), held];
+    return;
+  }
+  if (_reliefAsked.has(id)) return;
+  _reliefAsked.add(id);
+  const result = await commands.mapRelief(channel, id);
+  if (from !== _reliefFrom) return;
+  _reliefAsked.delete(id);
+  if (result.status === "error") console.warn(`no ground for ${id}: ${result.error.message}`);
+  // Raw bytes, whatever the generated type says (`RawBytes`).
+  const relief = result.status === "ok" ? reliefOf(result.data as unknown as ArrayBuffer) : null;
+  _reliefs = [..._reliefs, [id, relief] as [string, Relief | null]].slice(-RELIEFS);
 }

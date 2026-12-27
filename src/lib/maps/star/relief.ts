@@ -1,0 +1,279 @@
+// The ground of a planet or moon on its globe: the game's own heights, lit
+// from the upper left like on a printed map, higher ground lighter. Drawn on
+// the graphics card into a canvas of its own, which sky.ts lays into the
+// picture. It looks through the same light perspective as everything on the
+// map (`project` in scene.ts), so a place stands where its ground is.
+
+import type { Inks } from "../paint";
+import { EYE, NEAR } from "./camera";
+import { RAD, clamp, type Vec } from "./vec";
+
+export interface Relief {
+  /** Heights around the body, and from its north pole to the south one. */
+  wide: number;
+  high: number;
+  /** m. */
+  radius: number;
+  /** What 0 and 65535 stand for, m from `radius`. */
+  floor: number;
+  ceiling: number;
+  /** Between these lies nearly all of the ground, m. */
+  usual: [number, number];
+  /** How steep the ground is on the whole, m per m. */
+  steep: number;
+  heights: Uint16Array;
+}
+
+/** Out of the bytes Rust packs (`Relief::packed`); none: no ground. */
+export function reliefOf(bytes: ArrayBuffer): Relief | null {
+  if (!bytes.byteLength) return null;
+  const [wide, high] = new Uint32Array(bytes, 0, 2);
+  const [radius, floor, ceiling, low, top] = new Float32Array(bytes, 8, 5);
+  const heights = new Uint16Array(bytes, 28, wide * high);
+  const steep = steepness(heights, wide, high) * ((ceiling - floor) / 65535 / radius);
+  return { wide, high, radius, floor, ceiling, usual: [low, top], steep, heights };
+}
+
+/** The root mean square slope, in steps of height per radius. Of the middle
+ *  latitudes, from every fourth height: that says enough. */
+function steepness(heights: Uint16Array, wide: number, high: number): number {
+  const angle = (2 * Math.PI) / wide;
+  let [sum, count] = [0, 0];
+  for (let y = high >> 2; y < (high * 3) >> 2; y += 4) {
+    const across = angle * Math.sin(((y + 0.5) / high) * Math.PI);
+    for (let x = 0; x < wide - 1; x += 4) {
+      const i = y * wide + x;
+      sum += ((heights[i + 1] - heights[i]) / across) ** 2 + ((heights[i + wide] - heights[i]) / angle) ** 2;
+      count++;
+    }
+  }
+  return Math.sqrt(sum / Math.max(count, 1));
+}
+
+/** A globe in the picture. */
+export interface Globe {
+  relief: Relief;
+  /** Its middle in the camera's axes (right, up, away) and its radius, px. */
+  middle: Vec;
+  r: number;
+  view: { yaw: number; pitch: number };
+  /** The picture, and where the camera looks in it, px. */
+  w: number;
+  h: number;
+  look: [number, number];
+  dpr: number;
+  hue: string;
+  /** How much of the hue its ground has, percent. */
+  strong: number;
+  air: boolean;
+}
+
+const EVERYWHERE = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1), 0.0, 1.0); }`;
+
+const LOOK = `#version 300 es
+precision highp float;
+uniform highp sampler2D heights;
+uniform vec3 middle;
+uniform float r;
+uniform mat3 turn;
+uniform vec2 look;
+uniform float dpr;
+uniform float radius;
+uniform vec2 usual;
+uniform float raise;
+uniform vec3 dark, land, bright, glow;
+uniform float air;
+out vec4 o;
+const float EYE = ${EYE.toFixed(1)};
+const float NEAR = ${NEAR.toFixed(1)};
+const float PI = 3.141592653589793;
+
+float height(vec3 d, float lod) {
+  return textureLod(heights, vec2(atan(d.y, d.x) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI), lod).r;
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy / dpr - look;
+  // Where the line of sight meets the ball: camera's axes, the eye at -EYE.
+  vec3 way = vec3(p, EYE);
+  vec3 from = vec3(p, 0.0) - middle;
+  float a = dot(way, way), b = dot(from, way), c = dot(from, from) - r * r;
+  float root = b * b - a * c;
+  float t = (-b - sqrt(max(root, 0.0))) / a;
+  // How far out on the ball this is seen, 1 at its edge.
+  float out_ = sqrt(max(dot(from, from) - b * b / a, 0.0)) / r;
+  vec3 n = (from + way * t) / r;
+  bool hit = root > 0.0 && t * EYE >= -NEAR;
+  float k = EYE / (EYE + max(t * EYE, -NEAR));
+  // What is closer to the eye than NEAR is not magnified any further.
+  float most = EYE / (EYE - NEAR);
+  vec2 q = p / most - middle.xy;
+  float up = r * r - dot(q, q);
+  if (!hit && up > 0.0 && middle.z - sqrt(up) < -NEAR) {
+    hit = true;
+    k = most;
+    out_ = 0.0;
+    n = vec3(q, -sqrt(up)) / r;
+  }
+  if (!hit) {
+    float haze = root > 0.0 ? 0.0 : air * 0.34 * exp(-(out_ - 1.0) / 0.017) * smoothstep(1.075, 1.03, out_);
+    o = vec4(glow * haze, haze);
+    return;
+  }
+
+  vec3 d = n * turn;
+  // A step on the ground: a height of the map, or a pixel where that is more.
+  float grain = 2.0 * PI / float(textureSize(heights, 0).x);
+  vec3 eye = normalize(vec3(0.0, 0.0, -EYE) - middle - n * r);
+  float pixel = 1.0 / (r * k * dpr) / max(dot(n, eye), 0.25);
+  float far = max(grain, pixel);
+  float lod = log2(far / grain);
+  vec3 east = abs(d.z) > 0.9999 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-d.y, d.x, 0.0));
+  vec3 north = cross(d, east);
+  vec2 slope = vec2(
+    height(normalize(d + east * far), lod) - height(normalize(d - east * far), lod),
+    height(normalize(d + north * far), lod) - height(normalize(d - north * far), lod)
+  ) / (2.0 * far * radius);
+  // From this far a real mountain is flat: raised, the more the farther.
+  slope *= raise * pow(far / grain, 0.6);
+  // A cliff is no brighter than a steep slope.
+  slope /= sqrt(1.0 + dot(slope, slope));
+  vec3 rough = turn * normalize(d - east * slope.x - north * slope.y);
+  vec3 sun = normalize(vec3(-0.6, 0.62, -0.5));
+  float lit = dot(rough, sun) - dot(n, sun);
+  float rise = clamp((height(d, lod) - usual.x) / max(usual.y - usual.x, 1.0), 0.0, 1.0);
+
+  float tone = LOW + RISE * rise + LIT * lit;
+  vec3 ink = mix(dark, land, clamp(tone, 0.05, 1.0));
+  ink = mix(ink, bright, clamp(tone - 1.0, 0.0, 0.4));
+  // Darker towards the edge.
+  float flat_ = sqrt(max(1.0 - r * r / dot(middle + vec3(0.0, 0.0, EYE), middle + vec3(0.0, 0.0, EYE)), 0.1));
+  float shade = length(n.xy / flat_ - vec2(-0.28, 0.4)) / 1.56;
+  ink = mix(ink, bright, 0.1 * (1.0 - smoothstep(0.0, 0.38, shade)));
+  ink = mix(ink, dark, 0.5 * smoothstep(0.38, 0.8, shade) + 0.34 * smoothstep(0.8, 1.0, shade));
+  float whole = clamp((1.0 - out_) * r * k * dpr + 0.5, 0.0, 1.0);
+  o = vec4(ink * whole, whole);
+}`
+  .replace("LOW", "0.2")
+  .replace("RISE", "0.36")
+  .replace("LIT", "0.62");
+
+/** The camera's axes as the shader takes them, column by column. */
+function columns({ yaw, pitch }: Globe["view"]): number[] {
+  const [a, b] = [Math.cos(yaw * RAD), Math.sin(yaw * RAD)];
+  const [sp, cp] = [Math.sin(pitch * RAD), Math.cos(pitch * RAD)];
+  return [a, b * sp, b * cp, -b, a * sp, a * cp, 0, cp, -sp];
+}
+
+export class ReliefPainter {
+  readonly canvas = document.createElement("canvas");
+  #gl: WebGL2RenderingContext;
+  #at: (name: string) => WebGLUniformLocation | null;
+  #program: WebGLProgram;
+  /** The heights on the card: of the body looked at. */
+  #held: { of: Relief; texture: WebGLTexture } | null = null;
+  #inks = new Map<string, [number, number, number]>();
+  #dot = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+
+  /** `null` where the graphics card cannot do it. */
+  static make(): ReliefPainter | null {
+    try {
+      return new ReliefPainter();
+    } catch (e) {
+      console.warn("no relief on the globes:", e);
+      return null;
+    }
+  }
+
+  private constructor() {
+    const gl = this.canvas.getContext("webgl2", { antialias: false, depth: false });
+    // Heights are whole floats, and smaller copies of them are made there.
+    if (!gl?.getExtension("OES_texture_float_linear") || !gl.getExtension("EXT_color_buffer_float")) throw new Error("no float textures");
+    const program = gl.createProgram();
+    for (const [kind, text] of [[gl.VERTEX_SHADER, EVERYWHERE], [gl.FRAGMENT_SHADER, LOOK]] as const) {
+      const shader = gl.createShader(kind)!;
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const why = (gl.getAttachedShaders(program) ?? []).map((s) => gl.getShaderInfoLog(s)).join("");
+      throw new Error(why || (gl.getProgramInfoLog(program) ?? "shader"));
+    }
+    const known = new Map<string, WebGLUniformLocation | null>();
+    this.#at = (name) => {
+      if (!known.has(name)) known.set(name, gl.getUniformLocation(program, name));
+      return known.get(name)!;
+    };
+    this.#gl = gl;
+    this.#program = program;
+  }
+
+  /** The card was reset, or taken away: this one draws nothing any more. */
+  get lost(): boolean {
+    return this.#gl.isContextLost();
+  }
+
+  /** Paints the globe as large as the picture, `canvas` then holds it. */
+  paint(g: Globe, inks: Inks): void {
+    const gl = this.#gl;
+    const [cw, ch] = [Math.round(g.w * g.dpr), Math.round(g.h * g.dpr)];
+    if (this.canvas.width !== cw) this.canvas.width = cw;
+    if (this.canvas.height !== ch) this.canvas.height = ch;
+    gl.viewport(0, 0, cw, ch);
+    gl.useProgram(this.#program);
+    if (this.#held?.of !== g.relief) this.#hold(g.relief);
+    const at = this.#at;
+    gl.uniform3f(at("middle"), ...g.middle);
+    gl.uniform1f(at("r"), g.r);
+    gl.uniformMatrix3fv(at("turn"), false, columns(g.view));
+    gl.uniform2f(at("look"), g.look[0], ch / g.dpr - g.look[1]);
+    gl.uniform1f(at("dpr"), g.dpr);
+    gl.uniform1f(at("radius"), g.relief.radius);
+    gl.uniform2f(at("usual"), ...g.relief.usual);
+    // A flat moon shows its hills, a rough planet is not all noise.
+    gl.uniform1f(at("raise"), clamp(0.3 / g.relief.steep, 2, 16));
+    gl.uniform3f(at("dark"), ...this.#rgb(inks.clear(100, "--bg-sunk")));
+    gl.uniform3f(at("land"), ...this.#rgb(inks.dim(100, g.hue, g.strong)));
+    gl.uniform3f(at("bright"), ...this.#rgb(inks.clear(100, "--text-strong")));
+    gl.uniform3f(at("glow"), ...this.#rgb(inks.clear(100, g.hue)));
+    gl.uniform1f(at("air"), g.air ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  #hold(of: Relief): void {
+    const gl = this.#gl;
+    if (this.#held) gl.deleteTexture(this.#held.texture);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const step = (of.ceiling - of.floor) / 65535;
+    const metres = Float32Array.from(of.heights, (v) => of.floor + v * step);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, of.wide, of.high, 0, gl.RED, gl.FLOAT, metres);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.#held = { of, texture };
+  }
+
+  /** An ink as numbers, 0 to 1: painted once and read back. */
+  #rgb(ink: string): [number, number, number] {
+    let rgb = this.#inks.get(ink);
+    if (!rgb) {
+      const dot = this.#dot!;
+      dot.clearRect(0, 0, 1, 1);
+      dot.fillStyle = ink;
+      dot.fillRect(0, 0, 1, 1);
+      const [r, g, b] = dot.getImageData(0, 0, 1, 1).data;
+      this.#inks.set(ink, (rgb = [r / 255, g / 255, b / 255]));
+    }
+    return rgb;
+  }
+
+  /** Gives the graphics card its memory back. */
+  free(): void {
+    this.#gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}

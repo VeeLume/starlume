@@ -2,7 +2,7 @@
 // middle of the free part of the picture, `s` pixels per Gm.
 
 import { isMoon, type Node, type System } from "./atlas";
-import { RAD, add, clamp, len, lerp, middleOf, ramp, sub, turnBetween, type Vec } from "./vec";
+import { RAD, add, clamp, dot, len, lerp, middleOf, ramp, sub, turnBetween, type Vec } from "./vec";
 
 export interface View {
   c: Vec;
@@ -19,6 +19,8 @@ export interface Size {
 
 /** How far the eye stands back, px: a light perspective. */
 export const EYE = 2600;
+/** What comes closer to the eye than this is not magnified further, px. */
+export const NEAR = EYE * 0.6;
 /** Every map opens turned the same way, so a place is where you last saw it. */
 const OPEN = { yaw: -30, pitch: 52 };
 
@@ -43,6 +45,28 @@ function symbol(b: Node, s: number): number {
 /** Its true size, px. */
 export const trueSize = (b: Node, s: number): number => (b.radius / 1e6) * s;
 export const drawnSize = (b: Node, s: number): number => Math.max(symbol(b, s), trueSize(b, s));
+
+/** The camera's axes, px: right, up, away, from what it looks at. */
+export function seenFrom(v: View): (p: Vec) => Vec {
+  const turn = turner(v);
+  return (p) => {
+    const q = turn(sub(p, v.c));
+    return [q[0] * v.s, q[1] * v.s, q[2] * v.s];
+  };
+}
+/** The edge of a ball in the picture, from its middle (y up, px). Close by
+ *  one sees less than half of it, and that larger. */
+export function rimOf(ball: Vec, r: number): { x: number; y: number; r: number } {
+  const deep = Math.max(EYE + ball[2], EYE * 0.1);
+  const w = Math.max(deep * deep - r * r, deep * deep * 0.3);
+  const k = (EYE * deep) / w;
+  return { x: ball[0] * k, y: ball[1] * k, r: (EYE * r) / Math.sqrt(w) };
+}
+/** Whether a spot on a ball is on the side one sees; both in the camera's
+ *  axes, the spot from the ball's middle. What is as close as NEAR is seen
+ *  straight on, and on a large screen a ball can reach past the eye. */
+export const inSight = (ball: Vec, spot: Vec): boolean =>
+  ball[2] + spot[2] < -NEAR ? spot[2] < 0 : -dot(spot, add(ball, spot)) - spot[2] * EYE > 0;
 
 /** The spot of the system's plane under a point of the picture, counted from
  *  the middle (x right, y up, px). Dragging and zooming hold on to it. */

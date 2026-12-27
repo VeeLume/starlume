@@ -3,7 +3,7 @@
 //! some milliseconds, so nothing of it is saved.
 
 use sc_holotable::asset::{Guid, RecordCollection};
-use sc_holotable::locations::{Location, LocationKind};
+use sc_holotable::locations::{Body, Location, LocationKind};
 use svc_maps::{RawBody, RawKind, RawPlace, StarIndex};
 
 use crate::cooked::CookedData;
@@ -76,6 +76,11 @@ impl CookedData {
             }
         }
         map
+    }
+
+    /// The planet or moon behind a [`StarBody::id`](svc_maps::StarBody::id).
+    pub fn star_body(&self, id: &str) -> Option<&Body> {
+        self.ships.travel.bodies().get(&id.parse().ok()?)
     }
 
     /// The place on the map an entry of the star map is, or lies in: a

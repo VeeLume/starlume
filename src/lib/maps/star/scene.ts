@@ -7,7 +7,7 @@
 
 import type { OutpostKind } from "$lib/bindings";
 import { MARKERS, gm, isBody, isMoon, nextTo, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
-import { EYE, drawnSize, trueSize, turner, type View } from "./camera";
+import { EYE, NEAR, drawnSize, inSight, rimOf, seenFrom, trueSize, turner, type View } from "./camera";
 import { rocksOf } from "./glyphs";
 import type { Mark } from "./layers";
 import { add, len, lerp, ramp, sub, unit, type Vec } from "./vec";
@@ -77,6 +77,8 @@ export interface Scene {
   labels: Label[];
   /** Into the picture, px. */
   project: (p: Vec) => Spot;
+  /** The body seen as a globe. */
+  globe: Node | null;
   /** Where a node is drawn, Gm: pushed out where its body's symbol is. */
   place: (n: Node) => Vec;
   /** 1 while the system is seen from far, 0 at a planet; and the reverse. */
@@ -136,7 +138,7 @@ export function sceneOf(o: Wish): Scene {
   const project = (p: Vec): Spot => {
     const v = turn(sub(p, view.c));
     const z = v[2] * s;
-    const k = EYE / (EYE + Math.max(z, -EYE * 0.6));
+    const k = EYE / (EYE + Math.max(z, -NEAR));
     return { x: cx + v[0] * s * k, y: cy - v[1] * s * k, z };
   };
   const inside = (q: Spot, m: number) => q.x > -m && q.x < w + m && q.y > -m && q.y < h + m;
@@ -176,6 +178,13 @@ export function sceneOf(o: Wish): Scene {
     return close;
   };
 
+  const axes = seenFrom(view);
+  /** A body's edge as it is seen. */
+  const rim = (b: Node) => {
+    const e = rimOf(axes(place(b)), drawnSize(b, s));
+    return { x: cx + e.x, y: cy - e.y, r: e.r };
+  };
+
   const seen = new Map<string, Dot>();
   for (const n of system.nodes.values()) {
     const host = n.up ? system.nodes.get(n.up)! : null;
@@ -190,10 +199,14 @@ export function sceneOf(o: Wish): Scene {
     if (globe && !body && n.up !== globe.id) continue;
     if (host) {
       const p = project(place(host));
-      const r = drawnSize(host, s);
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      const big = drawnSize(host, s) > GLOBE;
+      const { x, y, r } = big ? rim(host) : { ...p, r: drawnSize(host, s) };
+      const d = Math.hypot(q.x - x, q.y - y);
       const ground = n.kind === "outpost" || n.kind === "city";
-      if (q.z > p.z + (ground ? 0 : 1) && d < r && (r > GLOBE || n.kind === "outpost")) continue;
+      if (big && ground) {
+        const ball = axes(place(host));
+        if (!inSight(ball, sub(axes(place(n)), ball))) continue;
+      } else if (q.z > p.z + (ground ? 0 : 1) && d < r && (big || n.kind === "outpost")) continue;
       if (n.kind === "outpost") alpha *= 1 - 0.6 * ramp(d / r, 0.9, 1);
     }
     seen.set(n.id, { ...q, node: n, alpha, r: body ? drawnSize(n, s) : 0 });
@@ -335,11 +348,12 @@ export function sceneOf(o: Wish): Scene {
   if (globe) {
     const q = seen.get(globe.id);
     const c = place(globe);
+    const edge = rim(globe);
     if (q) {
       MARKERS.forEach((m, i) => {
         const p = project(add(c, m, (globe.radius / 1e6) * 1.428));
         const behind = p.z > q.z;
-        if (!inside(p, -14) || (behind && Math.hypot(p.x - q.x, p.y - q.y) < q.r + 8)) return;
+        if (!inside(p, -14) || (behind && Math.hypot(p.x - edge.x, p.y - edge.y) < edge.r + 8)) return;
         const id = `OM-${i + 1}`;
         const node: Node = { ...globe, id, name: id, kind: "marker", up: globe.id, off: m, radius: 0, maps: [] };
         seen.set(id, { ...p, node, alpha: behind ? 0.45 : 0.9, r: 0 });
@@ -390,7 +404,7 @@ export function sceneOf(o: Wish): Scene {
     const wide = q.out && q.out.to[0] > 0.6 && widthOf(tagsOf(marks.get(q.node.id) ?? []));
     if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
-  const scene = { system, view, w, h, project, place, far, close, docks, lifts, drops, legs };
+  const scene = { system, view, w, h, project, place, globe, far, close, docks, lifts, drops, legs };
   const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
 }

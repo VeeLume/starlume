@@ -19,8 +19,10 @@
 //! | ground, walls, things, labels of a floor | `draw` |
 //! | flat shapes: join, cut, grow, distances | `geom` |
 //!
-//! `outside` is the same place seen from around it, in 3D, and `ground` what it stands on there. `star` is the map above all that: the systems with their bodies and the
-//! places to go to, each with the floor plans it has.
+//! `outside` is the same place seen from around it, in 3D, and `ground` what it
+//! stands on there. `star` is the map above all that: the systems with their
+//! bodies and the places to go to, each with the floor plans it has; `relief`
+//! is how high the ground is all around one of those bodies.
 
 mod draw;
 mod floors;
@@ -29,6 +31,7 @@ mod ground;
 mod model;
 mod outside;
 mod places;
+mod relief;
 mod site;
 mod sites;
 mod star;
@@ -47,6 +50,7 @@ pub use model::{
 pub use outside::{
     OUTSIDE_REV, Outside, OutsideShape, OutsideSpot, SpotKind, SpotSize, build_outside,
 };
+pub use relief::{RELIEF_REV, Relief, build_relief};
 pub use sites::{MapSite, SITES, Source, site};
 pub use star::{
     OutpostKind, RawBody, RawKind, RawPlace, StarBody, StarIndex, StarKind, StarMap, StarPlace,

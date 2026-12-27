@@ -14,6 +14,7 @@
   import type { Tip } from "$lib/maps/star/panel";
   import { LEAVE, ahead, below, focusOf, goal, intoFrom, intoOf, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
+  import { ReliefPainter, type Relief } from "$lib/maps/star/relief";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
@@ -32,6 +33,8 @@
     corner,
     tip,
     lit,
+    relief,
+    onglobe,
     onpick,
     onenter,
     oninto,
@@ -53,6 +56,10 @@
     tip: (n: Node, title: string, of: Node[]) => Tip;
     /** The services the map shows. */
     lit: Service[];
+    /** A body's ground, once it is read. */
+    relief: (id: string) => Relief | null | undefined;
+    /** This body's ground is in the picture. */
+    onglobe: (id: string) => void;
     onpick: (n: Node) => void;
     /** Zoomed in as far as this planet. */
     onenter: (n: Node) => void;
@@ -409,6 +416,40 @@
       ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides, corners })
       : null,
   );
+  // The globe's real ground. It fades in over the made-up one when it comes
+  // while one looks, and is simply there when it was read before.
+  const seen = $derived(scene?.globe?.id ?? "");
+  const ground = $derived(seen ? (relief(seen) ?? null) : null);
+  let painter = $state.raw<ReliefPainter | null>(null);
+  let shows = $state(0);
+  $effect(() => {
+    if (!seen) return;
+    // Not for a body one only flies past.
+    const t = setTimeout(() => onglobe(seen), 120);
+    return () => clearTimeout(t);
+  });
+  let waited = "";
+  $effect(() => {
+    if (!ground) {
+      waited = seen;
+      shows = 0;
+      return;
+    }
+    untrack(() => {
+      if (!painter || painter.lost) painter = ReliefPainter.make();
+    });
+    if (waited !== seen || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      shows = 1;
+      return;
+    }
+    const start = performance.now();
+    let frame = requestAnimationFrame(function on(now) {
+      shows = clamp((now - start) / 450, 0, 1);
+      if (shows < 1) frame = requestAnimationFrame(on);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  $effect(() => () => painter?.free());
   let inks: Inks | null = null;
   $effect(() => {
     const ctx = canvas?.getContext("2d");
@@ -425,7 +466,8 @@
     const [cw, ch] = [Math.round(w * dpr), Math.round(h * dpr)];
     if (canvas.width !== cw) canvas.width = cw;
     if (canvas.height !== ch) canvas.height = ch;
-    paintSky(ctx, scene, at.sel, (inks ??= inksOf(el)), dpr);
+    const land = ground && painter && !painter.lost && shows ? { relief: ground, painter, shows } : null;
+    paintSky(ctx, scene, at.sel, (inks ??= inksOf(el)), dpr, land);
   });
 
   const hovered = $derived(over && scene?.labels.find((l) => l.id === over?.id));
