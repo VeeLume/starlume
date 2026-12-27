@@ -16,10 +16,14 @@ use std::time::Instant;
 use svc_data::{DataService, InstallRef, RecordCollection};
 use svc_maps::{SpotKind, StarKind};
 
+/// What has no ground: a city all around, and two gas giants.
+const NONE: [&str; 3] = ["ArcCorp", "Crusader", "Pyro V"];
+
 /// An outpost stands on the ground, but for the laser platforms above it and
-/// what is on ArcCorp, which has no terrain.
-fn on_ground(p: &svc_maps::StarPlace, o: &svc_maps::Outside, city: Option<&str>) -> bool {
-    o.stands.is_some() || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
+/// what is on a body without any, such as Orison's platforms.
+fn on_ground(p: &svc_maps::StarPlace, o: &svc_maps::Outside, groundless: &[String]) -> bool {
+    let none = (p.at.as_ref()).is_some_and(|at| groundless.contains(at));
+    o.stands.is_some() != none || p.name.ends_with(" OLP")
 }
 
 #[test]
@@ -38,9 +42,10 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
     let service = DataService::new(cache.into());
     let cooked = service.load(&install, |_| {}).expect("read the game data");
     let map = cooked.star_map().map;
-    let city = (map.systems.iter().flat_map(|s| &s.bodies))
-        .find(|b| b.name == "ArcCorp")
-        .map(|b| b.id.clone());
+    let groundless: Vec<String> = (map.systems.iter().flat_map(|s| &s.bodies))
+        .filter(|b| NONE.contains(&b.name.as_str()))
+        .map(|b| b.id.clone())
+        .collect();
     let bodies = cooked.ships.travel.bodies().clone();
     drop(cooked);
     let shard = std::env::var("SHARD").ok().map(|s| {
@@ -118,8 +123,8 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
         }
         // The Lazarus Complex is no part of the hub one goes there from.
         let apart = p.maps.iter().filter(|m| *m == "lazarus").count();
-        let bare = o.shapes.len() < 2
-            || (p.kind == StarKind::Outpost && !on_ground(p, &o, city.as_deref()));
+        let bare =
+            o.shapes.len() < 2 || (p.kind == StarKind::Outpost && !on_ground(p, &o, &groundless));
         if bare || count(SpotKind::Inside) + apart != p.maps.len() {
             wrong.push(format!("{}: too little of it", p.name));
         }
