@@ -155,7 +155,7 @@ export function next(atlas: Atlas, from: At, to: At, now: View, size: Size): Vie
     return out ? { ...still, c: [n.pos[0], n.pos[1], now.c[2]] } : still;
   }
   // Close to the ground the spot belongs in the middle, not beside it.
-  return now.s > view.s * 1.6 ? { ...kept, yaw: view.yaw - 14, pitch: view.pitch - 12 } : kept;
+  return now.s > view.s * 1.6 ? { ...kept, c: view.c, yaw: view.yaw - 14, pitch: view.pitch - 12 } : kept;
 }
 
 /** The spin that turns the side with the most of these towards us. */
@@ -192,6 +192,18 @@ export function ahead(atlas: Atlas, at: At, now: View, size: Size, on: Node | nu
   // A lone globe is far closer than a system's zoom goes: down from where
   // other planets open.
   return { planet, from: globe ? 1500 : aroundBody(s, planet, size, false).s * ENTER, globe };
+}
+
+/** Where zooming in on a planet among its moons leads: to the moon the cursor
+ *  is `on`, out to an L1 or L2 at the edge, else down to the ground, on the
+ *  side of a place it is on. */
+export function below(atlas: Atlas, at: At, on: Node | null): At | null {
+  const f = focusOf(atlas, at);
+  if (!f || f.globe || at.group) return null;
+  const top = home(at.system);
+  if (on && isMoon(on)) return { ...top, sel: on.id };
+  if (on && on.id !== f.body.id && on.up !== f.body.id) return pickOnMap(atlas, at, on, false);
+  return { ...top, sel: on?.id ?? f.body.id, globe: true };
 }
 
 /** What one gets to by going into a place: its outside in 3D, or straight

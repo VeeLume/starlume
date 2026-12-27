@@ -1736,9 +1736,9 @@ async authStatus() : Promise<AuthStatus> {
 /**
  * Kick off the browser login. Fails fast when no server is configured.
  * 
- * Returns `None` in the normal flow (browser opened, deep-link callback
- * expected). In dev profile mode it returns `Some(sign-in URL)` for the
- * user to open manually — with a loopback callback already listening.
+ * Returns `None` in the normal flow (browser opened, callback expected). In
+ * dev profile mode it returns `Some(sign-in URL)` for the user to open
+ * manually. Dev builds have a loopback callback already listening.
  */
 async loginStart() : Promise<Result<string | null, AppError>> {
     try {

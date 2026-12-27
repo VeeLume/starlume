@@ -85,7 +85,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
 name = "app-kit"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -2909,18 +2909,18 @@ dependencies = [
 
 [[package]]
 name = "mod-contracts"
-version = "0.8.1"
+version = "0.9.0"
 
 [[package]]
 name = "mod-crafting"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mod-devtracker"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "regex",
  "serde",
@@ -2930,7 +2930,7 @@ dependencies = [
 
 [[package]]
 name = "mod-items"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "serde",
@@ -2941,7 +2941,7 @@ dependencies = [
 
 [[package]]
 name = "mod-langpatch"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "app-kit",
@@ -2960,7 +2960,7 @@ dependencies = [
 
 [[package]]
 name = "mod-mining"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "image",
  "rayon",
@@ -2975,7 +2975,7 @@ dependencies = [
 
 [[package]]
 name = "mod-plans"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "mod-session"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "mod-ships"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "serde",
@@ -5871,7 +5871,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "starlume"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "app-kit",
@@ -5933,7 +5933,7 @@ dependencies = [
 
 [[package]]
 name = "starlume-server"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -6101,7 +6101,7 @@ dependencies = [
 
 [[package]]
 name = "svc-capture"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "image",
  "sc-nav-capture",
@@ -6113,7 +6113,7 @@ dependencies = [
 
 [[package]]
 name = "svc-commlinks"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "chrono",
@@ -6127,7 +6127,7 @@ dependencies = [
 
 [[package]]
 name = "svc-data"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "app-kit",
@@ -6143,7 +6143,7 @@ dependencies = [
 
 [[package]]
 name = "svc-discovery"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6157,7 +6157,7 @@ dependencies = [
 
 [[package]]
 name = "svc-dossier"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "app-kit",
@@ -6172,7 +6172,7 @@ dependencies = [
 
 [[package]]
 name = "svc-log"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "specta",
@@ -6182,7 +6182,7 @@ dependencies = [
 
 [[package]]
 name = "svc-maps"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "i_overlay",
@@ -6199,7 +6199,7 @@ dependencies = [
 
 [[package]]
 name = "svc-patchnotes"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "chrono",
@@ -6212,7 +6212,7 @@ dependencies = [
 
 [[package]]
 name = "svc-presence"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6222,7 +6222,7 @@ dependencies = [
 
 [[package]]
 name = "svc-shipstore"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "chrono",
@@ -6237,7 +6237,7 @@ dependencies = [
 
 [[package]]
 name = "svc-spectrum"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "chrono",
@@ -6252,11 +6252,11 @@ dependencies = [
 
 [[package]]
 name = "svc-sync"
-version = "0.8.1"
+version = "0.9.0"
 
 [[package]]
 name = "svc-telemetry"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "flate2",
  "sc-dossier",
@@ -6271,7 +6271,7 @@ dependencies = [
 
 [[package]]
 name = "svc-uex"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "app-kit",
  "reqwest 0.12.28",

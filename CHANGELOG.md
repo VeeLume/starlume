@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 Starlume gets two new pages, Items and Map, and shows which of your friends
 are online. Game data is rebuilt once on the first start after updating.
 

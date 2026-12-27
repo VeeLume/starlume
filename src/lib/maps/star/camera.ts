@@ -100,6 +100,20 @@ export function shift(v: View, dx: number, dy: number, mid: Vec, far: number): V
   return { ...v, c: l > far ? add(mid, d, far / l) : c };
 }
 
+/** Zoomed by `k` onto a place of a globe: it stays where it is seen. */
+export function onto(v: View, k: number, pos: Vec, mid: Vec, far: number): View {
+  const [x, y, z] = turner(v)(sub(pos, v.c));
+  // Coming closer, the light perspective moves it too.
+  const by = (EYE + z * v.s * k) / (EYE + z * v.s) - k;
+  return shift({ ...v, s: v.s * k }, x * v.s * by, -y * v.s * by, mid, far);
+}
+
+/** Zoomed out from `was`, the body is back in the middle by `low`. */
+export function homed(v: View, was: number, low: number, mid: Vec): View {
+  const k = clamp((v.s - low) / Math.max(was - low, 1e-9), 0, 1);
+  return { ...v, c: add(mid, sub(v.c, mid), k) };
+}
+
 /** The whole system, its star in the middle. */
 export function wholeSystem(s: System, { w, h }: Size): View {
   const reach: Vec[] = s.free.filter((p) => p.kind !== "rock").map((p) => p.pos);
