@@ -517,8 +517,9 @@ pub struct FlightView {
     pub rotation: Vec<f32>,
     /// deg/s at full boost (capacitor level 6): pitch, yaw, roll.
     pub rotation_boosted: Vec<f32>,
-    pub acceleration: AccelView,
-    pub acceleration_boosted: AccelView,
+    /// `None` when the hull does not say which way a thruster points.
+    pub acceleration: Option<AccelView>,
+    pub acceleration_boosted: Option<AccelView>,
     /// SCU per minute at full thrust: main, retro, manoeuvring.
     pub hydrogen_burn: Vec<f64>,
     pub hydrogen_capacity: f64,
@@ -864,8 +865,8 @@ impl From<ShipView> for ShipPageView {
                     // sc-vehicles' axes are pitch, roll, yaw.
                     rotation: pyr(f.angular_velocity),
                     rotation_boosted: pyr(f.angular_velocity_boosted),
-                    acceleration: (&f.acceleration).into(),
-                    acceleration_boosted: (&f.acceleration_boosted).into(),
+                    acceleration: f.acceleration.as_ref().map(Into::into),
+                    acceleration_boosted: f.acceleration_boosted.as_ref().map(Into::into),
                     hydrogen_burn: vec![
                         f.hydrogen_burn.main,
                         f.hydrogen_burn.retro,

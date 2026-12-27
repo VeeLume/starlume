@@ -127,7 +127,7 @@ export class Hologram {
   readonly #show: ShaderMaterial;
   #marks: { points: Points<BufferGeometry, ShaderMaterial>; scene: Scene; out: WebGLRenderTarget; n: number } | null = null;
   #place: { middle: Vec; radius: number } = { middle: [0, 0, 0], radius: 1 };
-  #size = { w: 1, h: 1 };
+  #size = { w: 1, h: 1, dpr: 0 };
   #gone = false;
 
   constructor(canvas: HTMLCanvasElement, inks: Inks) {
@@ -197,7 +197,9 @@ export class Hologram {
   }
 
   resize(w: number, h: number, dpr: number) {
-    this.#size = { w, h };
+    // Setting a size makes the canvas anew, even the same one.
+    if (this.#size.w === w && this.#size.h === h && this.#size.dpr === dpr) return;
+    this.#size = { w, h, dpr };
     const [cw, ch] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
     this.#gl.setPixelRatio(1);
     this.#gl.setSize(cw, ch, false);

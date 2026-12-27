@@ -24,7 +24,7 @@ type V = [f64; 3];
 
 /// Raise it when an outside would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const OUTSIDE_REV: u32 = 1;
+pub const OUTSIDE_REV: u32 = 2;
 
 /// A smaller part than this, corner to corner (m), is lost at a station's
 /// size.
@@ -189,10 +189,7 @@ fn parts_of(
                 .map(|i| {
                     let path = &site.geometry[i].path;
                     let mesh = pack.as_mut().and_then(|p| p.mesh(path));
-                    let solid = mesh.and_then(|g| {
-                        let turned = turned(&g);
-                        Solid::new(g, turned, path, assets, &materials)
-                    });
+                    let solid = mesh.and_then(|g| Solid::new(g, path, assets, &materials));
                     (i, solid)
                 })
                 .collect::<Vec<_>>()
@@ -410,14 +407,6 @@ fn pack(out: &mut Outside, parts: &[&(usize, Transform)], solids: &[Option<Solid
 fn put(m: &Transform, p: V) -> V {
     std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3])
 }
-fn compose(a: &Transform, b: &Transform) -> Transform {
-    std::array::from_fn(|i| {
-        std::array::from_fn(|j| {
-            let turned: f64 = (0..3).map(|k| a[i][k] * b[k][j]).sum();
-            turned + if j == 3 { a[i][3] } else { 0.0 }
-        })
-    })
-}
 fn dot(a: V, b: V) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -480,36 +469,9 @@ impl Pack {
     }
 }
 
-/// Where a node of a file stands. The list does not have parents first.
-fn placed(g: &MeshGeometry, node: usize) -> Transform {
-    let mut at = g.nodes[node].transform.map(|r| r.map(f64::from));
-    let mut up = g.nodes[node].parent;
-    for _ in 0..g.nodes.len() {
-        let Some(n) = up.and_then(|n| g.nodes.get(n)) else {
-            break;
-        };
-        at = compose(&n.transform.map(|r| r.map(f64::from)), &at);
-        up = n.parent;
-    }
-    at
-}
-
-/// Whether the shapes of a file are moved by its nodes. The game does so where
-/// several nodes have one; a file with a single one is drawn as it is, and
-/// what its node says (many are lying down in there) does not count. Measured
-/// against the collision shapes of two stations.
-fn turned(g: &MeshGeometry) -> bool {
-    g.submeshes.iter().any(|s| s.node != g.submeshes[0].node)
-}
 fn solid(assets: &AssetSource, path: &str, materials: &Materials) -> Option<Solid> {
     let g = MeshGeometry::read_shape_level(assets, path, LEVEL).ok()?;
-    let moves = |t: &[[f32; 4]; 3]| {
-        (0..3).any(|i| (0..4).any(|j| (t[i][j] - f32::from(i == j)).abs() > 1e-4))
-    };
-    // A coarser level can have lost the shapes of the other nodes.
-    let lost = g.level > 0 && g.nodes.len() > 1 && g.nodes.iter().any(|n| moves(&n.transform));
-    let turned = turned(&g) || (lost && turned(&MeshGeometry::read_shape(assets, path).ok()?));
-    Solid::new(g, turned, path, assets, materials)
+    Solid::new(g, path, assets, materials)
 }
 
 /// What of a geometry file one cannot see through, in the file's own frame.
@@ -522,7 +484,6 @@ struct Solid {
 impl Solid {
     fn new(
         g: MeshGeometry,
-        turned: bool,
         path: &str,
         assets: &AssetSource,
         materials: &Materials,
@@ -532,36 +493,29 @@ impl Solid {
         }
         let known =
             (g.material_path(path)).map(|m| materials.solid(assets, &m.to_ascii_lowercase()));
-        let at: Vec<Transform> = if turned {
-            (0..g.nodes.len()).map(|n| placed(&g, n)).collect()
-        } else {
-            vec![]
-        };
         let mut out = Solid {
             corners: vec![],
             indices: vec![],
             low: [f32::MAX; 3],
             high: [f32::MIN; 3],
         };
-        let mut new: HashMap<(u32, usize), u32> = HashMap::new();
-        for s in &g.submeshes {
+        let mut new: HashMap<(u32, Option<usize>), u32> = HashMap::new();
+        for (s, at) in g.submeshes.iter().zip(g.submesh_transforms()) {
+            let at: Transform = at.map(|r| r.map(f64::from));
             let solid = known.as_ref().and_then(|m| m.get(s.material as usize));
             if solid == Some(&false) {
                 continue;
             }
-            let node = s.node.unwrap_or(usize::MAX);
             let range = s.first_index as usize..(s.first_index + s.index_count) as usize;
             for t in g.indices.get(range).unwrap_or(&[]).as_chunks::<3>().0 {
                 if t.iter().any(|&v| v as usize >= g.positions.len()) {
                     continue;
                 }
                 for &v in t {
-                    let k = *new.entry((v, node)).or_insert_with(|| {
+                    let k = *new.entry((v, s.node)).or_insert_with(|| {
                         let p = g.positions[v as usize];
-                        out.corners.push(
-                            at.get(node)
-                                .map_or(p, |m| put(m, p.map(f64::from)).map(|x| x as f32)),
-                        );
+                        out.corners
+                            .push(put(&at, p.map(f64::from)).map(|x| x as f32));
                         out.corners.len() as u32 - 1
                     });
                     out.indices.push(k);

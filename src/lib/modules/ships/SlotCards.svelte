@@ -538,7 +538,7 @@
       {@render lead(r.parts[0] ?? null)}
       <button type="button" class="nm" onclick={() => (open[k] = !open[k])}>
         <b>{r.head.label ?? r.head.name}</b>
-        <span class="place">{r.parts.length}× {alike(r.parts) || r.parts.length === 1 ? r.parts[0]?.name : "mixed parts"}</span>
+        <span class="place">{#if r.parts.length}{r.parts.length}× {alike(r.parts) || r.parts.length === 1 ? r.parts[0]?.name : "mixed parts"}{/if}</span>
         {#if r.parts[0]?.itemType === "WeaponGun" && (alike(r.parts) || r.parts.length === 1) && damageType(r.parts[0].stats)}<span class="tier">{damageType(r.parts[0].stats)}</span>{/if}
         {#if (alike(r.parts) || r.parts.length === 1) && r.parts[0] && facts(r.parts[0]).length}
           <span class="facts">{#each facts(r.parts[0]) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>

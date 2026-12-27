@@ -2,7 +2,7 @@
 // and what they are called, and everything worth finding as one list. The
 // plans come in centimetres; positions here are metres, y up.
 
-import type { Floor, MapSiteView, PlaceMap } from "$lib/bindings";
+import type { Floor, PlaceMap } from "$lib/bindings";
 import { DOOR_NAME, KINDS, LOOK, type SpotKind } from "./look";
 
 /** Something to find: a printer, a fuse, a door that needs a card. */
@@ -119,14 +119,6 @@ export function spotsOf(map: PlaceMap): Spot[] {
     s.name = `${name} ${n}`;
   }
   return out;
-}
-
-/** What a tab beside its group's other maps says: the place where they
- *  differ, the part where they do not. */
-export function tabName(site: MapSiteView, group: MapSiteView[]): string {
-  if (!site.part || group.every((s) => s.name !== site.name || s === site)) return site.name;
-  if (group.every((s) => s.name === site.name)) return site.part;
-  return group.find((s) => s.name === site.name) === site ? site.name : `${site.name}, ${site.part.toLowerCase()}`;
 }
 
 /** Whether every word of `text` is in one of `fields`. */

@@ -9,10 +9,10 @@
 //! The sc-vehicles and component types are serde already, so they cross
 //! into the snapshot as they are. Two things are added beside them: each
 //! listed vehicle's record name (search keys, a label when the locale has
-//! none) and its hull's thruster axes ([`sc_vehicles::port_axes`] reads the
-//! hull geometry, which needs the live p4k: the cook passes it when it can
-//! open it and leaves [`ShipsIndex::axes`] empty when it cannot, as the
-//! mining cook does for the rock meshes).
+//! none) and where its hull's ports are in flight ([`flight_frames`] reads
+//! the hull geometry, which needs the live p4k: the cook passes it when it
+//! can open it and leaves [`ShipsIndex::frames`] empty when it cannot, as
+//! the mining cook does for the rock meshes).
 //!
 //! The ship guns ride along as sc-weapons' own sheets (serde since
 //! sc-holotable v0.28): the DPS maths needs the whole sheet, which the
@@ -64,10 +64,11 @@ pub struct ShipsIndex {
     /// The vehicles a player can own (base hulls, editions, reward ships)
     /// by record name, sorted.
     pub listed: Vec<VehicleEntry>,
-    /// Each of those vehicles' thruster axes by lower-case port name. Empty
-    /// when the cook could not open the p4k.
+    /// Where each of those vehicles' ports are and how they face in flight,
+    /// by lower-case port name: what [`Flight::compute`] takes. Empty when
+    /// the cook could not open the p4k.
     #[serde(default)]
-    pub axes: HashMap<Guid, HashMap<String, [f64; 3]>>,
+    pub frames: HashMap<Guid, HashMap<String, Transform>>,
     /// Every ship gun's sheet (fire rate, damage, capacitor, heat):
     /// sc-weapons computes burst and sustained DPS from it under the power
     /// the network gives the gun ([`ShipWeapon::powered`]).
@@ -155,14 +156,14 @@ fn offered(v: &Vehicle) -> bool {
 
 /// Cook the ship index from one parsed `Datacore`; `items` comes from the
 /// foundations build the caller already paid for, `assets` (the live p4k,
-/// when the cook could open it) feeds the thruster axes.
+/// when the cook could open it) feeds the port frames.
 pub(crate) fn build_ships(
     datacore: &Datacore,
     items: &Items,
     assets: Option<&AssetSource>,
 ) -> ShipsIndex {
     let db = datacore.db();
-    let (containers, vehicles, axes, interiors) = match assets {
+    let (containers, vehicles, frames, interiors) = match assets {
         Some(a) => {
             // Port containers read XML loadouts too (sc-holotable v0.30:
             // 1,060 entities, the Hammerhead's grid behind its cargo door).
@@ -170,15 +171,18 @@ pub(crate) fn build_ships(
             let vehicles = Vehicles::build(datacore, items, &containers, a);
             // ~100–160 ms per hull read, and editions share their base's
             // hull (147 files for 246 ships on LIVE 4.10): read each once.
-            let mut by_hull: HashMap<&str, HashMap<String, [f64; 3]>> = HashMap::new();
-            let mut axes = HashMap::new();
+            // The animations say how a hull with turning engines flies.
+            let mut by_hull: HashMap<_, HashMap<String, Transform>> = HashMap::new();
+            let mut frames = HashMap::new();
             for (g, v) in vehicles.iter().filter(|(_, v)| offered(v)) {
                 let Some(hull) = v.geometry.as_deref() else {
                     continue;
                 };
-                let read = by_hull.entry(hull).or_insert_with(|| port_axes(a, v));
+                let read = by_hull
+                    .entry((hull, v.animation_database.as_deref()))
+                    .or_insert_with(|| flight_frames(a, v));
                 if !read.is_empty() {
-                    axes.insert(*g, read.clone());
+                    frames.insert(*g, read.clone());
                 }
             }
             // What the interiors place (lockers, racks, cargo grids): the
@@ -198,10 +202,10 @@ pub(crate) fn build_ships(
                     interiors.insert(*g, read.clone());
                 }
             }
-            (containers, vehicles, axes, interiors)
+            (containers, vehicles, frames, interiors)
         }
         None => {
-            tracing::warn!("no p4k for the ship cook: no hulls, thruster axes or interiors");
+            tracing::warn!("no p4k for the ship cook: no hulls, port frames or interiors");
             (
                 PortContainers::new(),
                 Vehicles::new(),
@@ -265,7 +269,7 @@ pub(crate) fn build_ships(
         vehicles,
         containers,
         listed,
-        axes,
+        frames,
         interiors,
     }
 }

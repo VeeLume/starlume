@@ -9,21 +9,17 @@
 //! `MAP=checkmate` picks the place (the Onyx lobby otherwise). Every map on
 //! its own is `svc-maps`' `real_places` test.
 
+mod real_install;
+
 use std::time::{Duration, Instant};
 
-use svc_data::{DataService, InstallRef};
+use svc_data::DataService;
 
 #[test]
 #[ignore = "needs a real Data.p4k: set STARLUME_REAL_P4K"]
 fn a_map_is_built_once_and_read_from_its_file_after() {
-    let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
     let id = std::env::var("MAP").unwrap_or_else(|_| "onyx-lobby".into());
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let root = tempfile::tempdir().unwrap();
     let service = DataService::new(root.path().to_path_buf());
     assert!(service.map(&install, &id).is_none(), "nothing built yet");

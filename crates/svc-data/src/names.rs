@@ -196,6 +196,7 @@ mod tests {
             parent: parent.map(guid),
             jurisdiction: None,
             quantum: None,
+            amenities: Vec::new(),
         }
     }
 

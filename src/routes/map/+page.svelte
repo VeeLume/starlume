@@ -9,7 +9,7 @@
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import FloorView from "$lib/components/maps/FloorView.svelte";
   import StarView from "$lib/components/maps/StarView.svelte";
-  import { shortName, upOf } from "$lib/maps/star/atlas";
+  import { shortName, upOf, type Node } from "$lib/maps/star/atlas";
   import { intoOf } from "$lib/maps/star/nav";
   import { createMapUrl } from "$lib/maps/url";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -46,11 +46,17 @@
 
   const nowhere = { q: "", place: "", deep: "", list: "", group: "", for: "", kind: "", out: "", at: "", floor: "", type: "", sel: "" };
   const goSystem = (name: string) => url.setMany({ ...nowhere, in: name });
-  const openSite = (s: MapSiteView) => url.setMany({ ...nowhere, in: s.system, at: s.id });
+  /** Many places can look alike inside: the one it was opened from stays in
+   *  the address, to go back to. */
+  const openSite = (s: MapSiteView) => {
+    const place = atlas?.nodes.get(v.place)?.maps.includes(s.id) ? v.place : "";
+    url.setMany({ ...nowhere, in: s.system, at: s.id, place });
+  };
   /** From a floor plan back to its place: around it, else on the star map. */
   const from = $derived.by(() => {
     if (!site) return null;
-    const node = [...(atlas?.nodes.values() ?? [])].find((n) => n.maps.includes(site.id));
+    const has = (n: Node | undefined) => !!n?.maps.includes(site.id);
+    const node = [atlas?.nodes.get(v.place), ...(atlas?.nodes.values() ?? [])].find(has);
     const { system, id } = site;
     const outside = !!node && intoOf(node) === "outside";
     return {

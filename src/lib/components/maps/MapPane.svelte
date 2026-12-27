@@ -164,6 +164,7 @@
     overflow-y: auto;
     overflow-anchor: none;
   }
+  .pane > :global(section),
   .scroll :global(section) {
     padding: 12px 8px 8px;
     border-bottom: 1px solid var(--border-soft);
@@ -171,6 +172,7 @@
   .scroll :global(section:last-child) {
     border-bottom: 0;
   }
+  .pane > :global(section h3),
   .scroll :global(h3) {
     display: flex;
     justify-content: space-between;

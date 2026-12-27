@@ -57,7 +57,8 @@ pub use star::{
 /// Saved maps of another revision are built again.
 ///
 /// rev 1: the first maps, on sc-holotable v0.68.
-pub const MAP_REV: u32 = 1;
+/// rev 2: shapes stand to the centimetre where sc-holotable v0.72.1 puts them.
+pub const MAP_REV: u32 = 2;
 
 /// A floor with less ground than this once drawn says nothing (m²).
 const LEAST: f64 = 5.0;

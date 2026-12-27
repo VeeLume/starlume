@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Floor, MapSiteView, PlaceMap } from "$lib/bindings";
-import { area, finds, mainFloor, spotsOf, storeys, tabName } from "./model";
+import type { Floor, PlaceMap } from "$lib/bindings";
+import { area, finds, mainFloor, spotsOf, storeys } from "./model";
 
 type Shape = Floor["ground"];
 /** A square of `m` metres. */
@@ -74,17 +74,7 @@ describe("spots", () => {
   });
 });
 
-describe("names and search", () => {
-  const site = (id: string, name: string, part: string | null) => ({ id, name, part }) as MapSiteView;
-
-  it("tells apart two maps of one place", () => {
-    const a = site("a", "Checkmate", "Contested Zone");
-    const b = site("b", "Checkmate", "Reward deck");
-    const c = site("c", "Ruin Station", "Ghost Arena");
-    expect([a, b, c].map((s) => tabName(s, [a, b, c]))).toEqual(["Checkmate", "Checkmate, reward deck", "Ruin Station"]);
-    expect([a, b].map((s) => tabName(s, [a, b]))).toEqual(["Contested Zone", "Reward deck"]);
-  });
-
+describe("search", () => {
   it("wants every word, in any field and case", () => {
     expect(finds("pyro check", "Checkmate", null, "Pyro")).toBe(true);
     expect(finds("pyro onyx", "Checkmate", null, "Pyro")).toBe(false);
