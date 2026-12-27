@@ -205,18 +205,18 @@ fn publish(app: &AppHandle) {
     }
 }
 
-/// "Starlume", or "Starlume — <first activity>" with a count of the rest.
+/// The app's name, or "<name> — <first activity>" with a count of the rest.
 /// Windows caps tray tooltips at 127 UTF-16 units; stay well under.
 fn tooltip(items: &[ActivityRecord]) -> String {
     let Some(first) = items.first() else {
-        return "Starlume".into();
+        return app_kit::app_name().into();
     };
     let detail = match &first.phase {
         ActivityPhase::Running { stage: Some(stage) } => format!("{}: {stage}", first.title),
         ActivityPhase::Running { stage: None } => first.title.clone(),
         ActivityPhase::Waiting { reason } => format!("{}: {reason}", first.title),
     };
-    let mut text = format!("Starlume — {detail}");
+    let mut text = format!("{} — {detail}", app_kit::app_name());
     if items.len() > 1 {
         text.push_str(&format!(" (+{} more)", items.len() - 1));
     }
@@ -243,7 +243,8 @@ mod tests {
 
     #[test]
     fn tooltip_names_the_first_activity_and_counts_the_rest() {
-        assert_eq!(tooltip(&[]), "Starlume");
+        let name = app_kit::app_name();
+        assert_eq!(tooltip(&[]), name);
         let parsing = record(
             "Game data — Live",
             ActivityPhase::Running {
@@ -252,7 +253,7 @@ mod tests {
         );
         assert_eq!(
             tooltip(std::slice::from_ref(&parsing)),
-            "Starlume — Game data — Live: Parsing DataCore…"
+            format!("{name} — Game data — Live: Parsing DataCore…")
         );
         let waiting = record(
             "Text patching",
@@ -262,7 +263,7 @@ mod tests {
         );
         assert_eq!(
             tooltip(&[parsing, waiting]),
-            "Starlume — Game data — Live: Parsing DataCore… (+1 more)"
+            format!("{name} — Game data — Live: Parsing DataCore… (+1 more)")
         );
     }
 

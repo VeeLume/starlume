@@ -129,11 +129,11 @@ stored server-side as sha256 hashes, one row per device.
 ## Testing with two accounts
 
 Community features (friend groups, later sharing) need two signed-in users to
-test against each other. Dev profile mode (`STARLUME_PROFILE`, debug builds
+test against each other. Dev profile mode (`STARLUME_PROFILE`, dev builds
 only) runs a second instance side by side — own data dir
-(`starlume-dev-<profile>`), own keyring slot, no single-instance lock, and a
-**loopback auth callback** instead of the deep link (deep links are
-machine-global and always land in the first instance).
+(`starlume-dev-<profile>`), own keyring slot and no single-instance lock.
+Like every dev build it signs in over a **loopback callback** instead of the
+deep link (deep links are machine-global and belong to the installed app).
 
 1. `just server` and `just dev` — server + first instance; sign in normally
    (your main Discord account).
@@ -147,6 +147,11 @@ machine-global and always land in the first instance).
 4. Both instances are now different users against the same local server —
    create a group in one, mint an invite, join from the other.
 
-Profile mode also skips the single-instance lock, so a dev instance can run
-beside an installed release: `STARLUME_PROFILE=<name>` plus
-`STARLUME_DATA_DIR=%APPDATA%\starlume-dev` reuses the normal dev data.
+## Beside the installed app
+
+Every build made outside GitHub Actions, debug or release, is "Starlume Dev":
+its own app id, data (`%APPDATA%\starlume-dev`), sign-in and autostart entry,
+and a green tray icon. It runs beside an installed Starlume, which can stay
+open. Both would patch the same game's text, so leave automatic patching off
+in one of them. `STARLUME_RELEASE=1` at build time makes a build that counts
+as the installed app.

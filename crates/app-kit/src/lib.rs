@@ -10,14 +10,32 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+/// Is this a build for development: every debug build, and a release build
+/// made in a checkout rather than by GitHub Actions (build.rs;
+/// `STARLUME_RELEASE=1` at compile time makes a real one). A dev build has
+/// its own name, app id, data and sign-in, so it runs beside the installed
+/// app.
+pub const fn is_dev_build() -> bool {
+    cfg!(any(debug_assertions, starlume_local))
+}
+
+/// What the app calls itself in the tray, the title bar and autostart.
+pub const fn app_name() -> &'static str {
+    if is_dev_build() {
+        "Starlume Dev"
+    } else {
+        "Starlume"
+    }
+}
+
 /// Dev profile for multi-instance testing (two Discord accounts side by
-/// side). Honored in **debug builds only** — release users can't footgun
+/// side). Honored in **dev builds only** — release users can't footgun
 /// themselves into a shadow profile. A profile gets its own data dir, its
-/// own keyring slot, no single-instance lock, and a loopback (instead of
-/// deep-link) auth callback — see CONTRIBUTING.md, "Testing with two
+/// own keyring slot, no single-instance lock, and a sign-in URL to paste
+/// into another browser session — see CONTRIBUTING.md, "Testing with two
 /// accounts".
 pub fn profile() -> Option<String> {
-    if !cfg!(debug_assertions) {
+    if !is_dev_build() {
         return None;
     }
     std::env::var("STARLUME_PROFILE")
@@ -27,10 +45,10 @@ pub fn profile() -> Option<String> {
 
 /// Root directory for all persisted app data.
 ///
-/// Debug and release builds are namespaced apart (the Hearth pattern) so a dev
-/// schema experiment never touches real data:
-/// - debug   → `%APPDATA%\starlume-dev\` (or `starlume-dev-<profile>`)
-/// - release → `%APPDATA%\starlume\`
+/// Dev builds and the installed app are namespaced apart (the Hearth pattern)
+/// so a dev schema experiment never touches real data:
+/// - [`is_dev_build`] → `%APPDATA%\starlume-dev\` (or `starlume-dev-<profile>`)
+/// - installed        → `%APPDATA%\starlume\`
 /// - `STARLUME_DATA_DIR` overrides both.
 pub fn app_data_root() -> PathBuf {
     if let Ok(dir) = std::env::var("STARLUME_DATA_DIR") {
@@ -39,7 +57,7 @@ pub fn app_data_root() -> PathBuf {
     let base = dirs::config_dir().expect("no platform config dir");
     match profile() {
         Some(p) => base.join(format!("starlume-dev-{p}")),
-        None if cfg!(debug_assertions) => base.join("starlume-dev"),
+        None if is_dev_build() => base.join("starlume-dev"),
         None => base.join("starlume"),
     }
 }

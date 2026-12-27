@@ -70,9 +70,12 @@ migrate in as feature modules over time.
   above plus its own toggle.
 - **Secrets** (the device token) go in the Windows Credential Manager via `keyring`,
   never in JSON.
-- **Data dirs are build-namespaced**: debug → `%APPDATA%\starlume-dev`, release →
-  `%APPDATA%\starlume`, `STARLUME_DATA_DIR` overrides — dev experiments must never touch
-  release data.
+- **Dev builds are an app of their own**, "Starlume Dev" (`app_kit::is_dev_build`: every
+  debug build, and any release build not made by GitHub Actions). Own app id, so own
+  single-instance lock and webview folder, own sign-in, own tray colour, and data in
+  `%APPDATA%\starlume-dev`; the installed app uses `%APPDATA%\starlume`.
+  `STARLUME_DATA_DIR` overrides. Dev experiments must never touch release data, and both
+  run side by side. Only the installer registers `starlume://`.
 - **Module rules** are in CONTRIBUTING.md; treat them as invariants, not guidelines.
 - Updater signing: private key is a GitHub secret (`TAURI_SIGNING_PRIVATE_KEY`), only the
   pubkey lives in `tauri.conf.json`. Never commit `*.key`.
