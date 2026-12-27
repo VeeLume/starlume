@@ -8,20 +8,16 @@
 //!   cargo test -p mod-ships --release --test real_refineries -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use mod_ships::{places, refinery_places};
-use svc_data::{DataService, InstallRef, RecordCollection};
+use svc_data::{DataService, RecordCollection};
 
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn refineries_resolve_to_named_quantum_travel_places() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))

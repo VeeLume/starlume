@@ -10,22 +10,18 @@
 //!   cargo test -p mod-langpatch --test real_derive -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use std::collections::HashMap;
 
 use mod_langpatch::{LangpatchConfig, PatchOp, builtin_patchers, derive_ops, merge};
-use svc_data::{DataService, InstallRef};
+use svc_data::DataService;
 
 #[test]
 #[ignore = "needs real game data — set STARLUME_REAL_P4K and run svc-data's real_sc_data first"]
 fn derive_and_apply_from_real_data() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .get_or_reload_fast(&install)
@@ -157,14 +153,7 @@ fn derive_and_apply_from_real_data() {
 #[test]
 #[ignore = "needs real game data — set STARLUME_REAL_P4K and run svc-data's real_sc_data first"]
 fn dump_mission_enhancer_samples() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .get_or_reload_fast(&install)
@@ -175,11 +164,16 @@ fn dump_mission_enhancer_samples() {
     for m in mfrs.iter().take(8) {
         eprintln!("  {} → {:?}", m.code, m.name);
     }
-    let with_enc = cooked.missions.iter().find(|m| !m.encounters.is_empty());
-    if let Some(m) = with_enc {
-        let slot = &m.encounters[0].waves[0].ships[0];
-        eprintln!("sample raw slot ships: {:?}", slot.ships);
-    }
+    // A wave can hold no ships of its own.
+    let waves = || {
+        (cooked.missions.iter())
+            .flat_map(|m| &m.encounters)
+            .flat_map(|e| &e.waves)
+    };
+    let manned = waves().filter(|w| !w.ships.is_empty()).count();
+    eprintln!("waves: {}, with ships: {manned}", waves().count());
+    let slot = waves().flat_map(|w| &w.ships).next().expect("a ship slot");
+    eprintln!("sample raw slot ships: {:?}", slot.ships);
 
     let work_dir = tempfile::tempdir().unwrap();
     let config = LangpatchConfig::default();

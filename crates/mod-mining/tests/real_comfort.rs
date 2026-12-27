@@ -8,22 +8,18 @@
 //!   cargo test -p mod-mining --profile profiling --test real_comfort -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use std::time::Instant;
 
 use mod_mining::{Catalog, LaserInput, LoadoutInput, Sources, comfort};
-use svc_data::{DataService, InstallRef};
+use svc_data::DataService;
 
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn comfort_timings() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let start = Instant::now();
     let cooked = service.load(&install, |_| {}).expect("load real install");

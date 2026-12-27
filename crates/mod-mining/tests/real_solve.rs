@@ -10,10 +10,13 @@
 //!   cargo test -p mod-mining --test real_solve -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use std::time::Instant;
 
 use mod_mining::{Catalog, EntryInput, LaserInput, LoadoutInput, Named, RockInput, solve};
-use svc_data::{DataService, InstallRef};
+use svc_data::DataService;
 
 fn id<T>(items: &[Named<T>], what: &str, name: &str) -> String {
     let hits: Vec<_> = items.iter().filter(|i| i.name.contains(name)).collect();
@@ -29,14 +32,7 @@ fn id<T>(items: &[Named<T>], what: &str, name: &str) -> String {
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn bexalite_scan_from_a_golem() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
@@ -509,13 +505,7 @@ fn keep_on_versus_cut(catalog: &Catalog, loadout: &LoadoutInput, input: &RockInp
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn a_crafted_laser_puts_more_power_on_the_rock() {
-    let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service.load(&install, |_| {}).expect("load real install");
     let blueprints = service.blueprints(&install).expect("cooked blueprints");

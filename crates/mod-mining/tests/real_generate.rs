@@ -7,24 +7,20 @@
 //!   cargo test -p mod-mining --release --test real_generate -- --ignored --nocapture
 //! ```
 
+#[path = "../../svc-data/tests/real_install/mod.rs"]
+mod real_install;
+
 use std::time::Instant;
 
 use mod_mining::{
     Catalog, GenerateRequest, LaserInput, LoadoutInput, Pick, RockClass, Sources, areas, generate,
 };
-use svc_data::{DataService, InstallRef, RecordCollection};
+use svc_data::{DataService, RecordCollection};
 
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn generator_rolls_real_rocks() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
@@ -320,14 +316,7 @@ fn generator_rolls_real_rocks() {
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn ore_sites_send_pockets_to_their_lagrange_point() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
@@ -501,14 +490,7 @@ fn ore_sites_send_pockets_to_their_lagrange_point() {
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn ore_site_odds_fall_with_the_quality_asked() {
-    let p4k =
-        std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = real_install::install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
