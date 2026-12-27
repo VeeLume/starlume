@@ -598,7 +598,6 @@ pub struct SummaryView {
     pub armor: Option<ArmorView>,
     pub shield: Option<ShieldView>,
     pub hull: HullView,
-    pub insurance: Option<InsuranceView>,
     /// The loadout's seats by what they control.
     pub crew: SeatsView,
     pub missiles: Option<MissilesView>,
@@ -704,15 +703,6 @@ pub struct HullPartView {
     pub breakable: bool,
     /// Losing it destroys the ship.
     pub vital: bool,
-}
-
-/// What an insurance claim costs.
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct InsuranceView {
-    pub wait_minutes: f32,
-    pub mandatory_minutes: f32,
-    pub expedite_fee: u32,
 }
 
 /// What the ship stores.
@@ -856,11 +846,6 @@ impl From<ShipView> for ShipPageView {
                     max_armed: m.max_armed,
                     cooldown: m.cooldown,
                     controllers: m.controllers as u32,
-                }),
-                insurance: s.insurance.map(|i| InsuranceView {
-                    wait_minutes: i.wait_minutes,
-                    mandatory_minutes: i.mandatory_minutes,
-                    expedite_fee: i.expedite_fee,
                 }),
                 storage: s.storage.map(|t| StorageView {
                     cargo: t.cargo,

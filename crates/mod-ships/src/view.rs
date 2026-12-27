@@ -89,7 +89,6 @@ pub struct Summary {
     pub armor: Option<ArmorSummary>,
     pub shield: Option<ShieldSummary>,
     pub hull: HullSummary,
-    pub insurance: Option<InsuranceSummary>,
     /// The loadout's seats by what they control.
     pub crew: crate::Seats,
     pub missiles: Option<MissileSummary>,
@@ -235,15 +234,6 @@ pub struct HullPart {
     /// Losing it destroys the ship (its damage behaviour fires `Destroy`).
     #[serde(default)]
     pub vital: bool,
-}
-
-/// What an insurance claim costs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct InsuranceSummary {
-    pub wait_minutes: f32,
-    pub mandatory_minutes: f32,
-    /// aUEC.
-    pub expedite_fee: u32,
 }
 
 /// What the ship stores (sc-vehicles' `Storage`: matches erkul's cargo on
@@ -653,7 +643,8 @@ fn hull(cooked: &CookedData, vehicle: &Vehicle, guid: &Guid, mounted: &[Mounted]
         );
     }
     HullSummary {
-        dimensions: vehicle.bounding_box,
+        // The MOTH comes as 0 × 0 × 0: not known.
+        dimensions: (vehicle.bounding_box).filter(|b| b.iter().all(|m| *m > 0.0)),
         hull_mass: vehicle.hull_mass(),
         parts: out,
         fuse_multiplier: vehicle.penetration.fuse_multiplier,
@@ -1117,18 +1108,6 @@ pub fn view(
             hull: hull(cooked, vehicle, &loadout.vehicle, &loadout.mounted),
             crew: crate::seats(cooked, vehicle, &loadout.mounted),
             missiles: missiles(cooked, &loadout.mounted),
-            insurance: vehicle
-                .insurance
-                .as_ref()
-                .or_else(|| {
-                    let base = index.vehicles.get(vehicle.insured_as.as_ref()?)?;
-                    base.insurance.as_ref()
-                })
-                .map(|i| InsuranceSummary {
-                    wait_minutes: i.base_wait_minutes,
-                    mandatory_minutes: i.mandatory_wait_minutes,
-                    expedite_fee: i.expediting_fee,
-                }),
         },
     })
 }

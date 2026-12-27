@@ -34,7 +34,7 @@ pub use state::ShipsState;
 pub use store::match_store;
 pub use tree::{CraftedMark, Slot, System, slots};
 pub use view::{
-    ArmorSummary, BoostLevel, Edit, Gun, HullPart, HullSummary, InsuranceSummary, LoadoutInput,
-    QuantumSummary, ShieldSummary, ShipView, StorageSummary, Summary, Tour, Typed, ViewError,
-    loadout, ore_hold, quantum_drive, view,
+    ArmorSummary, BoostLevel, Edit, Gun, HullPart, HullSummary, LoadoutInput, QuantumSummary,
+    ShieldSummary, ShipView, StorageSummary, Summary, Tour, Typed, ViewError, loadout, ore_hold,
+    quantum_drive, view,
 };

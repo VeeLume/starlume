@@ -14,15 +14,27 @@ use mod_ships::{LoadoutInput, Mode, PowerInput, Slot, System, candidates, ships,
 use svc_data::ships::{Loadout, RecordCollection};
 use svc_data::{CookedData, DataService, InstallRef, Recipes};
 
-fn cooked() -> std::sync::Arc<CookedData> {
+/// The install under test. A patched p4k is another build: a fixed id keeps
+/// answering with the game the cache was first made from.
+fn install() -> InstallRef {
     let p4k =
         std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K to a real Data.p4k path");
-    let install = InstallRef {
+    let patched = std::fs::metadata(&p4k)
+        .and_then(|m| m.modified())
+        .expect("read the p4k's date")
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a date after 1970")
+        .as_secs();
+    InstallRef {
         channel_key: "real-test".into(),
         p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
+        build_id: format!("real-test-{patched}"),
         version: "real-test".into(),
-    };
+    }
+}
+
+fn cooked() -> std::sync::Arc<CookedData> {
+    let install = install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     service
         .load(&install, |stage| eprintln!("stage: {stage:?}"))
@@ -288,10 +300,9 @@ fn centaurus_stock_slots() {
     );
     let s = &v.summary;
     eprintln!(
-        "armor {:?}\nshield {:?}\ninsurance {:?}\ndims {:?} hull mass {:?} fuse {} component {}",
+        "armor {:?}\nshield {:?}\ndims {:?} hull mass {:?} fuse {} component {}",
         s.armor,
         s.shield,
-        s.insurance,
         s.hull.dimensions,
         s.hull.hull_mass,
         s.hull.fuse_multiplier,
@@ -556,6 +567,45 @@ fn ground_vehicles_and_bikes_listed() {
     for bike in ["XIAN_Nox", "DRAK_Dragonfly", "ORIG_X1"] {
         let r = row(bike);
         assert!(r.gravlev && !r.ground && r.base.is_none(), "{bike}");
+    }
+}
+
+/// An edition is listed under the ship it is an edition of; a ship with a
+/// hull part of its own is one of its own. `EDITIONS_OUT=<file>` keeps the
+/// list, to compare two builds.
+#[test]
+#[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
+fn editions_sit_under_their_ship() {
+    let rows = ships(&cooked());
+    let name = |guid: &str| {
+        let row = rows.iter().find(|r| r.guid == guid);
+        row.map_or("not listed", |r| r.record_name.as_str())
+    };
+    if let Ok(out) = std::env::var("EDITIONS_OUT") {
+        let list: String = (rows.iter())
+            .map(|r| {
+                let base = r.base.as_deref().map_or("-", name);
+                format!("{}\t{}\t{base}\n", r.record_name, r.name)
+            })
+            .collect();
+        std::fs::write(out, list).unwrap();
+    }
+    for r in &rows {
+        if let Some(base) = &r.base {
+            let base = rows.iter().find(|b| b.guid == *base);
+            let base = base.unwrap_or_else(|| panic!("{}: its ship is not listed", r.record_name));
+            assert!(base.base.is_none(), "{} hangs two deep", r.record_name);
+        }
+    }
+    let of = |record: &str| {
+        let row = rows.iter().find(|r| r.record_name == record);
+        row.unwrap_or_else(|| panic!("{record} not listed"))
+            .base
+            .as_deref()
+            .map(name)
+    };
+    for own in ["DRAK_Golem_OX", "MISC_Fortune", "MISC_Freelancer_MAX"] {
+        assert_eq!(of(own), None, "{own}");
     }
 }
 
@@ -1158,13 +1208,7 @@ fn every_ship_takes_its_free_pips() {
 #[test]
 #[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
 fn crafted_parts_move_the_figures() {
-    let p4k = std::env::var("STARLUME_REAL_P4K").expect("set STARLUME_REAL_P4K");
-    let install = InstallRef {
-        channel_key: "real-test".into(),
-        p4k_path: p4k.into(),
-        build_id: "real-test-build".into(),
-        version: "real-test".into(),
-    };
+    let install = install();
     let service = DataService::new(std::env::temp_dir().join("starlume-svcdata-real-test"));
     let cooked = service.load(&install, |_| {}).expect("load real install");
     let blueprints = service.blueprints(&install).expect("cooked blueprints");
