@@ -1,0 +1,29 @@
+[package]
+name = "svc-nav"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+repository.workspace = true
+description = "Starlume navigation: where the player's ship is on a planet or moon, from the game's telemetry"
+
+[dependencies]
+# Tracking between two known points and the guidance to a target; pure maths.
+sc-nav-geo.workspace = true
+svc-telemetry.workspace = true
+serde.workspace = true
+specta = { workspace = true, optional = true }
+
+[features]
+# TypeScript types of the state, for the shell's bindings.
+specta = ["dep:specta"]
+
+[dev-dependencies]
+# The replay of recorded flights (ignored; needs game data and captures).
+svc-data.workspace = true
+svc-log.workspace = true
+svc-maps.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

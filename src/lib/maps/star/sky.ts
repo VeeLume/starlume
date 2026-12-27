@@ -54,6 +54,7 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
   ctx.fillStyle = inks.clear(45, "--text-strong");
   for (const [x, y] of scene.drops) disc(ctx, x, y, 2);
 
+  stroke(ctx, scene.trail, inks.clear(70, "--hue-rose"), 1.6);
   legs(ctx, scene.legs, inks);
   for (const q of scene.dots) {
     if (q.out) arrow(ctx, q.x, q.y, q.out, inks);

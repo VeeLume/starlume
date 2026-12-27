@@ -45,6 +45,7 @@ mod maps;
 mod mining;
 mod mining_capture;
 mod modules;
+mod nav;
 pub mod notify;
 mod overlay;
 mod overlay_mining;

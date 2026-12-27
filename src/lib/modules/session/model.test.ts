@@ -58,6 +58,7 @@ function session(timeline: Entry[], changes: WalletChange[] = [], over: Partial<
     shards: [{ shard: "pub_euw1b_13165946_100", joined_at: T0, left_at: null }],
     timeline,
     timeline_dropped: 0,
+    areas: [],
     wallet: {
       opening: { at: T0, balance: 125_000 },
       latest: { at: T0, balance: last },

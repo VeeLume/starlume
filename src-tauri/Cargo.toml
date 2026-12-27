@@ -84,6 +84,7 @@ svc-discovery.workspace = true
 svc-log = { workspace = true, features = ["specta"] }
 svc-data.workspace = true
 svc-maps = { workspace = true, features = ["specta"] }
+svc-nav = { workspace = true, features = ["specta"] }
 svc-dossier.workspace = true
 svc-spectrum.workspace = true
 svc-patchnotes.workspace = true

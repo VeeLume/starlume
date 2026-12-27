@@ -30,6 +30,8 @@ pub const MAX_TIMELINE: usize = 2000;
 /// Most balance changes one session keeps (oldest dropped first, counted
 /// in [`Wallet::changes_dropped`]). Opening, latest and net stay right.
 pub const MAX_WALLET_CHANGES: usize = 1000;
+/// Most areas one session keeps (oldest dropped first).
+pub const MAX_AREAS: usize = 2000;
 
 /// A stored list that skips the items this version cannot read.
 fn lenient<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -94,6 +96,9 @@ pub struct Session {
     pub timeline: Vec<Entry>,
     /// Entries dropped from the front to stay within [`MAX_TIMELINE`].
     pub timeline_dropped: u32,
+    /// Every area one came into, in order. The map's trail; not on the
+    /// timeline, where a flight alone would add five rows.
+    pub areas: Vec<AreaVisit>,
     pub wallet: Wallet,
     /// The next [`Entry::seq`].
     pub next_seq: u32,
@@ -339,6 +344,17 @@ pub struct AttachedItem {
     pub port: String,
     #[cfg_attr(feature = "specta", specta(type = f64))]
     pub at: Millis,
+}
+
+/// An area one came into: a station, an outpost, a clinic, a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default)]
+pub struct AreaVisit {
+    #[cfg_attr(feature = "specta", specta(type = f64))]
+    pub at: Millis,
+    /// The log's number of it.
+    pub area: u32,
 }
 
 /// How a mission ended.

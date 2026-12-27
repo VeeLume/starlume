@@ -3,6 +3,7 @@
   // list goes on below it.
   import type { Service } from "$lib/bindings";
   import { isBody, type Node } from "$lib/maps/star/atlas";
+  import { onGround } from "$lib/maps/star/flight";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { intoOf } from "$lib/maps/star/nav";
   import type { Detail, Fact, Row } from "$lib/maps/star/panel";
@@ -20,6 +21,7 @@
     lit = [],
     onpick,
     oninto,
+    onfly,
   }: {
     row: Omit<Row, "node"> & { node: Node | null };
     /** Its number on the trip, instead of a symbol. */
@@ -34,6 +36,8 @@
     onpick: (n: Node) => void;
     /** Go inside it. */
     oninto?: (n: Node) => void;
+    /** Fly there, on its planet or moon. */
+    onfly?: (n: Node) => void;
   } = $props();
 
   const hue = (n: Node) => (isBody(n) || n.kind === "gateway" ? n.hue : "--text-dim");
@@ -47,9 +51,10 @@
 {#if detail}
   <div class="detail">
     <PlaceAbout {detail} {facts} {offer} {lit} {onpick} />
-    {#if (row.node && intoOf(row.node)) || detail.through || detail.open}
+    {#if (row.node && (intoOf(row.node) || (onfly && onGround(row.node)))) || detail.through || detail.open}
       <div class="acts">
         {#if row.node && intoOf(row.node)}{@const to = row.node}<button type="button" class="btn" onclick={() => oninto?.(to)}>{intoOf(to) === "outside" ? "Look around" : "Floor map"}</button>{/if}
+        {#if row.node && onfly && onGround(row.node)}{@const to = row.node}<button type="button" class="btn" onclick={() => onfly(to)}>Fly here</button>{/if}
         {#if detail.through}{@const to = detail.through}<button type="button" class="btn" onclick={() => onpick(to)}>Go to {to.system}</button>{/if}
         {#if detail.open}{@const to = detail.open}<button type="button" class="btn" onclick={() => onpick(to)}>Open {to.name}</button>{/if}
       </div>

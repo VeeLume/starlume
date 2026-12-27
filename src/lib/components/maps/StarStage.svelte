@@ -13,6 +13,7 @@
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { EYE, LEAST, around, between, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, under, type View } from "$lib/maps/star/camera";
+  import { flightIn, onGround, paintFlight, type Flight } from "$lib/maps/star/flight";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import { inPlace, into as within, outOf, type Frame, type Land } from "$lib/maps/star/land";
   import type { Mark } from "$lib/maps/star/layers";
@@ -37,6 +38,7 @@
     kind,
     marks,
     legs,
+    went,
     covered,
     corner,
     tip,
@@ -61,6 +63,8 @@
     oninto,
     ondown,
     onup,
+    flying,
+    onground,
     resting = false,
     children,
   }: {
@@ -69,6 +73,8 @@
     kind: OutpostKind | "";
     marks: Map<string, Mark[]>;
     legs: [Node, Node][];
+    /** The ways between the places you were at. */
+    went: [Node, Node][];
     /** What the panel takes on the right, px. */
     covered: number;
     /** What the legend takes at the top left, px. */
@@ -111,6 +117,11 @@
     /** Zoomed in on a moon, or on the planet's ground. */
     ondown: (to: At) => void;
     onup: () => void;
+    /** Your ship on this body, and the ways it flew. */
+    flying: (body: string) => Flight | null;
+    /** A right click on the ground: that spot (m from the body's middle), or
+     *  the place there, and where in the picture. */
+    onground: (body: Node, spot: Vec, place: Node | null, x: number, y: number) => void;
     /** Something lies over it. */
     resting?: boolean;
     children?: Snippet;
@@ -118,6 +129,7 @@
 
   let el = $state<HTMLDivElement>();
   let canvas = $state<HTMLCanvasElement>();
+  let sheet = $state<HTMLCanvasElement>();
   let w = $state(0);
   let h = $state(0);
   let view = $state.raw<View | null>(null);
@@ -475,7 +487,32 @@
     else if (focus && globe) view = rolled(from, dx, dy, focus.body);
     else view = { ...view, yaw: from.yaw + dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, focus ? -85 : 6, 90) };
   }
+  /** A right click that moved the map asks for nothing. */
+  let pulled = false;
+  function ask(e: MouseEvent) {
+    if (overPanel(e)) return;
+    e.preventDefault();
+    if (pulled || !view || !scene?.globe) return;
+    const body = scene.globe;
+    const box = el!.getBoundingClientRect();
+    const [x, y] = [e.clientX - box.left, e.clientY - box.top];
+    const n = system.nodes.get((e.target as HTMLElement).closest<HTMLElement>("[data-id]")?.dataset.id ?? "");
+    if (n && n.up === body.id && onGround(n)) return onground(body, spotOf(n), n, x, y);
+    const [cx, cy] = [x - middle[0], middle[1] - y];
+    const on = stand ? groundUnder(stand, landAt, cx, cy) : null;
+    const spot = stand ? on && add(stand.at, on) : ballUnder(view, body, cx, cy);
+    if (spot) onground(body, spot, null, x, y);
+  }
+  /** Look at a spot of a body, m from its middle. */
+  export function lookAt(body: Node, spot: Vec) {
+    if (stand?.body.id === body.id) {
+      put(heldBy(stand, null, spot));
+      return glideTo({ ...stand, c: [0, 0, 0] });
+    }
+    if (view && scene?.globe?.id === body.id) fly(turnedTo(view, spot.map((x) => x * 1e-9) as Vec), 600);
+  }
   function up() {
+    pulled = moved;
     if (drag?.moves && moved && view && !stand) arrive(ahead(atlas, at, view, size), false);
     drag = null;
     // The click that ends a drag comes right after this and picks nothing; a
@@ -545,7 +582,7 @@
   const near3d = $derived(stand ? { id: standsAt, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: stand.node ? ramp(EYE / stand.s, 15_000, 40_000) : 1 } : null);
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides, corners, down: near3d })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, went, blocked, edge, sides, corners, down: near3d })
       : null,
   );
   // The globe's real ground. It fades in over the made-up one when it comes
@@ -1000,6 +1037,19 @@
     }
     return { canvas: holo.canvas, level: len(landAt.at) / landAt.radius - 1 };
   }
+  // On a sheet of its own: the ship moves four times a second, and the
+  // picture under it is not painted again for that.
+  const flights = $derived(scene?.globe ? flying(scene.globe.id) : null);
+  $effect(() => {
+    const ctx = sheet?.getContext("2d");
+    if (!ctx || !sheet || !el) return;
+    const dpr = window.devicePixelRatio || 1;
+    const [cw, ch] = [Math.round(w * dpr), Math.round(h * dpr)];
+    if (sheet.width !== cw) sheet.width = cw;
+    if (sheet.height !== ch) sheet.height = ch;
+    inks ??= inksOf(el);
+    paintFlight(ctx, flights && scene?.globe ? flightIn(scene.view, scene.project, scene.globe, flights) : null, inks, dpr);
+  });
   const spotAt = $derived.by(() => {
     const [d, o] = [stand, built];
     const axes = d && axesAt(d);
@@ -1046,10 +1096,11 @@
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
-  oncontextmenu={(e) => overPanel(e) || e.preventDefault()}
+  oncontextmenu={ask}
   role="presentation"
 >
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
+  <canvas bind:this={sheet} class="sheet" aria-hidden="true"></canvas>
   {#each scene?.labels ?? [] as l (l.id)}
     <button
       type="button"
@@ -1124,6 +1175,9 @@
   }
   .stage:active {
     cursor: grabbing;
+  }
+  .sheet {
+    pointer-events: none;
   }
   canvas {
     position: absolute;

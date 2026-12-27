@@ -56,7 +56,7 @@ impl Terrain {
     }
 
     /// How high the ground is, or the sea over it, m from the radius.
-    fn top(&self, p: V) -> f64 {
+    pub fn height(&self, p: V) -> f64 {
         let ground = self.surface.height(p);
         (self.surface.sea()).map_or(ground, |sea| ground.max(sea.height))
     }
@@ -78,7 +78,7 @@ impl Terrain {
         let radius = self.surface.radius();
         crate::on_half_the_cores(|| Relief {
             frozen: self.frozen(),
-            ..relief(radius, |p| self.top(p), |p| self.tint(p))
+            ..relief(radius, |p| self.height(p), |p| self.tint(p))
         })
     }
 
@@ -88,7 +88,7 @@ impl Terrain {
         let radius = self.surface.radius();
         crate::on_half_the_cores(|| Land {
             frozen: self.frozen(),
-            ..land(radius, at, |p| self.top(p), |p| self.tint(p))
+            ..land(radius, at, |p| self.height(p), |p| self.tint(p))
         })
     }
 }

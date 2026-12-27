@@ -92,6 +92,8 @@ export interface Scene {
   /** From a station to the ground below it. */
   drops: Line[];
   legs: Line[];
+  /** The ways one went before. */
+  trail: Line[];
 }
 
 export interface Wish {
@@ -109,6 +111,8 @@ export interface Wish {
   keep: Set<string> | null;
   marks: Map<string, Mark[]>;
   legs: [Node, Node][];
+  /** The ways one went before: lines without a direction. */
+  went?: [Node, Node][];
   /** Panels names keep clear of. */
   blocked: Box[];
   /** Where what is farther out waits. */
@@ -391,15 +395,19 @@ export function sceneOf(o: Wish): Scene {
     }
     return null;
   };
-  const legs: Line[] = [];
-  for (const [a, b] of o.legs) {
+  const wayOf = (a: Node, b: Node): Line[] => {
     const [p, q] = [stands(a), stands(b)];
-    if (!p || !q || p === q) continue;
+    if (!p || !q || p === q) return [];
     const d = Math.hypot(q.x - p.x, q.y - p.y);
-    if (d < p.r + q.r + 26) continue;
+    if (d < p.r + q.r + 26) return [];
     const [ux, uy] = [(q.x - p.x) / d, (q.y - p.y) / d];
-    legs.push([p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]);
-  }
+    return [[p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]];
+  };
+  const legs = o.legs.flatMap(([a, b]) => wayOf(a, b));
+  // Flown there and back is one line. On a globe the flown ways are there
+  // themselves.
+  const pairs = new Map((globe ? [] : (o.went ?? [])).map(([a, b]): [string, [Node, Node]] => (a.id < b.id ? [`${a.id}|${b.id}`, [a, b]] : [`${b.id}|${a.id}`, [b, a]])));
+  const trail = [...pairs.values()].flatMap(([a, b]) => wayOf(a, b));
   const marks = new Map<string, (Mark & { of: Node })[]>();
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
@@ -407,7 +415,9 @@ export function sceneOf(o: Wish): Scene {
     // On a globe, what is behind or around it has no spot to show at; only a
     // trip still says there is a stop.
     if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
-    if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
+    // That one was on the body whose globe this is, its places say better.
+    const here = n === globe ? list.filter((m) => m.layer !== "trail") : list;
+    if (n && q && here.length) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...here.map((m) => ({ ...m, of: n }))]);
   }
 
   const dots = [...seen.values()];
@@ -416,7 +426,7 @@ export function sceneOf(o: Wish): Scene {
     const wide = q.out && q.out.to[0] > 0.6 && widthOf(tagsOf(marks.get(q.node.id) ?? []));
     if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
-  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs };
+  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, trail };
   const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
 }

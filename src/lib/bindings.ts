@@ -829,6 +829,42 @@ async starHere(channel: string) : Promise<Result<string | null, AppError>> {
 }
 },
 /**
+ * Where the ship is and what it flew since. The page says which way it has
+ * (`track`) and how many of its points (`have`).
+ */
+async navState(track: number, have: number) : Promise<NavView> {
+    return await TAURI_INVOKE("nav_state", { track, have });
+},
+/**
+ * Fly to a point of a planet or moon; `None`: nowhere any more.
+ */
+async navFlyTo(target: Target | null) : Promise<void> {
+    await TAURI_INVOKE("nav_fly_to", { target });
+},
+/**
+ * The player says where the ship is, m from the body's middle.
+ */
+async navHere(channel: string, body: string, at: [number, number, number]) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("nav_here", { channel, body, at }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the player has been in the last `days`; `0`: in the session being
+ * played, or the last one.
+ */
+async starTrail(channel: string, days: number) : Promise<Result<TrailView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_trail", { channel, days }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -2256,6 +2292,14 @@ export type AreaView = { id: string; name: string;
  */
 fromRecord: boolean; places: SpawnPlaceView[]; rocks: AreaRockView[] }
 /**
+ * An area one came into: a station, an outpost, a clinic, a body.
+ */
+export type AreaVisit = { at: number; 
+/**
+ * The log's number of it.
+ */
+area: number }
+/**
  * The hull armour.
  */
 export type ArmorView = { health: number | null; 
@@ -3340,6 +3384,22 @@ levels: Level[]; walls: ((([number, number])[])[])[];
  * What stands on the floor and is lower than a wall.
  */
 things: Thing[]; stairs: Stairs[]; doors: Door[]; rooms: Room[]; places: Place[] }
+/**
+ * A way flown over the ground, as it is kept and shown.
+ */
+export type FlownView = { 
+/**
+ * The body's star map entry.
+ */
+body: string; 
+/**
+ * Unix milliseconds.
+ */
+since: number; until: number; 
+/**
+ * m from the body's middle.
+ */
+points: ([number, number, number])[] }
 export type FriendGroup = { id: string; name: string; is_owner: boolean; members: GroupMember[] }
 /**
  * Where an online friend is (`svc_dossier::friends::Place`).
@@ -3498,6 +3558,30 @@ loaded: number | null;
  * DPS over a 30 s engagement from a cold, full gun.
  */
 window: number | null }
+/**
+ * Where the ship is.
+ */
+export type Here = { 
+/**
+ * The body's star map entry.
+ */
+body: string; 
+/**
+ * m from its middle.
+ */
+at: [number, number, number]; 
+/**
+ * How far off that may be, m.
+ */
+sure: number; 
+/**
+ * Where the nose points, degrees.
+ */
+heading: number | null; 
+/**
+ * m/s over the ground.
+ */
+speed: number; landed: boolean }
 export type HolderView = { geid: string; name: string; item_type: string }
 /**
  * One card's place on Home (see [`AppSettings::home_cards`]).
@@ -3860,6 +3944,13 @@ export type LogEventKind =
  * The player set a quantum destination on the star map.
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
+/**
+ * The player came into another area: a system, a body, a station, an
+ * outpost, a clinic. Logged on every change, without opening anything.
+ * The ids are a checksum of the star map entry's GUID
+ * (`svc_data::area_id`).
+ */
+{ type: "AreaChanged"; area: number; landing: number } | 
 /**
  * A route was calculated to `destination`. Logged with every
  * [`QuantumTargetSelected`](Self::QuantumTargetSelected) (and again
@@ -4250,6 +4341,27 @@ export type MoneyChange = "Awarded" | "Fined"
  * One cause's money, in whole aUEC, both sides positive.
  */
 export type MoneyFlow = { cause: MoneyCause; gained: number; spent: number }
+export type NavView = { 
+/**
+ * `None` while nothing says where the ship is.
+ */
+here: Here | null; target: Target | null; 
+/**
+ * `None` without a target, or on another body than it is on.
+ */
+way: Way | null; 
+/**
+ * Which way flown this is; another number, another way.
+ */
+track: number; 
+/**
+ * Its points from the one asked for on, all of them for another way.
+ */
+points: ([number, number, number])[]; 
+/**
+ * How far off the position was when a point was last known for certain, m.
+ */
+missed: number | null }
 /**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */
@@ -5793,7 +5905,12 @@ timeline: Entry[];
 /**
  * Entries dropped from the front to stay within [`MAX_TIMELINE`].
  */
-timeline_dropped: number; wallet: Wallet; 
+timeline_dropped: number; 
+/**
+ * Every area one came into, in order. The map's trail; not on the
+ * timeline, where a flight alone would add five rows.
+ */
+areas: AreaVisit[]; wallet: Wallet; 
 /**
  * The next [`Entry::seq`].
  */
@@ -6352,6 +6469,14 @@ export type StatView = { key: string; label: string; value: number; unit: string
  * The figure as sold when crafting moved it; null otherwise.
  */
 stock: number | null }
+/**
+ * A place or a body one was at, by its star map entry.
+ */
+export type StayView = { place: string; 
+/**
+ * Unix milliseconds.
+ */
+at: number }
 export type StepKind = 
 /**
  * Fit a part you hold.
@@ -6427,6 +6552,11 @@ export type SupportRowView = { laser: string; modules: string[]; eval: EvalView 
  * What a port's contents belong to.
  */
 export type SystemView = "weapons" | "turrets" | "missiles" | "countermeasures" | "shields" | "powerPlants" | "coolers" | "quantum" | "radar" | "lifeSupport" | "fuel" | "thrusters" | "docked" | "other"
+export type Target = { body: string; at: [number, number, number]; 
+/**
+ * Its place's star map entry; `None` for a spot of bare ground.
+ */
+place: string | null }
 export type TelemetryActorView = { 
 /**
  * 0–100.
@@ -6690,6 +6820,11 @@ export type Tracks = { tracks: Track[];
  */
 next: TrackKind | null }
 export type TradeSide = "Buy" | "Sell"
+export type TrailView = { 
+/**
+ * Where one was, in order, for each session.
+ */
+sessions: StayView[][]; flown: FlownView[] }
 export type Trip = { stops: TripStop[]; 
 /**
  * Arrival at the last stop, seconds from the start: travel, arrivals
@@ -6797,6 +6932,26 @@ export type WalletChange = { at: number; from: number; to: number;
  * `to - from`.
  */
 delta: number; cause: Cause }
+/**
+ * The way to the target.
+ */
+export type Way = { 
+/**
+ * Along the ground, m.
+ */
+distance: number; 
+/**
+ * Degrees, 0 is north.
+ */
+bearing: number; 
+/**
+ * Degrees to turn, to the right where positive.
+ */
+turn: number | null; 
+/**
+ * At this speed, s. `None` when one does not come closer.
+ */
+arrival: number | null }
 export type YourSetupView = { 
 /**
  * Your lasers' range and, for a rock that is too much power, how far

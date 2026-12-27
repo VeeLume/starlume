@@ -4,7 +4,7 @@
 
 import { way, type Atlas, type Node } from "./atlas";
 
-export type LayerId = "trip" | "items" | "service" | "ore" | "floors" | "loot";
+export type LayerId = "trip" | "items" | "service" | "ore" | "trail" | "floors" | "loot";
 
 export interface Mark {
   layer: LayerId;
@@ -34,6 +34,7 @@ export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
     hue: "--hue-teal",
     icon: "M14.5 12.5 6.6 20.4a1 1 0 1 1-3-3l7.9-7.9M15.7 4.3A12.5 12.5 0 0 0 5.5 3M17.7 3.7l2.6 2.6-6 6-2.6-2.6zM19.7 8.3A12.5 12.5 0 0 1 21 18.5",
   },
+  trail: { hue: "--hue-rose", icon: "M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0ZM20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0ZM16 17h4M4 13h4" },
   floors: { hue: "--hue-sky", icon: "m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5" },
   /** The places another page asked for; not in the legend. */
   loot: {

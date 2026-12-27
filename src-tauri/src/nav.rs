@@ -1,0 +1,389 @@
+//! Where the ship is, for the Map: the game's telemetry into `svc-nav`'s
+//! tracker, and out of it to the page.
+//!
+//! **Gate.** The telemetry's own opt-in (`telemetry_enabled`); without it
+//! nothing arrives here and nothing is held. The trail ([`star_trail`]) is
+//! the Session Log's, with that module's gates.
+//!
+//! **Cost.** A few sums per telemetry frame. The page asks for the state
+//! while the map is open ([`nav_state`]); nothing is announced per frame.
+//! Where the places are is read from the game data once per stream, and
+//! dropped with it.
+//!
+//! The ways flown are kept in `flown.json`, the newest [`KEEP`] of them.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
+
+use serde::{Deserialize, Serialize};
+use svc_data::CookedData;
+use svc_nav::{Flown, Ground, Here, Spot, Target, Tracker, Way};
+use tauri::AppHandle;
+
+use crate::data::{cooked_for, release_if_hidden};
+use crate::error::AppError;
+
+/// So many ways flown are kept,
+const KEEP: usize = 200;
+/// each with about so many points.
+const POINTS: usize = 400;
+/// Higher or lower than this over the body's radius it is a place in orbit, m.
+const GROUND: f64 = 8_000.0;
+
+/// The places on the ground of a planet or moon, by the name the game has
+/// for them, in small letters.
+fn spots_of(cooked: &CookedData) -> HashMap<String, Spot> {
+    let index = cooked.star_map();
+    let systems = &index.map.systems;
+    let grounds: HashMap<&str, Ground> = (systems.iter().flat_map(|s| &s.bodies))
+        .map(|body| {
+            let ground = Ground {
+                id: body.id.clone(),
+                radius: body.radius * 1000.0,
+            };
+            (body.id.as_str(), ground)
+        })
+        .collect();
+    let spots: HashMap<&str, Spot> = (systems.iter().flat_map(|s| &s.places))
+        .filter_map(|place| {
+            let ground = grounds.get(place.at.as_deref()?)?;
+            let at = place.offset?.map(|km| km * 1000.0);
+            let high = at.iter().map(|x| x * x).sum::<f64>().sqrt() - ground.radius;
+            let spot = Spot {
+                id: place.id.clone(),
+                ground: ground.clone(),
+                at,
+                arrival: cooked.star_arrival(&place.id),
+            };
+            (high.abs() < GROUND).then_some((place.id.as_str(), spot))
+        })
+        .collect();
+    (cooked.star_names(&index).into_iter())
+        .filter_map(|(name, place)| Some((name, spots.get(place.as_str())?.clone())))
+        .collect()
+}
+
+#[derive(Default)]
+struct Nav {
+    tracker: Tracker,
+    /// Counts the streams: what was read for one is not for the next.
+    stream: u32,
+    /// What the game calls the innermost place one is in.
+    place: Option<String>,
+    spots: Option<HashMap<String, Spot>>,
+    reading: bool,
+}
+
+static NAV: LazyLock<Mutex<Nav>> = LazyLock::new(Mutex::default);
+
+impl Nav {
+    fn enter(&mut self) {
+        if let (Some(spots), Some(place)) = (&self.spots, &self.place) {
+            let spot = spots.get(&place.to_ascii_lowercase()).cloned();
+            self.tracker.entered(spot);
+        }
+    }
+}
+
+/// Run `f` on it, and file the ways flown that ended by it.
+fn with<T>(f: impl FnOnce(&mut Nav) -> T) -> T {
+    let mut nav = NAV.lock().unwrap_or_else(|e| e.into_inner());
+    let out = f(&mut nav);
+    let flown = nav.tracker.take_flown();
+    drop(nav);
+    if !flown.is_empty() {
+        std::thread::spawn(move || keep(flown));
+    }
+    out
+}
+
+// ── Feeds ───────────────────────────────────────────────────────────────────
+
+/// A frame of the stream, received at `ms`.
+pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
+    let place = (frame.actor.as_ref())
+        .and_then(|a| a.location.as_ref()?.hierarchy.last())
+        .map(|p| p.id.as_str());
+    let read = with(|nav| {
+        if place.is_some() && place != nav.place.as_deref() {
+            nav.place = place.map(str::to_owned);
+            nav.enter();
+        }
+        let to = (frame.vehicle.as_ref()).and_then(|v| v.quantum.as_ref()?.destination.as_ref());
+        if let (Some(spots), Some(to)) = (&nav.spots, to) {
+            // The frame that ends a jump no longer names it.
+            let spot = spots.get(&to.id.to_ascii_lowercase()).cloned();
+            nav.tracker.bound_for(spot);
+        }
+        nav.tracker.frame(ms, frame);
+        let read = nav.place.is_some() && nav.spots.is_none() && !nav.reading;
+        nav.reading |= read;
+        read.then_some(nav.stream)
+    });
+    if let Some(stream) = read {
+        tauri::async_runtime::spawn(read_spots(app.clone(), stream));
+    }
+}
+
+/// Which channel runs the stream does not say; the places are the same.
+async fn read_spots(app: AppHandle, stream: u32) {
+    let cooked = match crate::session_names::default_channel(&app).await {
+        Some(channel) => cooked_for(&app, &channel).await.ok(),
+        None => None,
+    };
+    let spots = match cooked {
+        Some(cooked) => tauri::async_runtime::spawn_blocking(move || spots_of(&cooked))
+            .await
+            .unwrap_or_default(),
+        // No game data: not asked for again until the next stream.
+        None => HashMap::new(),
+    };
+    release_if_hidden(&app);
+    with(|nav| {
+        if nav.stream == stream {
+            nav.reading = false;
+            nav.spots = Some(spots);
+            nav.enter();
+        }
+    });
+}
+
+/// Without the stream nothing says where the ship goes.
+pub(crate) fn on_stream_ended() {
+    with(|nav| {
+        nav.tracker.lose();
+        nav.tracker.entered(None);
+        nav.stream += 1;
+        nav.place = None;
+        nav.spots = None;
+        nav.reading = false;
+    });
+}
+
+// ── The ways flown ──────────────────────────────────────────────────────────
+
+/// A way flown over the ground, as it is kept and shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct FlownView {
+    /// The body's star map entry.
+    pub body: String,
+    /// Unix milliseconds.
+    #[specta(type = f64)]
+    pub since: i64,
+    #[specta(type = f64)]
+    pub until: i64,
+    /// m from the body's middle.
+    #[specta(type = Vec<[f64; 3]>)]
+    pub points: Vec<[i32; 3]>,
+}
+
+impl From<Flown> for FlownView {
+    fn from(f: Flown) -> Self {
+        let step = f.points.len().div_ceil(POINTS).max(1);
+        let last = f.points.len() - 1;
+        let points = (f.points.iter().enumerate())
+            .filter(|(i, _)| i % step == 0 || *i == last)
+            .map(|(_, p)| p.map(|x| x.round() as i32))
+            .collect();
+        Self {
+            body: f.body,
+            since: f.since,
+            until: f.until,
+            points,
+        }
+    }
+}
+
+static FILE: Mutex<()> = Mutex::new(());
+
+fn flown_path() -> PathBuf {
+    app_kit::app_data_root().join("flown.json")
+}
+
+fn keep(flown: Vec<Flown>) {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = flown_path();
+    let mut all: Vec<FlownView> = app_kit::load_json_or_set_aside(&path);
+    all.extend(flown.into_iter().map(FlownView::from));
+    let over = all.len().saturating_sub(KEEP);
+    all.drain(..over);
+    if let Err(e) = app_kit::save_json(&path, &all) {
+        tracing::warn!("nav: the way flown is not kept: {e}");
+    }
+}
+
+// ── IPC ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NavView {
+    /// `None` while nothing says where the ship is.
+    pub here: Option<Here>,
+    pub target: Option<Target>,
+    /// `None` without a target, or on another body than it is on.
+    pub way: Option<Way>,
+    /// Which way flown this is; another number, another way.
+    pub track: u32,
+    /// Its points from the one asked for on, all of them for another way.
+    pub points: Vec<[f64; 3]>,
+    /// How far off the position was when a point was last known for certain, m.
+    pub missed: Option<f64>,
+}
+
+/// Where the ship is and what it flew since. The page says which way it has
+/// (`track`) and how many of its points (`have`).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
+    with(|nav| {
+        let t = &nav.tracker;
+        let (track, points) = t.track(track, have as usize);
+        NavView {
+            here: t.state(),
+            target: t.target().cloned(),
+            way: t.way(),
+            track,
+            points: points.to_vec(),
+            missed: t.miss().map(|m| m.off),
+        }
+    })
+}
+
+/// Fly to a point of a planet or moon; `None`: nowhere any more.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn nav_fly_to(target: Option<Target>) {
+    with(|nav| nav.tracker.fly_to(target));
+}
+
+/// The player says where the ship is, m from the body's middle.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn nav_here(
+    app: AppHandle,
+    channel: String,
+    body: String,
+    at: [f64; 3],
+) -> Result<(), AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    let radius = (cooked.star_map().map.systems.iter())
+        .flat_map(|s| &s.bodies)
+        .find(|b| b.id == body)
+        .map(|b| b.radius * 1000.0)
+        .ok_or_else(|| AppError::Config("this body is not on the map".into()))?;
+    with(|nav| nav.tracker.here(&Ground { id: body, radius }, at));
+    Ok(())
+}
+
+/// A place or a body one was at, by its star map entry.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct StayView {
+    pub place: String,
+    /// Unix milliseconds.
+    #[specta(type = f64)]
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct TrailView {
+    /// Where one was, in order, for each session.
+    pub sessions: Vec<Vec<StayView>>,
+    pub flown: Vec<FlownView>,
+}
+
+/// Where the player has been in the last `days`; `0`: in the session being
+/// played, or the last one.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn star_trail(
+    app: AppHandle,
+    channel: String,
+    days: u32,
+) -> Result<TrailView, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    // The feed keeps the session on a queue: what is on it goes first.
+    let _ = crate::session::session_state(app.clone()).await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let day = 24 * 60 * 60 * 1000;
+        let since =
+            (days > 0).then(|| chrono::Utc::now().timestamp_millis() - i64::from(days) * day);
+        let areas = crate::session::areas(&app, &channel, since);
+        let places = cooked.star_areas(&cooked.star_map());
+        let sessions: Vec<Vec<StayView>> = (areas.iter())
+            .map(|visits| {
+                let mut stays: Vec<StayView> = Vec::new();
+                for v in visits {
+                    let Some(place) = places.get(&v.area) else {
+                        continue;
+                    };
+                    if stays.last().is_none_or(|s| s.place != *place) {
+                        stays.push(StayView {
+                            place: place.clone(),
+                            at: v.at,
+                        });
+                    }
+                }
+                stays
+            })
+            .filter(|stays| !stays.is_empty())
+            .collect();
+        let first = since.or_else(|| Some(sessions.first()?.first()?.at));
+        let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut flown: Vec<FlownView> = app_kit::load_json(&flown_path());
+        flown.retain(|f| first.is_some_and(|first| f.until >= first));
+        TrailView { sessions, flown }
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// Plays a recorded session's telemetry (`STARLUME_NAV_REPLAY`, a capture's
+/// `telemetry.jsonl.gz`) into the tracker, from `STARLUME_NAV_SKIP` seconds
+/// on, `STARLUME_NAV_SPEED` times as fast: the map in flight without the
+/// game. Dev builds only.
+#[cfg(debug_assertions)]
+pub(crate) fn replay(app: &AppHandle) {
+    let Some(file) = std::env::var_os("STARLUME_NAV_REPLAY").map(PathBuf::from) else {
+        return;
+    };
+    let number = |name: &str| std::env::var(name).ok()?.parse::<f64>().ok();
+    let speed = number("STARLUME_NAV_SPEED").unwrap_or(1.0);
+    let skip = number("STARLUME_NAV_SKIP").unwrap_or(0.0) as i64 * 1000;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let frames = svc_telemetry::capture::read(&file).unwrap_or_default();
+        let Some(first) = frames.first().map(|f| f.0 + skip) else {
+            tracing::warn!("nav: nothing to play in {}", file.display());
+            return;
+        };
+        tracing::info!("nav: playing {} frames", frames.len());
+        let start = std::time::Instant::now();
+        for (ms, frame) in frames.iter().filter(|f| f.0 >= first) {
+            let wait = (ms - first) as f64 / 1000.0 / speed - start.elapsed().as_secs_f64();
+            if wait > 0.0 {
+                std::thread::sleep(std::time::Duration::from_secs_f64(wait));
+            }
+            on_frame(&app, *ms, frame);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_way_is_kept_with_fewer_points() {
+        let flown = Flown {
+            body: "moon".into(),
+            since: 1,
+            until: 2,
+            points: (0..1500).map(|n| [f64::from(n), 0.4, 0.0]).collect(),
+        };
+        let kept = FlownView::from(flown);
+        assert!(kept.points.len() <= POINTS + 1 && kept.points.len() > POINTS / 2);
+        assert_eq!(kept.points[0], [0, 0, 0]);
+        assert_eq!(kept.points.last(), Some(&[1499, 0, 0]));
+    }
+}

@@ -4,6 +4,7 @@
   import type { MapSiteView, Service } from "$lib/bindings";
   import { rowsOf, type OutsideMark } from "$lib/maps/outside/model";
   import { shortName, upOf, type Atlas, type Node } from "$lib/maps/star/atlas";
+  import { onGround } from "$lib/maps/star/flight";
   import { LAYER } from "$lib/maps/star/layers";
   import { home, type At } from "$lib/maps/star/nav";
   import { detailOf, roleOf, type Fact } from "$lib/maps/star/panel";
@@ -25,6 +26,7 @@
     ongo,
     onpick,
     onopen,
+    onfly,
   }: {
     atlas: Atlas;
     node: Node;
@@ -40,6 +42,8 @@
     onpick: (n: Node) => void;
     /** Open a floor plan. */
     onopen: (site: MapSiteView) => void;
+    /** Fly there, where it stands on the ground of a planet or moon. */
+    onfly?: (n: Node) => void;
   } = $props();
 
   const rows = $derived(rowsOf(marks));
@@ -83,6 +87,7 @@
     <h3>About</h3>
     <div>
       <PlaceAbout {detail} {...about} {offer} {onpick} />
+      {#if onfly && onGround(node)}<button type="button" class="btn" onclick={() => onfly(node)}>Fly here</button>{/if}
       {#if through}<button type="button" class="btn" onclick={() => onpick(through)}>Go to {through.system}</button>{/if}
     </div>
   </section>

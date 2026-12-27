@@ -179,6 +179,8 @@ pub fn run() {
             // is on (a stat per install every 5 s while the game is closed)
             // → GameSession / GameLog on the bus.
             crate::gamelog::sync(app.handle());
+            #[cfg(debug_assertions)]
+            crate::nav::replay(app.handle());
 
             // The overlay over the game: with its switch on, follows the
             // foreground (a WinEvent hook, no poll) and opens only over SC.

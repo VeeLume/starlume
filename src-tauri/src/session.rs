@@ -743,6 +743,80 @@ pub(crate) fn log_for(app: &AppHandle, id: &str) -> Option<PathBuf> {
     log_of(&game_dirs(app), &session)
 }
 
+/// The areas come into in each session on `channel` that was still on at
+/// `since`, or in the newest one alone; oldest session first. A session
+/// filed before they were kept has them read from its log, while that is
+/// there and the log may be read. Blocking. Empty while the module is off.
+pub(crate) fn areas(
+    app: &AppHandle,
+    channel: &str,
+    since: Option<Millis>,
+) -> Vec<Vec<mod_session::AreaVisit>> {
+    static READ: LazyLock<Mutex<HashMap<String, Vec<mod_session::AreaVisit>>>> =
+        LazyLock::new(Mutex::default);
+    let gates = gates(app);
+    if !gates.module {
+        return Vec::new();
+    }
+    let of = |c: &Option<String>| {
+        c.as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(channel))
+    };
+    let store = Store::at_data_root();
+    let dirs = game_dirs(app);
+    let mut out = Vec::new();
+    let current = HOST.lock().unwrap().reducer.current().cloned();
+    let current = current.filter(|s| of(&s.channel) && !s.areas.is_empty());
+    let mut known = String::new();
+    if let Some(s) = current {
+        known = s.id.clone();
+        out.push(s.areas);
+    }
+    for summary in store.index() {
+        let on = summary.ended_at.unwrap_or(summary.started_at);
+        if since.map_or(!out.is_empty(), |since| on < since) {
+            break;
+        }
+        if summary.id == known || !of(&summary.channel) || !summary.sources.log {
+            continue;
+        }
+        let Some(session) = store.get(&summary.id) else {
+            continue;
+        };
+        let mut areas = session.areas.clone();
+        if areas.is_empty() && gates.log {
+            let read = READ.lock().unwrap().get(&session.id).cloned();
+            areas = read.unwrap_or_else(|| {
+                let found = areas_in_log(&dirs, &session);
+                (READ.lock().unwrap()).insert(session.id.clone(), found.clone());
+                found
+            });
+        }
+        if !areas.is_empty() {
+            out.push(areas);
+        }
+    }
+    out.reverse();
+    out
+}
+
+fn areas_in_log(dirs: &[PathBuf], session: &Session) -> Vec<mod_session::AreaVisit> {
+    let Some(events) = log_of(dirs, session).and_then(|log| svc_log::read_log(&log).ok()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<mod_session::AreaVisit> = Vec::new();
+    for e in &events {
+        if let svc_log::LogEventKind::AreaChanged { area, .. } = e.event
+            && area != 0
+            && out.last().is_none_or(|a| a.area != area)
+            && let Some(at) = mod_session::parse_ts(&e.ts)
+        {
+            out.push(mod_session::AreaVisit { at, area });
+        }
+    }
+    out
+}
+
 /// Your average minutes per mission contract (its record name), measured
 /// from the sessions the module filed: the first source of a mission's
 /// time in Plans. Empty while the module is off (module rule 2).
@@ -886,6 +960,9 @@ fn replay_cut(s: &Session, step: usize, now: Millis) -> Session {
             .collect(),
         timeline,
         timeline_dropped: 0,
+        areas: (s.areas.iter().filter(|a| a.at <= cut))
+            .map(|a| mod_session::AreaVisit { at: at(a.at), ..*a })
+            .collect(),
         wallet: mod_session::Wallet::default(),
         ..s.clone()
     }

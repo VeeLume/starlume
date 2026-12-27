@@ -31,6 +31,7 @@
     onhop,
     onkind,
     oninto,
+    onfly,
     onsurface,
   }: {
     atlas: Atlas;
@@ -54,6 +55,7 @@
     onkind: (k: OutpostKind) => void;
     /** Go inside a place: its outside, or its floor plan. */
     oninto: (n: Node) => void;
+    onfly: (n: Node) => void;
     onsurface: () => void;
   } = $props();
 
@@ -94,7 +96,7 @@
 
 {#snippet place(r: Omit<Row, "node"> & { node: Node | null }, stop?: number)}
   {@const n = opened(r)}
-  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} />
+  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} {onfly} />
 {/snippet}
 
 {#snippet hop()}

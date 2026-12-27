@@ -129,6 +129,7 @@ pub(crate) fn sync(app: &AppHandle) {
     // Off, or on with no game seen yet: either way no stream is being read,
     // so a session only telemetry fed is over.
     let status = LIVE.lock().unwrap().status;
+    crate::nav::on_stream_ended();
     crate::session::on_telemetry_status(app, status);
     emit(app);
 }
@@ -209,6 +210,7 @@ async fn run(app: AppHandle, generation: u64) {
                     set_status(&app, generation, TelemetryStatus::Connected);
                     read(&app, generation, stream).await;
                     tracing::info!("telemetry: the stream ended");
+                    crate::nav::on_stream_ended();
                     with_live(generation, |live| {
                         live.reducer.as_mut().map(Reducer::disconnected)
                     });
@@ -248,6 +250,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                 let now = chrono::Utc::now();
                 // Every frame, before anything is folded away.
                 crate::capture::on_frame(app, now.timestamp_millis(), &frame);
+                crate::nav::on_frame(app, now.timestamp_millis(), &frame);
                 let (change, sample) = with_live(generation, |live| {
                     live.reducer.as_mut().map(|r| {
                         let change = r.apply(&frame, now.timestamp());
