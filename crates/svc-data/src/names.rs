@@ -197,6 +197,7 @@ mod tests {
             jurisdiction: None,
             quantum: None,
             amenities: Vec::new(),
+            star_map_material: None,
         }
     }
 

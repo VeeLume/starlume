@@ -12,21 +12,24 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, anyhow};
 use rayon::prelude::*;
-use sc_holotable::asset::{AssetSource, Guid, Material, MeshGeometry, object_container::Socpak};
+use sc_holotable::asset::{
+    AssetSource, Guid, Material, MeshGeometry, RecordCollection, object_container::Socpak,
+};
 use sc_holotable::locations::{
-    Bodies, InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, PlacementId,
-    Transform,
+    Bodies, Body, InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, Transform,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::ground::{Ground, Land};
+use crate::ground::{Ground, Terrain};
 use crate::sites::{self, Source};
 
 type V = [f64; 3];
 
 /// Raise it when an outside would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const OUTSIDE_REV: u32 = 4;
+pub const OUTSIDE_REV: u32 = 5;
+/// The same for the [`Placed`].
+pub const PLACED_REV: u32 = 1;
 
 /// A smaller part than this, corner to corner (m), is lost at a station's
 /// size.
@@ -61,13 +64,66 @@ pub struct Outside {
     /// it opens with.
     pub middle: [f32; 3],
     pub radius: f32,
-    /// It stands on the ground of a planet or moon
-    /// ([`Land`](crate::Land)).
-    pub grounded: bool,
+    /// Where on a planet or moon, if it stands on the ground of one.
+    pub stands: Option<Stands>,
     /// Little endian, one after the other: every shape's triangles (`u32`,
     /// counted from the shape's first corner), where its parts stand (3 x 4
     /// row-major, `f32`), and its corners (3 `u16`, in 1/65535 of its box).
     pub data: Vec<u8>,
+}
+
+/// Where a place's own frame lies on its body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Stands {
+    /// Its origin, m from the body's middle, in the body's frame.
+    pub at: [f64; 3],
+    /// Its axes as the columns, row by row.
+    pub turn: [[f64; 3]; 3],
+}
+
+/// Where the game files have a place: finding that takes seconds, for one as
+/// long as for all of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Placed {
+    /// The file it is placed in, a body's own for what stands on one.
+    socpak: String,
+    at: Option<[f64; 3]>,
+    turn: Option<[f64; 4]>,
+    /// The files it is made of.
+    roots: Vec<InteriorRoot>,
+}
+
+impl Placed {
+    /// The planet or moon it is on or close to.
+    pub fn body<'a>(&self, bodies: &'a Bodies) -> Option<&'a Body> {
+        bodies.values().find(|b| b.container == self.socpak)
+    }
+}
+
+/// Where the places of these star map entries are; one that stands nowhere in
+/// this build is left out. Blocking for some seconds.
+pub fn find_places(
+    assets: &AssetSource,
+    entries: &[String],
+) -> anyhow::Result<HashMap<String, Placed>> {
+    let graph = ObjectContainers::systems(assets, 1).context("reading the star systems")?;
+    let find = |entry: &String| {
+        let guid = entry.parse::<Guid>().ok()?;
+        let (id, roots) = (graph.placements_of(guid).iter())
+            .map(|id| (*id, graph.interior_roots(*id)))
+            .max_by_key(|(_, roots)| roots.len())
+            .filter(|(_, roots)| !roots.is_empty())?;
+        let place = graph.get(id);
+        let placed = Placed {
+            socpak: place.socpak().to_owned(),
+            at: place.position(),
+            turn: place.rotation(),
+            roots,
+        };
+        Some((entry.clone(), placed))
+    };
+    Ok(entries.iter().filter_map(find).collect())
 }
 
 /// One shape and what of [`Outside::data`] is its own, as first and count.
@@ -117,38 +173,21 @@ pub enum SpotSize {
     Xl,
 }
 
-/// The outside of the place a star map entry stands for, and the ground around
-/// it (`None` for one that stands on none): reading a body's ground is most of
-/// the work, and both need it. `maps` are the floor plans it has, `bodies` the
-/// planets and moons it may stand on. Blocking for some seconds, on half the
+/// The outside of a place. `maps` are the floor plans it has, `terrain` the
+/// ground of the body it is on. Blocking for some seconds, on half the
 /// processor's cores: the game may be running.
 pub fn build_outside(
     assets: &AssetSource,
-    entry: &str,
+    place: &Placed,
     maps: &[String],
-    bodies: &Bodies,
-) -> anyhow::Result<(Outside, Option<Land>)> {
+    terrain: Option<&Arc<Terrain>>,
+) -> anyhow::Result<Outside> {
     crate::on_half_the_cores(|| {
-        let (graph, place) = placed(assets, entry)?;
-        let roots = graph.interior_roots(place);
-        let ground = Ground::read(assets, bodies, graph.get(place))?;
-        drop(graph);
-        let outside = assemble(assets, &roots, maps, ground.as_ref())?;
-        Ok((outside, ground.map(|g| g.land())))
+        let ground = terrain.zip(place.at).and_then(|(terrain, at)| {
+            Ground::under_place(terrain, at, place.turn.unwrap_or([1.0, 0.0, 0.0, 0.0]))
+        });
+        assemble(assets, &place.roots, maps, ground.as_ref())
     })?
-}
-
-/// The star systems, and where in them the place of a star map entry is.
-fn placed(assets: &AssetSource, entry: &str) -> anyhow::Result<(ObjectContainers, PlacementId)> {
-    let guid = (entry.parse::<Guid>()).map_err(|e| anyhow!("{entry} is no GUID: {e}"))?;
-    let graph = ObjectContainers::systems(assets, 1).context("reading the star systems")?;
-    let place = (graph.placements_of(guid).iter())
-        .map(|id| (*id, graph.interior_roots(*id).len()))
-        .max_by_key(|(_, roots)| *roots)
-        .filter(|(_, roots)| *roots > 0)
-        .with_context(|| format!("{entry} stands nowhere in this build"))?
-        .0;
-    Ok((graph, place))
 }
 
 fn assemble(
@@ -187,7 +226,7 @@ fn assemble(
         spots: spots_of(&site, maps, middle, ground),
         middle,
         radius,
-        grounded: ground.is_some(),
+        stands: ground.map(Ground::stands),
         ..Outside::default()
     };
     pack(&mut out, &kept, &solids);

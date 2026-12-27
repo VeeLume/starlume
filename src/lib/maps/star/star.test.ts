@@ -6,7 +6,7 @@ import { flown, legsIn, type Mark, type Stop } from "./layers";
 import { GROUP, LEAVE, SYSTEM, TRIP, ahead, below, beside, choose, focusOf, goal, groupOf, home, intoFrom, intoOf, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
 import type { Service } from "$lib/bindings";
 import { detailOf, offersOf, panelOf, search, tipOf, type Find } from "./panel";
-import { reliefOf } from "./relief";
+import { gainOf, reliefOf } from "./relief";
 import { inShort, offerOf, padsOf } from "./services";
 import { sceneOf, tagsOf, type Wish } from "./scene";
 
@@ -440,23 +440,29 @@ describe("the panel", () => {
 describe("a globe's ground", () => {
   it("is read out of the bytes Rust packs", () => {
     const [wide, high] = [8, 4];
-    const bytes = new ArrayBuffer(28 + wide * high * 2);
-    new Uint32Array(bytes, 0, 2).set([wide, high]);
-    new Float32Array(bytes, 8, 5).set([1000, -50, 150, -40, 100]);
-    const heights = new Uint16Array(bytes, 28);
+    const bytes = new ArrayBuffer(36 + wide * high * 2 + 4 * 2 * 4);
+    new Uint32Array(bytes, 0, 4).set([wide, high, 4, 1]);
+    new Float32Array(bytes, 16, 5).set([1000, -50, 150, -40, 100]);
+    const heights = new Uint16Array(bytes, 36);
+    new Uint8Array(bytes, 36 + wide * high * 2).set([50, 50, 50, 0]);
     heights[5] = 65535;
     const relief = reliefOf(bytes)!;
     expect(relief).toMatchObject({ wide, high, radius: 1000, floor: -50, ceiling: 150, usual: [-40, 100] });
     expect([relief.heights.length, relief.heights[5]]).toEqual([32, 65535]);
+    expect([relief.tinted, relief.frozen, relief.tints.length, relief.tints[1]]).toEqual([4, true, 32, 50]);
+    // Dark ground is shown brighter, up to a point.
+    expect(relief.gain).toBeCloseTo(127.5 / 50);
+    expect(gainOf(new Uint8Array([9, 9, 9, 0]))).toBe(2.6);
+    expect(gainOf(new Uint8Array(0))).toBe(1);
     expect(reliefOf(new ArrayBuffer(0))).toBeNull();
   });
   it("counts how steep a body is by its own size", () => {
     const packed = (radius: number) => {
-      const bytes = new ArrayBuffer(28 + 64 * 32 * 2);
+      const bytes = new ArrayBuffer(36 + 64 * 32 * 2);
       new Uint32Array(bytes, 0, 2).set([64, 32]);
-      new Float32Array(bytes, 8, 5).set([radius, 0, 65535, 0, 1]);
+      new Float32Array(bytes, 16, 5).set([radius, 0, 65535, 0, 1]);
       // Ten metres down with every row.
-      new Uint16Array(bytes, 28).forEach((_, i, all) => (all[i] = 1000 - 10 * Math.floor(i / 64)));
+      new Uint16Array(bytes, 36).forEach((_, i, all) => (all[i] = 1000 - 10 * Math.floor(i / 64)));
       return reliefOf(bytes)!.steep;
     };
     expect(packed(1000)).toBeCloseTo(10 / ((Math.PI / 32) * 1000));

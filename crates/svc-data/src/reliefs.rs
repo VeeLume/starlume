@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Context;
-use sc_holotable::asset::{AssetSource, ProcessedSnapshot};
+use sc_holotable::asset::ProcessedSnapshot;
 use sc_holotable::locations::Body;
 use svc_maps::{RELIEF_REV, Relief};
 
@@ -61,10 +61,9 @@ impl DataService {
             return Ok(held);
         }
         let start = Instant::now();
-        let assets = AssetSource::open(&install.p4k_path)
-            .with_context(|| format!("opening {}", install.p4k_path.display()))?;
-        let built = svc_maps::build_relief(&assets, body)?;
-        drop(assets);
+        let built = (self.terrain(install, body)?)
+            .map(|terrain| terrain.relief())
+            .transpose()?;
         // It is there either way; the next start only builds it again.
         if let Err(e) = save(&self.build_dir(install), install, body, &built) {
             tracing::warn!("{e:#}");

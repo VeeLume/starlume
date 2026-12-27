@@ -13,12 +13,13 @@
   import { intoOf } from "$lib/maps/star/nav";
   import { createMapUrl } from "$lib/maps/url";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
-  import { loadAtlas, loadMapSites, mapStore } from "$lib/state/maps.svelte";
+  import { leaveMap, loadAtlas, loadMapSites, mapStore } from "$lib/state/maps.svelte";
 
   const url = createMapUrl();
   const v = $derived(url.values);
 
   let ready = $state(false);
+  onMount(() => leaveMap);
   onMount(async () => {
     await Promise.all([ensureChannel(), loadMapSites()]);
     ready = true;

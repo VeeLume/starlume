@@ -1,14 +1,15 @@
-// The ground of a planet or moon on its globe: the game's own heights, lit
-// from the upper left like on a printed map, higher ground lighter. Drawn on
+// The ground of a planet or moon on its globe: the game's own heights and
+// colours, lit from the upper left like on a printed map. Drawn on
 // the graphics card into a canvas of its own, which sky.ts lays into the
 // picture. It looks through the same light perspective as everything on the
 // map (`project` in scene.ts), so a place stands where its ground is.
 
 import type { Inks } from "../paint";
 import { EYE, NEAR, axesOf, type View } from "./camera";
+import type { Tints } from "./land";
 import { clamp, ramp, type Vec } from "./vec";
 
-export interface Relief {
+export interface Relief extends Tints {
   /** Heights around the body, and from its north pole to the south one. */
   wide: number;
   high: number;
@@ -22,16 +23,32 @@ export interface Relief {
   /** How steep the ground is on the whole, m per m. */
   steep: number;
   heights: Uint16Array;
+  /** How much brighter its colours are shown. */
+  gain: number;
 }
 
 /** Out of the bytes Rust packs (`Relief::packed`); none: no ground. */
 export function reliefOf(bytes: ArrayBuffer): Relief | null {
   if (!bytes.byteLength) return null;
-  const [wide, high] = new Uint32Array(bytes, 0, 2);
-  const [radius, floor, ceiling, low, top] = new Float32Array(bytes, 8, 5);
-  const heights = new Uint16Array(bytes, 28, wide * high);
+  const [wide, high, tinted, frozen] = new Uint32Array(bytes, 0, 4);
+  const [radius, floor, ceiling, low, top] = new Float32Array(bytes, 16, 5);
+  const heights = new Uint16Array(bytes, 36, wide * high);
+  const tints = new Uint8Array(bytes, 36 + wide * high * 2, tinted * tinted * 2);
   const steep = steepness(heights, wide, high) * ((ceiling - floor) / 65535 / radius);
-  return { wide, high, radius, floor, ceiling, usual: [low, top], steep, heights };
+  return { wide, high, radius, floor, ceiling, usual: [low, top], steep, heights, tinted, tints, frozen: frozen > 0, gain: gainOf(tints) };
+}
+
+/** Ground is dark where the sun is bright; a map has no sun. Every body is
+ *  shown about as bright, dry ground of `LIGHT` on the whole. */
+const LIGHT = 0.5;
+export function gainOf(tints: Uint8Array): number {
+  let [sum, count] = [0, 0];
+  for (let i = 0; i < tints.length; i += 4 * 61) {
+    if (tints[i + 3] > 127) continue;
+    sum += tints[i] * 0.3 + tints[i + 1] * 0.59 + tints[i + 2] * 0.11;
+    count++;
+  }
+  return count ? clamp((LIGHT * 255 * count) / Math.max(sum, 1), 0.8, 2.6) : 1;
 }
 
 /** So many steps around a body is how fine its steepness is measured: rough
@@ -77,8 +94,8 @@ export interface Globe {
  *  All ways are in the camera's axes. */
 export const INKED = `
 uniform float raise;
-uniform vec3 dark, land, bright;
-uniform float round_;
+uniform vec3 dark, land, sea, bright;
+uniform float round_, gain, known;
 const float PI = 3.141592653589793;
 // A slope as it is shown, seen in steps this wide (radians of the body).
 // From far off a real mountain is flat: raised, the more the farther. On the
@@ -88,12 +105,15 @@ vec2 raised(vec2 slope, float wide) {
   // A cliff is no brighter than a steep slope.
   return slope / sqrt(1.0 + dot(slope, slope));
 }
-// n is up there, rough the slope's own up, rise how high it is, 0 to 1.
-vec3 inked(vec3 n, vec3 rough, float rise, vec3 middle, float r) {
+// n is up there, rough the slope's own up, rise how high it is, 0 to 1; tint
+// is the ground's colour, and how much water is over it.
+vec3 inked(vec3 n, vec3 rough, float rise, vec4 tint, vec3 middle, float r) {
   vec3 sun = normalize(vec3(-0.6, 0.62, -0.5));
   float lit = dot(rough, sun) - dot(n, sun);
-  float tone = 0.2 + 0.36 * rise + 0.62 * lit;
-  vec3 ink = mix(dark, land, clamp(tone, 0.05, 1.0));
+  // Where the colours are not known, higher ground is lighter.
+  float tone = known > 0.5 ? 0.78 + 0.12 * rise + 0.8 * lit : 0.2 + 0.36 * rise + 0.62 * lit;
+  vec3 soil = known > 0.5 ? mix(min(tint.rgb * gain, vec3(1.0)), sea, smoothstep(0.0, 1.0, tint.a)) : land;
+  vec3 ink = mix(dark, soil, clamp(tone, 0.05, 1.0));
   ink = mix(ink, bright, clamp(tone - 1.0, 0.0, 0.4));
   // A ball is darker towards its edge.
   vec3 far = middle + vec3(0.0, 0.0, ${EYE.toFixed(1)});
@@ -104,12 +124,15 @@ vec3 inked(vec3 n, vec3 rough, float rise, vec3 middle, float r) {
 }`;
 /** What `inked` needs to know of a body, by its uniforms' names; `r`: its
  *  radius in the picture, px. */
-export function soilOf(relief: Pick<Relief, "steep">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks) {
+export function soilOf(relief: Pick<Relief, "steep" | "gain" | "frozen" | "tinted">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks) {
   return {
     // A flat moon shows its hills, a rough planet is not all noise.
     raise: clamp(0.3 / relief.steep, 2, 16),
     dark: rgb(inks.clear(100, "--bg-sunk")),
     land: rgb(inks.dim(100, hue, strong)),
+    sea: rgb(relief.frozen ? inks.dim(88, "--hue-sky", 14) : inks.dim(44, "--hue-sky", 70)),
+    gain: relief.gain,
+    known: relief.tinted ? 1 : 0,
     bright: rgb(inks.clear(100, "--text-strong")),
     // Close to the ground there is no ball to be seen any more.
     round_: 1 - ramp(Math.log(r), Math.log(2500), Math.log(20000)),
@@ -122,6 +145,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 
 const LOOK = `#version 300 es
 precision highp float;
 uniform highp sampler2D heights;
+uniform sampler2D tints;
 uniform vec3 middle;
 uniform float r;
 uniform mat3 turn;
@@ -136,9 +160,8 @@ ${INKED}
 const float EYE = ${EYE.toFixed(1)};
 const float NEAR = ${NEAR.toFixed(1)};
 
-float height(vec3 d, float lod) {
-  return textureLod(heights, vec2(atan(d.y, d.x) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI), lod).r;
-}
+vec2 spot(vec3 d) { return vec2(atan(d.y, d.x) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI); }
+float height(vec3 d, float lod) { return textureLod(heights, spot(d), lod).r; }
 
 void main() {
   vec2 p = gl_FragCoord.xy / dpr - look;
@@ -185,7 +208,9 @@ void main() {
   slope = raised(slope, far);
   vec3 rough = turn * normalize(d - east * slope.x - north * slope.y);
   float rise = clamp((height(d, lod) - usual.x) / max(usual.y - usual.x, 1.0), 0.0, 1.0);
-  vec3 ink = inked(n, rough, rise, middle, r);
+  // Its rows are as fine as its columns only at the equator.
+  float fine = log2(max(pixel * float(textureSize(tints, 0).x) / (2.0 * PI), 1.0));
+  vec3 ink = inked(n, rough, rise, textureLod(tints, spot(d), fine), middle, r);
   float whole = clamp((1.0 - out_) * r * k * dpr + 0.5, 0.0, 1.0);
   o = vec4(ink * whole, whole);
 }`;
@@ -206,7 +231,7 @@ export class ReliefPainter {
   #at: (name: string) => WebGLUniformLocation | null;
   #program: WebGLProgram;
   /** The heights on the card: of the body looked at. */
-  #held: { of: Relief; texture: WebGLTexture } | null = null;
+  #held: { of: Relief; textures: WebGLTexture[] } | null = null;
   #inks = new Map<string, [number, number, number]>();
   #dot = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
 
@@ -268,9 +293,9 @@ export class ReliefPainter {
     gl.uniform1f(at("radius"), g.relief.radius);
     gl.uniform2f(at("usual"), ...g.relief.usual);
     const soil = soilOf(g.relief, g.hue, g.strong, g.r, this.rgb, inks);
-    gl.uniform1f(at("raise"), soil.raise);
-    gl.uniform1f(at("round_"), soil.round_);
-    for (const ink of ["dark", "land", "bright"] as const) gl.uniform3f(at(ink), ...soil[ink]);
+    gl.uniform1i(at("tints"), 1);
+    for (const n of ["raise", "round_", "gain", "known"] as const) gl.uniform1f(at(n), soil[n]);
+    for (const ink of ["dark", "land", "sea", "bright"] as const) gl.uniform3f(at(ink), ...soil[ink]);
     gl.uniform3f(at("glow"), ...this.rgb(inks.clear(100, g.hue)));
     gl.uniform1f(at("air"), g.air ? 1 - ramp(Math.log(g.r), Math.log(2e4), Math.log(DEEP)) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -278,17 +303,27 @@ export class ReliefPainter {
 
   #hold(of: Relief): void {
     const gl = this.#gl;
-    if (this.#held) gl.deleteTexture(this.#held.texture);
+    for (const t of this.#held?.textures ?? []) gl.deleteTexture(t);
+    const smaller = () => {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    const tints = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, tints);
+    const [across, colours] = of.tinted ? [of.tinted, of.tints] : [2, new Uint8Array(8)];
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, across, across / 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, colours);
+    smaller();
     const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     const step = (of.ceiling - of.floor) / 65535;
     const metres = Float32Array.from(of.heights, (v) => of.floor + v * step);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, of.wide, of.high, 0, gl.RED, gl.FLOAT, metres);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.#held = { of, texture };
+    smaller();
+    this.#held = { of, textures: [texture, tints] };
   }
 
   /** An ink as numbers, 0 to 1: painted once and read back. */

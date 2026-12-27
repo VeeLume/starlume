@@ -19,10 +19,11 @@
 //! | ground, walls, things, labels of a floor | `draw` |
 //! | flat shapes: join, cut, grow, distances | `geom` |
 //!
-//! `outside` is the same place seen from around it, in 3D, and `ground` what it
-//! stands on there. `star` is the map above all that: the systems with their
-//! bodies and the places to go to, each with the floor plans it has; `relief`
-//! is how high the ground is all around one of those bodies.
+//! `outside` is the same place seen from around it, in 3D. `star` is the map
+//! above all that: the systems with their bodies and the places to go to, each
+//! with the floor plans it has. `ground` is how high the ground of one of those
+//! bodies is, of what colour, and where its sea stands: around any point of it,
+//! and with `relief` all around the body.
 
 mod draw;
 mod floors;
@@ -43,15 +44,16 @@ use rayon::prelude::*;
 use sc_holotable::asset::AssetSource;
 use sc_holotable::locations::{InteriorRoot, LocationInterior};
 
-pub use ground::{LAND_REV, Land};
+pub use ground::{Land, Terrain};
 pub use model::{
     Door, DoorNeed, Floor, Level, Line, Outline, Place, PlaceKind, PlaceMap, Room, Shape, Stairs,
     Thing, ThingKind, size,
 };
 pub use outside::{
-    OUTSIDE_REV, Outside, OutsideShape, OutsideSpot, SpotKind, SpotSize, build_outside,
+    OUTSIDE_REV, Outside, OutsideShape, OutsideSpot, PLACED_REV, Placed, SpotKind, SpotSize,
+    Stands, build_outside, find_places,
 };
-pub use relief::{RELIEF_REV, Relief, build_relief};
+pub use relief::{RELIEF_REV, Relief};
 pub use sites::{MapSite, SITES, Source, site};
 pub use star::{
     OutpostKind, RawBody, RawKind, RawPlace, StarBody, StarIndex, StarKind, StarMap, StarPlace,

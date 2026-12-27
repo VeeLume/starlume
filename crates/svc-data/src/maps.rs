@@ -54,7 +54,7 @@ pub(crate) fn drop_all(dir: &Path) {
             PREFIX,
             crate::outsides::PREFIX,
             crate::reliefs::PREFIX,
-            crate::lands::PREFIX,
+            crate::outsides::PLACED,
         ]
         .iter()
         .any(|p| name.starts_with(p));

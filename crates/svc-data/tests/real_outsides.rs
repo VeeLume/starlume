@@ -13,13 +13,13 @@
 
 use std::time::Instant;
 
-use svc_data::{DataService, InstallRef};
+use svc_data::{DataService, InstallRef, RecordCollection};
 use svc_maps::{SpotKind, StarKind};
 
 /// An outpost stands on the ground, but for the laser platforms above it and
 /// what is on ArcCorp, which has no terrain.
 fn on_ground(p: &svc_maps::StarPlace, o: &svc_maps::Outside, city: Option<&str>) -> bool {
-    o.grounded || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
+    o.stands.is_some() || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
 }
 
 #[test]
@@ -47,6 +47,10 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
         let (k, n) = s.split_once('/').expect("SHARD=0/2");
         (k.parse::<usize>().unwrap(), n.parse::<usize>().unwrap())
     });
+    let ids: Vec<String> = (map.systems.iter().flat_map(|s| &s.places))
+        .filter(|p| p.outside)
+        .map(|p| p.id.clone())
+        .collect();
     let mut wrong = vec![];
     let all = (map.systems.iter()).flat_map(|s| s.places.iter().map(|p| (&s.name, p)));
     for (i, (system, p)) in all.filter(|(_, p)| p.outside).enumerate() {
@@ -55,7 +59,7 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             continue;
         }
         let start = Instant::now();
-        let o = match service.build_outside(&install, &p.id, &p.maps, &bodies) {
+        let o = match service.build_outside(&install, &p.id, &p.maps, &ids, &bodies) {
             Ok(o) => o,
             Err(e) => {
                 wrong.push(format!("{}: {e:#}", p.name));
@@ -81,36 +85,35 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             count(SpotKind::Docking),
             count(SpotKind::Inside),
             p.maps.len(),
-            o.grounded,
+            o.stands.is_some(),
         );
-        // The ground around it, for zooming in on it from its globe.
-        let start = Instant::now();
-        match service.build_land(&install, &p.id, &p.maps, &bodies) {
-            Err(e) => wrong.push(format!("{}: {e:#}", p.name)),
-            Ok(land) if land.is_some() != o.grounded => {
-                wrong.push(format!("{}: ground {}", p.name, land.is_some()));
-            }
-            Ok(None) => {}
-            Ok(Some(land)) => {
-                // The star map has it at the same spot, or a mark would jump.
-                let on = p.offset.unwrap_or_default().map(f64::from);
-                let off = (0..3).map(|i| (land.at[i] - on[i] * 1000.0).powi(2));
-                let off = off.sum::<f64>().sqrt();
-                // Its own z is up there. A few camps lean with their slope
-                // (Bullock's Reach by 16 degrees).
-                let far = land.at.iter().map(|x| x * x).sum::<f64>().sqrt();
-                let up: f64 = (0..3).map(|i| land.turn[i][2] * land.at[i] / far).sum();
-                let [low, high] = land.spans[land.spans.len() - 1];
-                eprintln!(
-                    "  ground in {:.1?}: {} squares, {} kB, {low:.0} to {high:.0} m close by, {off:.1} m off, {:.1} degrees askew",
-                    start.elapsed(),
-                    land.spans.len(),
-                    land.heights.len() / 1024,
-                    up.min(1.0).acos().to_degrees(),
-                );
-                if off > 50.0 || up < 0.9 {
-                    wrong.push(format!("{}: {off} m off, up {up}", p.name));
-                }
+        if let Some(stands) = &o.stands {
+            // The star map has it at the same spot, or a mark would jump.
+            let on = p.offset.unwrap_or_default().map(f64::from);
+            let off = (0..3).map(|i| (stands.at[i] - on[i] * 1000.0).powi(2));
+            let off = off.sum::<f64>().sqrt();
+            // Its own z is up there. A few camps lean with their slope
+            // (Bullock's Reach by 16 degrees).
+            let far = stands.at.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let up: f64 = (0..3).map(|i| stands.turn[i][2] * stands.at[i] / far).sum();
+            // The ground around it, for zooming in on it from its globe.
+            let body = bodies.values().find(|b| Some(b.guid.to_string()) == p.at);
+            let start = Instant::now();
+            let land = body.and_then(|b| service.land(&install, b, stands.at).unwrap());
+            let Some(land) = land else {
+                wrong.push(format!("{}: no ground", p.name));
+                continue;
+            };
+            let [low, high] = land.spans[land.spans.len() - 1];
+            eprintln!(
+                "  ground in {:.2?}: {} squares, {} kB, {low:.0} to {high:.0} m close by, {off:.1} m off, {:.1} degrees askew",
+                start.elapsed(),
+                land.spans.len(),
+                land.packed().len() / 1024,
+                up.min(1.0).acos().to_degrees(),
+            );
+            if off > 50.0 || up < 0.9 {
+                wrong.push(format!("{}: {off} m off, up {up}", p.name));
             }
         }
         // The Lazarus Complex is no part of the hub one goes there from.

@@ -14,6 +14,7 @@ import {
   DoubleSide,
   FloatType,
   GLSL3,
+  Group,
   HalfFloatType,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -26,6 +27,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Points,
+  RGBAFormat,
   RedFormat,
   Scene,
   ShaderMaterial,
@@ -35,7 +37,7 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import { inPlace, type Land } from "$lib/maps/star/land";
+import { inPlace, into, type Frame, type Land } from "$lib/maps/star/land";
 import { INKED, type Relief, type soilOf } from "$lib/maps/star/relief";
 import { len, type Vec } from "$lib/maps/star/vec";
 import type { Look, Outside } from "./model";
@@ -51,7 +53,7 @@ export interface Inks {
 const SHAPES = {
   vertexShader: `out vec3 vWorld; out float vFar;
 void main() {
-  vec4 w = instanceMatrix * vec4(position, 1.0);
+  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
   vec4 v = viewMatrix * w;
   vFar = -v.z;
@@ -72,14 +74,14 @@ void main() {
 
 /** Steps along a side of the ground's squares, as it is drawn. */
 const STEPS = 192;
-// The ground around a place, out of its squares of heights (star/land.ts).
-// `p` is a point of the place's flat plane, in m. How high the ground is there
+// The ground around a point, out of its squares of heights (star/land.ts).
+// `p` is a point of the flat plane there, in m. How high the ground is there
 // comes out the same from every square's triangles, so where two squares
 // meet or lie over each other there is nothing to see.
 const HEIGHTS = `
 uniform highp sampler2DArray heights;
 uniform float reach, squares, base;
-uniform vec3 down; // where the place is, from the body's middle, in its frame
+uniform vec3 down; // where that point is, from the body's middle, in its frame
 float of(vec2 p, float k) {
   return textureLod(heights, vec3((p * exp2(k) / reach + 1.0) * 0.5, k), 0.0).r;
 }
@@ -115,7 +117,8 @@ layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 earth;
 ${INKED}
 ${HEIGHTS}
-uniform mat3 seen; // right, up and away, from the place's frame
+uniform highp sampler2DArray tints;
+uniform mat3 seen; // right, up and away, from the ground's frame
 uniform vec3 eye;
 uniform vec3 middle; // of the body in the picture, and its radius, px
 uniform float r, radius, side, mpp, shown;
@@ -136,7 +139,13 @@ void main() {
   vec3 rough = normalize(n - tilt + n * dot(n, tilt));
   float rise = clamp((base + height(vP, t) - radius - usual.x) / max(usual.y - usual.x, 1.0), 0.0, 1.0);
   o = vec4(rough, vFar);
-  earth = vec4(inked(seen * n, seen * rough, rise, middle, r), cover);
+  float k = floor(t);
+  vec2 at = vP * exp2(k) / reach;
+  vec4 tint = mix(
+    texture(tints, vec3((at + 1.0) * 0.5, k)),
+    texture(tints, vec3((at * 2.0 + 1.0) * 0.5, min(k + 1.0, squares - 1.0))),
+    k < squares - 1.0 ? t - k : 0.0);
+  earth = vec4(inked(seen * n, seen * rough, rise, tint, middle, r), cover);
 }`,
 };
 const QUAD = `out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -210,9 +219,12 @@ void main() {
 /** A mark sits in its hangar, not on the wall: so far in (m) it still shows. */
 const SLACK = 70;
 
-/** The ground of a body around a place, and how it is inked this time. */
+/** The ground of a body close by, and how it is inked this time. The picture
+ *  is looked at in its frame. */
 export interface Earth {
   land: Land;
+  /** Where the place on it stands. */
+  place: Frame | null;
   /** How low and how high the ground of that body usually is, m. */
   usual: Relief["usual"];
   soil: ReturnType<typeof soilOf>;
@@ -224,18 +236,21 @@ export interface Earth {
   shows: number;
 }
 
-/** The ground of one place on the graphics card. */
+/** Such ground on the graphics card. */
 interface Squares {
   of: Land;
   material: ShaderMaterial;
   meshes: Mesh[];
   heights: DataArrayTexture;
+  tints: DataArrayTexture;
 }
 
 export class Hologram {
   readonly canvas: HTMLCanvasElement;
   readonly #gl: WebGLRenderer;
   readonly #shapes = new Scene();
+  /** The place itself, in its own frame. */
+  readonly #stands = new Group();
   readonly #quad = new Mesh(new PlaneGeometry(2, 2));
   readonly #flat = new Scene();
   readonly #still = new Camera();
@@ -279,6 +294,8 @@ export class Hologram {
     this.#show = new ShaderMaterial({ glslVersion: GLSL3, vertexShader: QUAD, fragmentShader: SHOW, depthTest: false, uniforms: { t: { value: this.#ink.texture } } });
     this.#quad.frustumCulled = false;
     this.#flat.add(this.#quad);
+    this.#stands.matrixAutoUpdate = false;
+    this.#shapes.add(this.#stands);
   }
 
   /** What it shows, instead of what it did. */
@@ -300,7 +317,7 @@ export class Hologram {
         at.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1).multiply(box);
         mesh.setMatrixAt(i, at);
       }
-      this.#shapes.add(mesh);
+      this.#stands.add(mesh);
     }
     if (!marks.length) return;
     const g = new BufferGeometry();
@@ -326,7 +343,7 @@ export class Hologram {
     this.#drop();
   }
 
-  /** The ground around the place, instead of another's; `null`: none. */
+  /** This ground instead of another; `null`: none. */
   #ground(land: Land | null): Squares | null {
     if (this.#earth?.of === land) return this.#earth;
     if (this.#earth) {
@@ -336,6 +353,7 @@ export class Hologram {
       }
       this.#earth.material.dispose();
       this.#earth.heights.dispose();
+      this.#earth.tints.dispose();
       this.#earth = null;
     }
     if (!land) return null;
@@ -350,9 +368,16 @@ export class Hologram {
     heights.type = FloatType;
     heights.minFilter = heights.magFilter = LinearFilter;
     heights.needsUpdate = true;
+    const side = land.tinted || 1;
+    const tints = new DataArrayTexture(land.tinted ? land.tints : new Uint8Array(squares * 4), side, side, squares);
+    tints.format = RGBAFormat;
+    tints.type = UnsignedByteType;
+    tints.minFilter = tints.magFilter = LinearFilter;
+    tints.needsUpdate = true;
     const down = inPlace(land, land.at);
     const uniforms: Record<string, { value: unknown }> = {
       heights: { value: heights },
+      tints: { value: tints },
       reach: { value: land.reach },
       squares: { value: squares },
       side: { value: land.side },
@@ -364,8 +389,8 @@ export class Hologram {
       middle: { value: new Vector3() },
       usual: { value: new Vector2() },
     };
-    for (const name of ["r", "mpp", "shown", "raise", "round_"]) uniforms[name] = { value: 1 };
-    for (const name of ["dark", "land", "bright"]) uniforms[name] = { value: new Vector3() };
+    for (const name of ["r", "mpp", "shown", "raise", "round_", "gain", "known"]) uniforms[name] = { value: 1 };
+    for (const name of ["dark", "land", "sea", "bright"]) uniforms[name] = { value: new Vector3() };
     const material = new ShaderMaterial({ glslVersion: GLSL3, ...EARTH, side: DoubleSide, uniforms });
     const mesh = (hole: boolean, of: number[]) => {
       const m = new Mesh(square(hole, of), material);
@@ -375,7 +400,7 @@ export class Hologram {
     };
     const wide = Array.from({ length: squares - 1 }, (_, k) => k);
     const meshes = [...(wide.length ? [mesh(true, wide)] : []), mesh(false, [squares - 1])];
-    return (this.#earth = { of: land, material, meshes, heights });
+    return (this.#earth = { of: land, material, meshes, heights, tints });
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -408,6 +433,13 @@ export class Hologram {
     camera.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(...right), new Vector3(...up), new Vector3(...towards)));
     camera.updateMatrixWorld();
     this.#solid.uniforms.shown.value = shows;
+    this.#stands.visible = shows > 0;
+    const place = this.#stands.matrix.identity();
+    if (earth?.place) {
+      const [x, y, z] = earth.place.axes.map((a) => new Vector3(...inPlace(earth.land, a)));
+      place.makeBasis(x, y, z).setPosition(...into(earth.land, earth.place.at, [0, 0, 0]));
+    }
+    this.#stands.matrixWorldNeedsUpdate = true;
     const ground = this.#ground(earth?.land ?? null);
     if (ground && earth) {
       const { soil, usual } = earth;
@@ -421,15 +453,14 @@ export class Hologram {
       u.mpp.value = 1 / (look.focal * dpr);
       u.shown.value = earth.shows;
       u.usual.value.set(...usual);
-      u.raise.value = soil.raise;
-      u.round_.value = soil.round_;
-      for (const ink of ["dark", "land", "bright"] as const) u[ink].value.set(...soil[ink]);
+      for (const n of ["raise", "round_", "gain", "known"] as const) u[n].value = soil[n];
+      for (const ink of ["dark", "land", "sea", "bright"] as const) u[ink].value.set(...soil[ink]);
     }
     const u = this.#look.uniforms;
     u.mpp.value = 1 / ((look.focal * this.#depth.height) / h);
     u.sun.value.set(...([0, 1, 2].map((i) => right[i] * -0.45 + up[i] * 0.75 + towards[i] * 0.5) as Vec)).normalize();
     const { middle: m, radius } = this.#place;
-    const far = Math.hypot(...m.map((x, i) => x - camera.position.getComponent(i)));
+    const far = new Vector3(...m).applyMatrix4(place).distanceTo(camera.position);
     u.deep.value.set(Math.max(0, far - radius), far + radius);
     const pass = (scene: Scene, by: Camera, to: WebGLRenderTarget | null) => {
       this.#gl.setRenderTarget(to);
@@ -448,7 +479,7 @@ export class Hologram {
     const m = this.#marks;
     if (!m || this.#gone) return [];
     const see = m.points.material.uniforms.see.value as Matrix4;
-    see.multiplyMatrices(this.#camera.projectionMatrix, this.#camera.matrixWorldInverse);
+    see.multiplyMatrices(this.#camera.projectionMatrix, this.#camera.matrixWorldInverse).multiply(this.#stands.matrix);
     this.#gl.setRenderTarget(m.out);
     this.#gl.clear();
     this.#gl.render(m.scene, this.#still);
@@ -459,11 +490,10 @@ export class Hologram {
   }
 
   #drop() {
-    // The ground is in the same scene, and stays.
-    for (const mesh of this.#shapes.children.filter((m) => m instanceof InstancedMesh)) {
+    for (const mesh of this.#stands.children.filter((m) => m instanceof InstancedMesh)) {
       mesh.geometry.dispose();
       mesh.dispose();
-      this.#shapes.remove(mesh);
+      this.#stands.remove(mesh);
     }
     this.#marks?.points.geometry.dispose();
     this.#marks?.points.material.dispose();

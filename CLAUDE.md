@@ -28,9 +28,9 @@ migrate in as feature modules over time.
   with a verbatim real log line as its test) are live; `svc-maps` turns the collision
   shapes of one place into its floor plans (`svc-data` opens the archive and saves each
   map in a file of its own, built the first time it is asked for), packs what places look like
-  from outside for the page's hologram, with the ground around those that stand on
-  one, reads how high the ground of a planet or moon is for its globe, and sorts the
-  bodies and places of the systems into the star map; `svc-sync` is a doc-only stub,
+  from outside for the page's hologram, reads the ground of a planet or moon (heights,
+  colours, sea) for its globe and for around any point of it (`Terrain`, held while one
+  looks at that body), and sorts the bodies and places of the systems into the star map; `svc-sync` is a doc-only stub,
   filled by carving working code out of Hearth, **not** by writing speculative APIs. Reference catalogs are app framework,
   not modules — CONTRIBUTING module rule 4.
 - `src-tauri` — the shell: lifecycle (plugins, tray, windows), settings, auth, module

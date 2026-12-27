@@ -207,10 +207,10 @@ export function below(atlas: Atlas, at: At, on: Node | null): At | null {
 }
 
 /** Whether it stands on the ground of its body, as far as one knows before
- *  that is read (`null` is what is known to have none): a laser platform is
- *  high above it, and not every body has one. */
-export const standsOn = (n: Node, relief: (body: string) => unknown, land: (place: string) => unknown): boolean =>
-  n.kind === "outpost" && n.outpost !== "laser" && !!n.up && relief(n.up) !== null && land(n.id) !== null;
+ *  either is read: a laser platform is high above it, and not every body has
+ *  any (`null`). */
+export const standsOn = (n: Node, relief: (body: string) => unknown, floats: (place: string) => boolean): boolean =>
+  n.kind === "outpost" && n.outpost !== "laser" && !!n.up && relief(n.up) !== null && !floats(n.id);
 
 /** What one gets to by going into a place: its outside in 3D, or straight
  *  its floor plan; `null`: the map ends there. */

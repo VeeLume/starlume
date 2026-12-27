@@ -1,19 +1,20 @@
 //! How high the ground of a planet or moon is all around it, for the globe.
 
-use anyhow::Context;
 use rayon::prelude::*;
-use sc_holotable::asset::AssetSource;
-use sc_holotable::locations::Body;
-use sc_holotable::surface::{Ecosystems, Surface};
 use serde::{Deserialize, Serialize};
+
+use crate::ground::{Tint, mean};
 
 /// Raise it when a relief would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const RELIEF_REV: u32 = 2;
+pub const RELIEF_REV: u32 = 3;
 
 /// Heights around the body, and from pole to pole.
 const WIDE: usize = 4096;
 const HIGH: usize = WIDE / 2;
+/// Colours around the body, each the mean of [`FINE`] by as many points.
+const TINTS: usize = 4096;
+const FINE: usize = 2;
 /// So much of the ground is lower than `low`, and higher than `high`: one
 /// deep crater must not make the rest of a body all one shade.
 const BEYOND: f64 = 0.02;
@@ -33,54 +34,54 @@ pub struct Relief {
     pub ceiling: f32,
     /// Between these lies nearly all of the ground, m.
     pub usual: [f32; 2],
-    /// `wide * high` numbers of 16 bits, low byte first.
+    /// Its sea is ice.
+    pub frozen: bool,
+    /// `wide * high` numbers of 16 bits, low byte first. The sea is as high
+    /// as its surface.
     pub heights: Vec<u8>,
+    /// Colours around the body, half as many from pole to pole; 0 where the
+    /// game's are not known.
+    pub tinted: u32,
+    /// Laid out like the heights: red, green, blue, and how much water is
+    /// over it.
+    pub tints: Vec<u8>,
 }
 
 impl Relief {
-    /// All of it as bytes, for the page: `wide` and `high` as whole numbers
-    /// of 32 bits; `radius`, `floor`, `ceiling` and `usual` as floats of 32
-    /// bits; then the heights.
+    /// All of it as bytes, for the page: `wide`, `high`, `tinted` and
+    /// `frozen` as whole numbers of 32 bits; `radius`, `floor`, `ceiling` and
+    /// `usual` as floats of 32 bits; then the heights and the colours.
     pub fn packed(&self) -> Vec<u8> {
         let [low, high] = self.usual;
-        let mut out = Vec::with_capacity(28 + self.heights.len());
-        out.extend([self.wide, self.high].iter().flat_map(|n| n.to_le_bytes()));
+        let mut out = Vec::with_capacity(36 + self.heights.len() + self.tints.len());
+        let head = [self.wide, self.high, self.tinted, u32::from(self.frozen)];
+        out.extend(head.iter().flat_map(|n| n.to_le_bytes()));
         let lengths = [self.radius, self.floor, self.ceiling, low, high];
         out.extend(lengths.iter().flat_map(|m| m.to_le_bytes()));
         out.extend(&self.heights);
+        out.extend(&self.tints);
         out
     }
 }
 
-/// A body's relief; `None` for one without ground, like a gas giant or
-/// ArcCorp. Blocking for some seconds, on half the processor's cores.
-pub fn build_relief(assets: &AssetSource, body: &Body) -> anyhow::Result<Option<Relief>> {
-    let ecosystems = Ecosystems::build(assets).context("reading the ecosystems")?;
-    let surface = Surface::read(assets, &ecosystems, body)
-        .with_context(|| format!("reading the ground of {}", body.short_id()))?;
-    let Some(surface) = surface else {
-        return Ok(None);
-    };
-    let radius = surface.radius();
-    crate::on_half_the_cores(|| Some(relief(radius, |p| surface.height(p))))
-}
-
-/// The way to a spot of the grid, in steps of it from the north pole's row
-/// and the first column's edge.
-fn way(x: f64, y: f64) -> [f64; 3] {
-    let (east, down) = (
-        x / WIDE as f64 * std::f64::consts::TAU,
-        y / HIGH as f64 * std::f64::consts::PI,
-    );
+/// The way to a spot of a grid that is `wide` around, in steps of it from the
+/// north pole's row and the first column's edge.
+fn way(x: f64, y: f64, wide: usize) -> [f64; 3] {
+    let step = std::f64::consts::TAU / wide as f64;
+    let (east, down) = (x * step, y * step);
     [down.sin() * east.cos(), down.sin() * east.sin(), down.cos()]
 }
 
-fn relief(radius: f64, height: impl Fn([f64; 3]) -> f64 + Sync) -> Relief {
+pub(crate) fn relief(
+    radius: f64,
+    height: impl Fn([f64; 3]) -> f64 + Sync,
+    tint: impl Fn([f64; 3]) -> Option<Tint> + Sync,
+) -> Relief {
     let metres: Vec<f64> = (0..WIDE * HIGH)
         .into_par_iter()
         .map(|i| {
             let (x, y) = ((i % WIDE) as f64, (i / WIDE) as f64);
-            height(way(x + 0.5, y + 0.5))
+            height(way(x + 0.5, y + 0.5, WIDE))
         })
         .collect();
     let (floor, ceiling) =
@@ -90,6 +91,17 @@ fn relief(radius: f64, height: impl Fn([f64; 3]) -> f64 + Sync) -> Relief {
         .map(|m| ((m - floor) / span * f64::from(u16::MAX)).round() as u16)
         .collect();
     let metre = |step: u16| (floor + f64::from(step) / f64::from(u16::MAX) * span) as f32;
+    let known = tint([1.0, 0.0, 0.0]).is_some();
+    let spots = if known { TINTS * TINTS / 2 } else { 0 };
+    let tints: Vec<Tint> = (0..spots)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = ((i % TINTS) as f64, (i / TINTS) as f64);
+            let part = |n: usize| (n as f64 + 0.5) / FINE as f64;
+            mean((0..FINE * FINE).map(|n| tint(way(x + part(n % FINE), y + part(n / FINE), TINTS))))
+                .unwrap_or_default()
+        })
+        .collect();
     Relief {
         wide: WIDE as u32,
         high: HIGH as u32,
@@ -97,7 +109,10 @@ fn relief(radius: f64, height: impl Fn([f64; 3]) -> f64 + Sync) -> Relief {
         floor: floor as f32,
         ceiling: (floor + span) as f32,
         usual: usual(&steps).map(metre),
+        frozen: false,
         heights: steps.iter().flat_map(|s| s.to_le_bytes()).collect(),
+        tinted: if known { TINTS as u32 } else { 0 },
+        tints: tints.into_iter().flatten().collect(),
     }
 }
 
@@ -135,7 +150,7 @@ mod tests {
     #[test]
     fn north_is_up_and_east_goes_from_x_to_y() {
         // Higher to the north, and most of all towards +y.
-        let r = relief(1000.0, |[_, y, z]| 100.0 * z + 300.0 * y);
+        let r = relief(1000.0, |[_, y, z]| 100.0 * z + 300.0 * y, |_| None);
         assert!((at(&r, 0, 0) - 100.0).abs() < 1.0, "the north pole");
         assert!((at(&r, 9, HIGH - 1) + 100.0).abs() < 2.0, "the south pole");
         assert!(at(&r, 0, HIGH / 2).abs() < 2.0, "+x");
@@ -148,6 +163,7 @@ mod tests {
         let r = relief(
             1000.0,
             |[x, _, z]| if x > 0.9999 { -9000.0 } else { 50.0 * z },
+            |_| None,
         );
         assert!(r.floor < -8000.0);
         assert!(r.usual[0] > -51.0 && r.usual[0] < -45.0, "{:?}", r.usual);
@@ -156,8 +172,26 @@ mod tests {
 
     #[test]
     fn a_smooth_ball_has_a_relief_too() {
-        let r = relief(1000.0, |_| 5.0);
+        let r = relief(1000.0, |_| 5.0, |_| None);
         assert_eq!(at(&r, 3, 3), 5.0);
-        assert_eq!(r.packed().len(), 28 + WIDE * HIGH * 2);
+        assert_eq!(r.packed().len(), 36 + WIDE * HIGH * 2);
+    }
+
+    #[test]
+    fn its_colours_lie_like_its_heights() {
+        // Sand to the north, and a sea around +y.
+        let tint = |[_, y, z]: [f64; 3]| {
+            Some([
+                if z > 0.0 { 200 } else { 50 },
+                0,
+                0,
+                if y > 0.9 { 255 } else { 0 },
+            ])
+        };
+        let r = relief(1000.0, |_| 0.0, tint);
+        let of = |x: usize, y: usize| &r.tints[(y * TINTS + x) * 4..][..4];
+        assert_eq!(of(0, 0), [200, 0, 0, 0]);
+        assert_eq!(of(TINTS / 4, TINTS / 4 + 9), [50, 0, 0, 255]);
+        assert_eq!(r.packed().len(), 36 + r.heights.len() + TINTS * TINTS * 2);
     }
 }

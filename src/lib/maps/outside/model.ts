@@ -3,6 +3,7 @@
 // is tested without a screen.
 
 import type { MapSiteView, OutsideSpot, OutsideView, SpotKind, SpotSize } from "$lib/bindings";
+import { axesIn, type Frame } from "$lib/maps/star/land";
 import { clamp, type Vec } from "$lib/maps/star/vec";
 
 /** One shape, and where each of its parts stands (3 x 4, row by row). */
@@ -18,6 +19,8 @@ export interface Outside {
   spots: OutsideSpot[];
   middle: Vec;
   radius: number;
+  /** Where on a planet or moon; `null`: it stands on no ground. */
+  stands: Frame | null;
 }
 
 /** The shapes lie in the bytes one kind after the other: triangles, places of
@@ -37,6 +40,7 @@ export function outsideOf(view: OutsideView, data: ArrayBuffer): Outside {
     spots: view.spots,
     middle: view.middle,
     radius: view.radius,
+    stands: view.stands && { at: view.stands.at, axes: axesIn(view.stands.turn.flat()) },
   };
 }
 

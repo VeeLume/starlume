@@ -2,6 +2,7 @@
 //! beside the build's floor plans (`outside-<entry>.cook`) and, like those,
 //! read from the game files the first time one asks for it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,12 +10,15 @@ use std::time::Instant;
 use anyhow::Context;
 use sc_holotable::asset::{AssetSource, Guid, ProcessedSnapshot};
 use sc_holotable::locations::Bodies;
-use svc_maps::{Land, OUTSIDE_REV, Outside};
+use svc_maps::{OUTSIDE_REV, Outside, PLACED_REV, Placed};
 
-use crate::{DataService, InstallRef, cache, lands};
+use crate::{DataService, InstallRef, cache};
 
 /// Every saved outside's name starts so.
 pub(crate) const PREFIX: &str = "outside-";
+
+/// Where all the places are, in a file of its own.
+pub(crate) const PLACED: &str = "placed";
 
 /// `(build key, star map entry)` and its outside.
 pub(crate) type Held = ((String, String), Arc<Outside>);
@@ -57,14 +61,16 @@ impl DataService {
     }
 
     /// The outside, built and saved if this build has none yet. `maps` are
-    /// the place's floor plans, `bodies` what it may stand on
-    /// ([`CookedData`](crate::CookedData)'s travel data). Blocking for some seconds then; one place at
-    /// a time, floor plans included.
+    /// the place's floor plans, `all` every star map entry with an outside,
+    /// `bodies` what they may stand on ([`CookedData`](crate::CookedData)'s
+    /// travel data). Blocking for some seconds then; one place at a time,
+    /// floor plans included.
     pub fn build_outside(
         &self,
         install: &InstallRef,
         entry: &str,
         maps: &[String],
+        all: &[String],
         bodies: &Bodies,
     ) -> anyhow::Result<Arc<Outside>> {
         if let Some(held) = self.outside(install, entry) {
@@ -74,28 +80,20 @@ impl DataService {
         if let Some(held) = self.outside(install, entry) {
             return Ok(held);
         }
-        Ok(self.build_place(install, entry, maps, bodies)?.0)
-    }
-
-    /// Both what stands there and the ground around it, which are one read of
-    /// the game files, each saved in its file. The caller holds `map_build`.
-    pub(crate) fn build_place(
-        &self,
-        install: &InstallRef,
-        entry: &str,
-        maps: &[String],
-        bodies: &Bodies,
-    ) -> anyhow::Result<(Arc<Outside>, Option<Land>)> {
         let start = Instant::now();
         let assets = AssetSource::open(&install.p4k_path)
             .with_context(|| format!("opening {}", install.p4k_path.display()))?;
-        let (built, land) = svc_maps::build_outside(&assets, entry, maps, bodies)?;
+        let mut placed = self.placed(install, &assets, all)?;
+        let place = (placed.remove(entry))
+            .with_context(|| format!("{entry} stands nowhere in this build"))?;
+        let terrain = match place.body(bodies) {
+            Some(body) => self.terrain(install, body)?,
+            None => None,
+        };
+        let built = svc_maps::build_outside(&assets, &place, maps, terrain.as_ref())?;
         let built = Arc::new(built);
         drop(assets);
-        // They are there either way; the next start only builds them again.
-        if let Err(e) = lands::save(&self.build_dir(install), install, entry, &land) {
-            tracing::warn!("{e:#}");
-        }
+        // It is there either way; the next start only builds it again.
         let bytes = save(&self.build_dir(install), install, entry, &built)
             .inspect_err(|e| tracing::warn!("{e:#}"))
             .unwrap_or(0);
@@ -103,14 +101,39 @@ impl DataService {
             entry,
             shapes = built.shapes.len(),
             spots = built.spots.len(),
-            ground = land.is_some(),
+            ground = built.stands.is_some(),
             bytes,
             elapsed_ms = start.elapsed().as_millis(),
             "read a place from outside"
         );
         let key = (install.build_key(), entry.to_owned());
         *self.outside.lock().unwrap() = Some((key, Arc::clone(&built)));
-        Ok((built, land))
+        Ok(built)
+    }
+
+    /// Where the places are: from the file, or read and saved for all.
+    fn placed(
+        &self,
+        install: &InstallRef,
+        assets: &AssetSource,
+        all: &[String],
+    ) -> anyhow::Result<HashMap<String, Placed>> {
+        let path = self.build_dir(install).join(format!("{PLACED}.cook"));
+        if path.exists() {
+            match ProcessedSnapshot::<HashMap<String, Placed>>::load(&path, PLACED_REV) {
+                Ok(snap) if cache::same_build(&snap.meta.build_id, install) => {
+                    return Ok(snap.into_index());
+                }
+                Ok(_) => {}
+                Err(e) => tracing::info!("the saved places are unusable ({e})"),
+            }
+        }
+        let placed = svc_maps::find_places(assets, all)?;
+        let snap = ProcessedSnapshot::new(cache::meta_for(install), PLACED_REV, placed.clone());
+        if let Err(e) = snap.save(&path) {
+            tracing::warn!("writing {}: {e}", path.display());
+        }
+        Ok(placed)
     }
 }
 
@@ -148,7 +171,7 @@ mod tests {
         assert_eq!(service.outside(&old, ENTRY).as_deref(), Some(&outside));
         assert_eq!(
             *service
-                .build_outside(&old, ENTRY, &[], &Bodies::default())
+                .build_outside(&old, ENTRY, &[], &[], &Bodies::default())
                 .unwrap(),
             outside
         );

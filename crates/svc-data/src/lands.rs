@@ -1,109 +1,70 @@
-//! The ground around the places that stand on one ([`svc_maps::Land`]), each
-//! in a file of its own beside the build's floor plans (`land-<entry>.cook`),
-//! read from the game files the first time one zooms in on the place. None is
-//! held in memory: the page holds what it draws.
+//! The ground of the planet or moon one looks at ([`svc_maps::Terrain`]). It
+//! is read once and held while one does: from it comes the ground around any
+//! point of the body in a part of a second, too quick to be worth a file.
 
-use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::Context;
-use sc_holotable::asset::{Guid, ProcessedSnapshot};
-use sc_holotable::locations::Bodies;
-use svc_maps::{LAND_REV, Land};
+use sc_holotable::asset::{AssetSource, Guid};
+use sc_holotable::locations::Body;
+use svc_maps::{Land, Terrain};
 
-use crate::{DataService, InstallRef, cache};
+use crate::{DataService, InstallRef};
 
-/// Every saved land's name starts so.
-pub(crate) const PREFIX: &str = "land-";
-
-/// `entry` names a file: only a GUID does.
-fn file(dir: &Path, entry: &str) -> Option<PathBuf> {
-    entry.parse::<Guid>().ok()?;
-    Some(dir.join(format!("{PREFIX}{}.cook", entry.to_ascii_lowercase())))
-}
-
-/// The outer `None`: not read yet. The inner one: it stands on no ground.
-fn load(dir: &Path, install: &InstallRef, entry: &str) -> Option<Option<Land>> {
-    let path = file(dir, entry).filter(|p| p.exists())?;
-    let snap = ProcessedSnapshot::<Option<Land>>::load(&path, LAND_REV)
-        .inspect_err(|e| tracing::info!(entry, "saved land unusable ({e})"))
-        .ok()?;
-    cache::same_build(&snap.meta.build_id, install).then(|| snap.into_index())
-}
-
-pub(crate) fn save(
-    dir: &Path,
-    install: &InstallRef,
-    entry: &str,
-    land: &Option<Land>,
-) -> anyhow::Result<()> {
-    let path = file(dir, entry).with_context(|| format!("{entry} is no GUID"))?;
-    ProcessedSnapshot::new(cache::meta_for(install), LAND_REV, land.clone())
-        .save(&path)
-        .with_context(|| format!("writing {}", path.display()))
-}
+/// `(build key, body)` and its ground; `None`: it has none.
+pub(crate) type Held = ((String, Guid), Option<Arc<Terrain>>);
 
 impl DataService {
-    /// The ground around a star map entry from its file. **Never builds**;
-    /// the outer `None` says this build has none yet, the inner one that the
-    /// place stands on no ground.
-    pub fn land(&self, install: &InstallRef, entry: &str) -> Option<Option<Land>> {
-        load(&self.build_dir(install), install, entry)
-    }
-
-    /// The ground around it, built and saved with its outside if this build
-    /// has none yet ([`build_outside`](DataService::build_outside), which says
-    /// what `maps` and `bodies` are). Blocking for some seconds then.
-    pub fn build_land(
+    /// A body's ground, read from the game files unless it is the one held.
+    /// Blocking for a second or two then.
+    pub fn terrain(
         &self,
         install: &InstallRef,
-        entry: &str,
-        maps: &[String],
-        bodies: &Bodies,
-    ) -> anyhow::Result<Option<Land>> {
-        let _one = self.map_build.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(held) = self.land(install, entry) {
-            return Ok(held);
+        body: &Body,
+    ) -> anyhow::Result<Option<Arc<Terrain>>> {
+        let key = (install.build_key(), body.guid);
+        let held = || {
+            let held = self.terrain.lock().unwrap();
+            held.as_ref().filter(|h| h.0 == key).map(|h| h.1.clone())
+        };
+        if let Some(terrain) = held() {
+            return Ok(terrain);
         }
-        Ok(self.build_place(install, entry, maps, bodies)?.1)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_land_comes_back_for_its_own_build() {
-        let install = |version: &str| InstallRef {
-            channel_key: "live".into(),
-            // Nothing there: a test that builds instead of loading fails.
-            p4k_path: "missing.p4k".into(),
-            build_id: "None".into(),
-            version: version.into(),
-        };
-        let root = tempfile::tempdir().unwrap();
-        let service = DataService::new(root.path().to_path_buf());
-        let (old, new) = (install("5.0.0-live.100"), install("5.0.0-live.200"));
-        let ground = "f3f28c8d-9891-44f2-8c4f-502039645dde";
-        let space = "f3f28c8d-9891-44f2-8c4f-502039645ddf";
-        let land = Land {
-            heights: vec![1, 2],
-            ..Land::default()
-        };
-        assert!(service.land(&old, ground).is_none());
-        let dir = service.build_dir(&old);
-        std::fs::create_dir_all(&dir).unwrap();
-        save(&dir, &old, ground, &Some(land.clone())).unwrap();
-        save(&dir, &old, space, &None).unwrap();
-        assert!(save(&dir, &old, "../x", &None).is_err());
-
-        assert_eq!(service.land(&old, ground), Some(Some(land.clone())));
-        let bodies = Bodies::default();
-        assert_eq!(
-            service.build_land(&old, ground, &[], &bodies).unwrap(),
-            Some(land)
+        let _one = self.terrain_read.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(terrain) = held() {
+            return Ok(terrain);
+        }
+        let start = Instant::now();
+        // The last one's memory goes before the next one needs as much.
+        self.leave_terrain();
+        let assets = AssetSource::open(&install.p4k_path)
+            .with_context(|| format!("opening {}", install.p4k_path.display()))?;
+        let terrain = Terrain::read(&assets, body)?.map(Arc::new);
+        tracing::info!(
+            body = body.short_id(),
+            ground = terrain.is_some(),
+            elapsed_ms = start.elapsed().as_millis(),
+            "read a body's ground"
         );
-        assert_eq!(service.build_land(&old, space, &[], &bodies).unwrap(), None);
-        assert!(service.land(&new, ground).is_none());
+        *self.terrain.lock().unwrap() = Some((key, terrain.clone()));
+        Ok(terrain)
+    }
+
+    /// Nobody looks at that body any more.
+    pub fn leave_terrain(&self) {
+        *self.terrain.lock().unwrap() = None;
+    }
+
+    /// The ground around the point of a body straight above or below `at` (m
+    /// from its middle, in its frame); `None` on one without ground.
+    pub fn land(
+        &self,
+        install: &InstallRef,
+        body: &Body,
+        at: [f64; 3],
+    ) -> anyhow::Result<Option<Land>> {
+        let terrain = self.terrain(install, body)?;
+        terrain.map(|t| t.land(at)).transpose()
     }
 }

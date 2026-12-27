@@ -3,11 +3,11 @@
   // legend, and the panel that says where one is. Each layer is one of the
   // app's modules; one that is off or has nothing to show is not in the legend.
   import { onMount } from "svelte";
-  import { Loading, storedValue } from "@veelume/ui";
+  import { storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
   import { marksOf } from "$lib/maps/outside/model";
-  import { isMoon, moonsOf, outpostsOf, shortName, type Atlas, type Node } from "$lib/maps/star/atlas";
+  import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
   import { choose, focusOf, groupOf, home, intoOf, listOf, pickOnMap, standsOn, upFrom, type At } from "$lib/maps/star/nav";
@@ -84,16 +84,19 @@
   });
   /** Those on the ground are looked at right on the globe, the others by
    *  themselves. */
-  const inside = $derived(outside && standsOn(outside, mapStore.relief, mapStore.land) ? outside : null);
+  const inside = $derived(outside && standsOn(outside, mapStore.relief, mapStore.floats) ? outside : null);
   const spots = (id: string) => {
     const o = mapStore.outside(id);
     return o ? marksOf(o.spots, mapStore.sites) : [];
   };
   const insideMarks = $derived(inside ? spots(inside.id) : []);
-  /** One comes close to it: its ground first, that is there soon. */
-  async function onland(id: string) {
-    if (await loadLand(channel, id)) await loadOutside(channel, id);
-  }
+  // A place picked on its globe is most likely where one goes next.
+  $effect(() => {
+    const n = globe && !outside ? atlas.nodes.get(sel) : undefined;
+    if (!n || intoOf(n) !== "outside" || !standsOn(n, mapStore.relief, mapStore.floats)) return;
+    const t = setTimeout(() => void loadOutside(channel, n.id), 400);
+    return () => clearTimeout(t);
+  });
   let pointed = $state("");
   /** Looked at one after the other. */
   let turn = 0;
@@ -267,7 +270,7 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} outside={mapStore.outside} {spots} {inside} spot={v.sel} {pointed} {onland} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={!!mapStore.outsideError} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
       <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} />
     {/if}
@@ -297,10 +300,8 @@
     {#if mapStore.outsideError}
       <div class="state">
         <p class="error">{mapStore.outsideError}</p>
-        <button type="button" class="btn" onclick={() => onland(inside.id)}>Try again</button>
+        <button type="button" class="btn" onclick={() => loadOutside(channel, inside.id)}>Try again</button>
       </div>
-    {:else if !mapStore.outside(inside.id)}
-      <div class="state"><Loading label="Reading {shortName(inside)}" /></div>
     {/if}
     {#key inside.id}
       <PlacePane

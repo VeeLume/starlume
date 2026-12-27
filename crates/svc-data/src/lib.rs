@@ -223,9 +223,12 @@ pub struct DataService {
     /// `(build key, star map entry) → its outside`: megabytes, so only the
     /// last one looked at.
     outside: Mutex<Option<outsides::Held>>,
-    /// Held while a map, an outside, a relief or a land is built: one at a
-    /// time.
+    /// Held while a map, an outside or a relief is built: one at a time.
     map_build: Mutex<()>,
+    /// The ground of the planet or moon looked at.
+    terrain: Mutex<Option<lands::Held>>,
+    /// Held while one is read.
+    terrain_read: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the
     /// same changelist included) serialize on this and the losers pick up
@@ -253,6 +256,8 @@ impl DataService {
             maps: Mutex::new(HashMap::new()),
             outside: Mutex::new(None),
             map_build: Mutex::new(()),
+            terrain: Mutex::new(None),
+            terrain_read: Mutex::new(()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),
         }
@@ -449,6 +454,7 @@ impl DataService {
         self.mission_ships.lock().unwrap().clear();
         self.maps.lock().unwrap().clear();
         *self.outside.lock().unwrap() = None;
+        self.leave_terrain();
         let mut loaded = self.loaded.lock().unwrap();
         if !loaded.is_empty() {
             tracing::debug!(builds = loaded.len(), "evicting cooked data");

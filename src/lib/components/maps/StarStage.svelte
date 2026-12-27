@@ -4,8 +4,8 @@
   // the right button or Shift it moves; the wheel zooms on the middle at a
   // planet, in a system on what is under the cursor. The page follows the zoom: close enough to a planet one is there, far enough
   // out one is back in the system. The picture is a canvas, every place on it a button.
-  // What stands on the ground one zooms in on without an end (stand.ts): the
-  // ground gets finer, and its buildings stand on it.
+  // On a globe one zooms in anywhere without an end (stand.ts): the ground
+  // gets finer, and what stands on it does so in 3D.
   import { untrack, type Snippet } from "svelte";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import type { Hologram } from "$lib/maps/outside/draw";
@@ -14,15 +14,15 @@
   import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { EYE, LEAST, around, between, hold, homed, inSight, onto, scaleOf, seenFrom, settled, shift, under, type View } from "$lib/maps/star/camera";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
-  import { groundAt, inPlace, onBody, type Land } from "$lib/maps/star/land";
+  import { inPlace, into as within, outOf, type Frame, type Land } from "$lib/maps/star/land";
   import type { Mark } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
   import { LEAVE, ahead, below, focusOf, goal, home, intoFrom, intoOf, next, pairOf, sideWithMost, standsOn, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
-  import { ReliefPainter, soilOf, type Relief } from "$lib/maps/star/relief";
+  import { ReliefPainter, gainOf, soilOf, type Relief } from "$lib/maps/star/relief";
   import { paintSky, strongOf } from "$lib/maps/star/sky";
-  import { axesAt, closeness, groundUnder, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, standAs, stood, turnedBy, viewOf, type Stand } from "$lib/maps/star/stand";
-  import { clamp, len, ramp, sub, type Vec } from "$lib/maps/star/vec";
+  import { axesAt, ballUnder, closeness, footOf, groundUnder, heldBy, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, standAs, stood, turnedBy, viewOf, type Stand } from "$lib/maps/star/stand";
+  import { add, clamp, len, ramp, sub, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
   import LayerTag from "./LayerTag.svelte";
   import SpotMark from "./SpotMark.svelte";
@@ -44,12 +44,15 @@
     relief,
     onglobe,
     land,
+    floats,
     outside,
+    trouble,
     spots,
     inside,
     spot,
     pointed,
     onland,
+    onplace,
     onspot,
     onopen,
     onaway,
@@ -78,18 +81,24 @@
     relief: (id: string) => Relief | null | undefined;
     /** This body's ground is in the picture. */
     onglobe: (id: string) => void;
-    /** The ground around a place, once it is read; `null`: it stands on none. */
-    land: (id: string) => Land | null | undefined;
+    /** The ground close by, of a body, once it is read. */
+    land: (body: string) => Land | null | undefined;
+    /** A place turned out to stand on no ground. */
+    floats: (id: string) => boolean;
     /** What a place looks like, once that is read, and its marks. */
     outside: (id: string) => Outside | null;
+    /** It could not be read. */
+    trouble: boolean;
     spots: (id: string) => OutsideMark[];
     /** The place on the ground the page is at. */
     inside: Node | null;
     /** The picked row of its panel, and the one pointed at. */
     spot: string;
     pointed: string;
-    /** One is zooming in on this place's ground. */
-    onland: (id: string) => void;
+    /** One looks at this spot of a body's ground from close by, or is about to. */
+    onland: (body: string, at: Vec) => void;
+    /** One is zooming in on this place. */
+    onplace: (id: string) => void;
     onspot: (row: string) => void;
     onopen: (site: MapSiteView) => void;
     /** Zoomed out from the place the page is at. */
@@ -112,8 +121,10 @@
   let w = $state(0);
   let h = $state(0);
   let view = $state.raw<View | null>(null);
-  /** Down at a place that stands on the ground, or on the way there. */
+  /** Down on the ground of a globe, or on the way there. */
   let stand = $state.raw<Stand | null>(null);
+  /** The place whose buildings stand there: the one one is at, or was. */
+  let near = $state.raw<Node | null>(null);
   /** What is free between the legend and the panel. */
   const size = $derived({ w: Math.max(200, w - covered - corner[0]), h });
   const system = $derived(atlas.systems.get(at.system)!);
@@ -159,13 +170,16 @@
       was = now;
       const anew = !view || !from || from.atlas !== atlas || from.at.system !== at.system || from.w !== w || from.h !== h;
       if (anew && inside) return arriveAt(inside);
-      if (anew) stand = null;
-      else if (stand && (inside ? inside.id === stand.node.id : at.sel === stand.node.id)) {
-        // The page came along. Only back in its history it leaves by itself.
-        if (from.inside && !inside && !away) climb(() => {});
+      if (anew) stand = near = null;
+      else if (stand) {
+        const [left, ours] = [from.inside && !inside && !away, !!focus?.globe && focus.body.id === stand.body.id];
         away = false;
-        return;
-      } else if (stand) {
+        zoomedTo = null;
+        // The page came along.
+        if (inside ? inside.id === stand.node?.id : ours && !left && (from.at.sel === at.sel || at.sel === stand.node?.id || (!at.group && inPicture(at.sel)))) return;
+        // Only back in its history it leaves by itself.
+        if (left && ours && from.at.sel === at.sel) return climb(() => {});
+        if (inside && inPicture(inside.id)) return descend(inside);
         return climb(() => (inside ? descend(inside) : fly(next(atlas, home(at.system), at, view!, size))));
       } else if (inside && inside.id !== from.inside?.id) return descend(inside);
       const there = zoomedTo?.sel === at.sel && !at.group;
@@ -198,7 +212,8 @@
   /** All of where one is; keeps how a system is turned. */
   export function whole() {
     if (!view) return;
-    if (stand && inside) return glideTo(restOf(stand, true));
+    if (stand?.node) return glideTo(restOf(stand, true));
+    if (stand) return climb(() => fly(goal(atlas, at, view!, size)));
     const to = goal(atlas, at, view, size);
     fly(globe ? to : { ...to, yaw: view.yaw, pitch: view.pitch });
   }
@@ -206,9 +221,9 @@
   export function turnToMost(offs: Vec[]) {
     if (view && offs.length) fly(turnedTo(view, sideWithMost(offs)), 600);
   }
-  const flat = $derived(stand && inside ? stand.pitch > 80 : !!view && view.pitch > 80);
+  const flat = $derived(stand ? stand.pitch > 80 : !!view && view.pitch > 80);
   function fromAbove() {
-    if (stand && inside) glideTo({ ...stand, pitch: flat ? 28 : 89 }, 400);
+    if (stand) glideTo({ ...stand, pitch: flat ? 28 : 89 }, 400);
     else if (view) fly({ ...view, pitch: flat ? 52 : 90 }, 400);
   }
 
@@ -322,6 +337,17 @@
       takeOver(into);
       return stepAt(k, cursor);
     }
+    // Anywhere else on the globe it goes down to the ground as well.
+    if (globe && focus && k > 1 && !drag && !zoomedTo && !(into && !grounded(into)) && s >= open * DOWN && relief(focus.body.id) !== null) {
+      const on = aim?.on && aim.on !== "middle" && aim.on.up === focus.body.id && aim.on.kind !== "marker" && sees(aim.on) ? aim.on : null;
+      const spot = on?.off ? (on.off.map((x) => x * 1e9) as Vec) : ballUnder(view, focus.body, ...(cursor ?? [0, 0]));
+      if (spot) {
+        takeOver(null, spot);
+        // Nothing to go into there: the panel opens it.
+        if (on && !on.group && on.id !== at.sel) onpick(on);
+        return stepAt(k, cursor);
+      }
+    }
     if (into && s >= intoFrom(open, most, !focus && !pair)) {
       still();
       return oninto(into);
@@ -367,8 +393,18 @@
     // The globe itself is under the cursor nearly everywhere.
     if (on && on !== "middle" && !(globe && on.id === focus?.body.id)) return intoOf(on) ? on : null;
     const n = focus || pair ? atlas.nodes.get(at.sel) : null;
-    return n && intoOf(n) ? n : null;
+    if (!n || !intoOf(n)) return null;
+    // On a globe the cursor may be far from it, at the ground one wants.
+    if (globe && glide.at && on !== "middle") {
+      const [x, y] = seenAt(n);
+      if (Math.hypot(x - glide.at[0], y - glide.at[1]) > BESIDE) return null;
+    }
+    return n;
   }
+  /** The picked place is what one zooms in on from up to so far beside it, px. */
+  const BESIDE = 220;
+  /** From so much larger than it opens a globe is ground to come down to. */
+  const DOWN = 1.6;
   /** Close enough to a planet to be there: it opens, and comes to the middle. */
   function arrive(near: ReturnType<typeof ahead>, zoomedIn = true) {
     if (!view || !near || zoomedTo || view.s < near.from) return;
@@ -404,6 +440,7 @@
     if (stand && lean(stand) === 0 && risen(stand).s < goal(atlas, at, view, size).s * 4) handBack();
     if (stand) {
       bound = false;
+      owed = 0;
       drag = { x: e.clientX, y: e.clientY, from: view, moves: e.button === 2 || e.shiftKey, spot: [0, 0], now, by: [0, 0], at: stand };
       return;
     }
@@ -418,8 +455,12 @@
     if (!moved) el?.setPointerCapture(e.pointerId);
     moved = true;
     if (drag.at && stand) {
-      const { middle, radius } = placeOf(stand);
-      const to = drag.moves ? movedBy(drag.at, dx, dy, middle, Math.max(radius, 260 / stand.s)) : turnedBy(drag.at, dx, dy, 4);
+      let to = drag.moves ? movedBy(drag.at, dx, dy, landAt) : turnedBy(drag.at, dx, dy, 4);
+      if (drag.moves) {
+        to = follow(to);
+        // The ground bends: it goes on from here.
+        drag = { ...drag, x: e.clientX, y: e.clientY, by: [0, 0], at: to };
+      }
       return put({ ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) });
     }
     const { from, spot, moves } = drag;
@@ -478,16 +519,23 @@
   /** Where the names and the tags were in the last picture. */
   const sides = new Map<string, Side>();
   const corners = new Map<string, Corner>();
-  // The place one is down at, or coming down to.
-  const standsAt = $derived(stand?.node.id ?? "");
-  const landAt = $derived(standsAt ? (land(standsAt) ?? null) : null);
-  const built = $derived(landAt ? outside(standsAt) : null);
+  // The ground there, and the place that stands on it.
+  const landAt = $derived.by(() => {
+    const l = stand && land(stand.body.id);
+    if (!stand || !l) return null;
+    return len(sub(add(stand.at, stand.c), l.at)) < l.reach * 0.6 ? l : null;
+  });
+  const standsAt = $derived(stand && near ? near.id : "");
+  const built = $derived.by(() => {
+    const o = standsAt ? outside(standsAt) : null;
+    return o?.stands ? (o as Outside & { stands: Frame }) : null;
+  });
   // By the place alone: a new list with every move would load it all again.
   const marksAt = $derived(built ? spots(standsAt) : []);
   /** The place is this large in the picture, px. */
-  const wide = $derived(stand ? placeOf(stand).radius * stand.s : 0);
-  const shown = $derived(built ? ramp(wide, 60, 130) : 0);
-  const near3d = $derived(stand ? { id: stand.node.id, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: 1 - ramp(lean(stand), 0.25, 0.6) } : null);
+  const wide = $derived(stand && built ? sizeOf(stand, built) : 0);
+  const shown = $derived(built && landAt ? ramp(wide, 60, 130) : 0);
+  const near3d = $derived(stand ? { id: standsAt, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: stand.node ? 1 - ramp(lean(stand), 0.25, 0.6) : 1 } : null);
   const scene = $derived(
     view && w && h && system.nodes.size
       ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides, corners, down: near3d })
@@ -555,11 +603,14 @@
   // ── Down at a place ───────────────────────────────────────────────────────
   // From a globe to a doorstep it is one picture: `view` stays the camera of
   // the map, and `stand` is what moves it.
+  /** How far one has zoomed in (as a logarithm) that the ground was not there
+   *  for yet: it goes on by that once it is. */
+  let owed = 0;
   /** One is on the way to all of the place, as soon as it is read. */
   let bound = false;
   /** It was the zoom that left the place, the page only follows. */
   let away = false;
-  const grounded = (n: Node) => intoOf(n) === "outside" && standsOn(n, relief, land);
+  const grounded = (n: Node) => intoOf(n) === "outside" && standsOn(n, relief, floats);
   /** On the side of the globe one sees. */
   function sees(n: Node): boolean {
     const body = n.up && system.nodes.get(n.up);
@@ -568,41 +619,95 @@
     const ball = axes(body.pos);
     return inSight(ball, sub(axes(n.pos), ball));
   }
-  /** What there is of the place, m from it in the body's frame; before it is
-   *  read as much as an outpost usually is. */
+  /** One is close by and it is in the picture. */
+  function inPicture(id: string): boolean {
+    const n = stand && system.nodes.get(id);
+    if (!n?.off || n.up !== stand!.body.id || !sees(n)) return false;
+    const q = seenIn(stand!, sub(n.off.map((x) => x * 1e9) as Vec, stand!.at));
+    return !!q && Math.abs(q.x) < size.w * 0.6 && Math.abs(q.y) < h * 0.6;
+  }
+  /** What there is of the place, m from the spot one is at in the body's
+   *  frame; before it is read as much as an outpost usually is. */
   function placeOf(d: Stand): { middle: Vec; radius: number } {
-    const o = d.node.id === stand?.node.id ? built : null;
-    return o && landAt ? { middle: onBody(landAt, o.middle), radius: o.radius } : { middle: [0, 0, 0], radius: 150 };
+    const o = d.node && d.node.id === standsAt ? built : null;
+    return o ? { middle: outOf(o.stands, d.at, o.middle), radius: o.radius } : { middle: [0, 0, 0], radius: 150 };
+  }
+  /** How large a place is seen, px. */
+  function sizeOf(d: Stand, o: Outside & { stands: Frame }): number {
+    const q = seenIn(d, outOf(o.stands, d.at, o.middle));
+    return q ? (o.radius * EYE) / Math.max(q.far, o.radius) : o.radius * d.s;
   }
   /** All of the place in the picture. */
   function restOf(d: Stand, keep: boolean): Stand {
-    const o = built ?? { middle: [0, 0, 0] as Vec, radius: 150 };
     const free = { w: size.w, h };
-    if (!landAt) return { ...d, c: [0, 0, 0], s: Math.min(scale(wholePlace(o, free), h), widest(d)) };
-    const to = standAs(d, landAt, wholePlace(o, free), h, keep);
+    const o = d.node ? built : null;
+    if (!o || !landAt) return { ...d, c: [0, 0, 0], s: Math.min(restScale(d), widest(d)), pitch: Math.max(28, leastPitch({ ...d, c: [0, 0, 0] }, landAt)) };
+    const to = standAs(d, o.stands, wholePlace(o, free), h, keep);
     return { ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) };
   }
-  /** As close as one gets to a place, px per m; to one whose ground is still
-   *  being read only as far as the globe's looks like some. */
-  const widest = (d: Stand) => (landAt ? scale({ ...wholePlace(placeOf(d), size), d: nearest(placeOf(d)) }, h) : (EYE * 12) / (d.body.radius * 1000));
+  /** Bare ground is come as close to as a place this large, m: closer by
+   *  there is nothing more to see. */
+  const BARE = 900;
+  /** As close as one gets, px per m; where the ground is still being read
+   *  only as far as the globe's looks like some. */
+  const widest = (d: Stand) => (landAt ? scale({ ...wholePlace(placeOf(d), size), d: nearest(d.node ? placeOf(d) : { ...placeOf(d), radius: BARE }) }, h) : (EYE * 12) / (d.body.radius * 1000));
   const restScale = (d: Stand) => scale(wholePlace(placeOf(d), { w: size.w, h }), h);
 
   function put(d: Stand) {
     stand = d;
     view = viewOf(d);
   }
-  /** The globe's picture goes on as the place's. */
-  function takeOver(n: Node) {
-    const body = system.nodes.get(n.up!)!;
-    const at = land(n.id)?.at ?? (n.off!.map((x) => x * 1e9) as Vec);
-    stand = stood(view!, n, body, at);
-    onland(n.id);
+  const spotOf = (n: Node) => n.off!.map((x) => x * 1e9) as Vec;
+  /** The globe's picture goes on as the ground's, at a place or a spot of it. */
+  function takeOver(n: Node | null, spot?: Vec) {
+    const body = n ? system.nodes.get(n.up!)! : focus!.body;
+    stand = stood(view!, n, body, spot ?? spotOf(n!));
+    past = owed = 0;
+    hold3 = null;
+    near = n;
+    if (n) onplace(n.id);
+  }
+  /** On the ground already, on to a place there. */
+  function reach(n: Node) {
+    stand = heldBy(stand!, n, spotOf(n));
+    hold3 = null;
+    near = n;
+    onplace(n.id);
+  }
+  /** Moving over the ground, the spot one is at comes along; far enough from
+   *  a place one is no longer there. */
+  function follow(d: Stand): Stand {
+    if (d.node) {
+      const { middle, radius } = placeOf(d);
+      if (len(sub(d.c, middle)) < Math.max(radius * 2.5, 700 / d.s)) return d;
+      if (inside) {
+        away = true;
+        onaway();
+      }
+    }
+    return heldBy(d, null, footOf(d, landAt));
   }
   function handBack() {
     if (stand) view = risen(stand);
-    stand = null;
+    stand = near = null;
     bound = false;
   }
+  // The ground is read ahead of where one gets to: once one looks at a globe,
+  // then wherever one is too far from the middle of what there is.
+  $effect(() => {
+    if (!stand) return;
+    const [body, spot, far] = [stand.body.id, add(stand.at, stand.c), EYE / stand.s];
+    const l = land(body);
+    if (l === null || (l && len(sub(spot, l.at)) < Math.max(100, far * 0.25))) return;
+    onland(body, spot);
+  });
+  $effect(() => {
+    const body = globe && !stand ? focus?.body : null;
+    if (!body || !relief(body.id) || land(body.id) !== undefined) return;
+    const n = atlas.nodes.get(at.sel);
+    const t = setTimeout(() => onland(body.id, n?.off && n.up === body.id ? spotOf(n) : [body.radius * 1000, 0, 0]), 250);
+    return () => clearTimeout(t);
+  });
   function animate(ms: number, on: (u: number) => void, then?: () => void) {
     cancelAnimationFrame(flight);
     still();
@@ -628,6 +733,11 @@
   /** Down to a place, from wherever one is. */
   function descend(n: Node) {
     if (!view) return;
+    if (stand) {
+      reach(n);
+      bound = true;
+      return glideTo(restOf(stand, true));
+    }
     const down = () => {
       takeOver(n);
       bound = true;
@@ -663,7 +773,6 @@
     still();
     sides.clear();
     corners.clear();
-    stand = null;
     view = goal(atlas, at, null, size);
     takeOver(n);
     const way = built && landAt ? marksAt.find((m) => m.site?.id === spot) : undefined;
@@ -673,24 +782,31 @@
     put(closeTo(all, way));
     glideTo(all, 900);
   }
-  // Its ground is read, then its buildings: on to all of it, if that is where
+  // The ground is read, then its buildings: on to all of it, if that is where
   // one was going. One that turns out to stand on none is not for this map.
   $effect(() => {
-    const at = stand?.node;
-    if (!at) return;
-    const [ground, there] = [land(at.id), built];
+    if (!stand) return;
+    const [ground, there] = [land(stand.body.id) === null ? null : landAt, built];
+    const lost = !!stand.node && floats(stand.node.id);
     untrack(() => {
-      if (ground === null) return handBack();
-      if (ground && stand && bound) {
+      if (!stand) return;
+      if (ground === null && land(stand.body.id) === null) return handBack();
+      if (lost) return handBack();
+      if (!ground) return;
+      if (bound) {
         glideTo(restOf(stand, true));
         if (there) bound = false;
+      } else if (owed) {
+        const s = Math.min(stand.s * Math.exp(Math.min(owed, 3)), widest(stand));
+        owed = 0;
+        glideTo(nearer(stand, s, hold3?.at ?? null), 700);
       }
     });
   });
 
   function closeTo(d: Stand, m: OutsideMark): Stand {
     if (!built || !landAt) return d;
-    const to = standAs(d, landAt, nearMark(wholePlace(built, { w: size.w, h }), m.at, built), h, false);
+    const to = standAs(d, built.stands, nearMark(wholePlace(built, { w: size.w, h }), m.at, built), h, false);
     return { ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) };
   }
   export function goTo(m: OutsideMark | undefined) {
@@ -716,33 +832,37 @@
       const q = seenIn(d, p, axes);
       return q ? Math.hypot(q.x - x, q.y - y) : Infinity;
     };
-    const on = landAt && shown > 0.5 ? (marksAt.map((m) => ({ m, far: far(onBody(landAt, m.at)) })).sort((a, b) => a.far - b.far)[0] ?? null) : null;
+    const on = built && shown > 0.5 ? (marksAt.map((m) => ({ m, far: far(outOf(built.stands, d.at, m.at)) })).sort((a, b) => a.far - b.far)[0] ?? null) : null;
     const mark = on && on.far < 16 ? on.m : null;
-    const close = radius * d.s > 40 && far(middle) < radius * d.s * 1.6;
-    const at = mark ? onBody(landAt!, mark.at) : ((close && groundUnder(d, landAt, x, y)) || middle);
+    const close = !d.node || (radius * d.s > 40 && far(middle) < radius * d.s * 1.6);
+    const at = mark ? outOf(built!.stands, d.at, mark.at) : ((close && groundUnder(d, landAt, x, y)) || middle);
     hold3 = { x, y, at, on: mark };
     return hold3;
   }
   /** How far the wheel has turned since it came no closer (as a logarithm). */
   let past = 0;
   function stepAt(k: number, cursor: [number, number] | null) {
+    // A place the cursor is at, seen from the ground beside it.
+    const on = k > 1 && !drag && aim?.on && aim.on !== "middle" ? aim.on : null;
+    if (on && on.id !== stand!.node?.id && !inside && on.up === stand!.body.id && !on.group && grounded(on)) reach(on);
     let d = stand!;
     bound = false;
     const rest = restScale(d);
     // Between a globe and a place lies nothing to look at: that way is short.
     const empty = Math.min(ramp(Math.log(d.s / closeness(d, goal(atlas, at, view, size).s, 1.5)), 0, 1.5), ramp(Math.log((0.3 * rest) / d.s), 0, 1.5));
     const most = Math.max(widest(d), d.s);
-    const s = Math.min(d.s * k ** (1 + 2.4 * Math.max(0, empty)), most);
+    const s = Math.min(d.s * k ** (1 + (d.node ? 2.4 : 1.2) * Math.max(0, empty)), most);
     past = k > 1 && d.s >= most * 0.999 ? past + Math.log(k) : 0;
-    const aim = k > 1 ? aimedAt(d, cursor) : null;
-    if (k > 1 && !drag && built && landAt && s > scale({ ...wholePlace(built, size), d: built.radius * 0.45 }, h)) {
-      const way = inwardAt(d, aim, cursor);
+    owed = k > 1 && !landAt ? owed + Math.log((d.s * k) / s) : 0;
+    const to = k > 1 ? aimedAt(d, cursor) : null;
+    if (k > 1 && !drag && d.node && built && landAt && s > scale({ ...wholePlace(built, size), d: built.radius * 0.45 }, h)) {
+      const way = inwardAt(d, to, cursor);
       if (way) {
         still();
         return onopen(way);
       }
     }
-    d = nearer(d, s, aim?.at ?? null);
+    d = nearer(d, s, to?.at ?? null);
     if (k < 1 && !drag) {
       // On the way out the place comes back to the middle.
       const { middle } = placeOf(d);
@@ -760,7 +880,9 @@
     }
     put({ ...d, pitch: Math.max(d.pitch, lean(d) > 0.6 ? leastPitch(d, landAt) : 0) });
     if (drag?.at) drag = { ...drag, x: drag.x + drag.by[0], y: drag.y + drag.by[1], by: [0, 0], at: stand! };
-    if (k > 1 && !inside && s > rest * 0.12) oninto(d.node);
+    // From high up it is still the globe that is seen, which would turn.
+    if (k > 1 && !drag && !d.node && lean(d) === 1) stand = follow(stand!);
+    if (k > 1 && !inside && d.node && s > rest * 0.12) oninto(d.node);
     else if (k < 1 && inside && !away && s < rest * 0.07) {
       away = true;
       onaway();
@@ -771,11 +893,11 @@
   function inwardAt(d: Stand, aim: { on: OutsideMark | null } | null, cursor: [number, number] | null): MapSiteView | null {
     if (aim?.on) return aim.on.site;
     const ways = marksAt.filter((m) => m.site);
-    if (past > 0.4) return ways.map((m) => ({ m, far: len(sub(onBody(landAt!, m.at), d.c)) })).sort((a, b) => a.far - b.far)[0]?.m.site ?? null;
+    if (past > 0.4) return ways.map((m) => ({ m, far: len(sub(outOf(built!.stands, d.at, m.at), d.c)) })).sort((a, b) => a.far - b.far)[0]?.m.site ?? null;
     const [x, y] = cursor ?? [0, 0];
     const axes = axesAt(d);
     const far = (m: OutsideMark) => {
-      const q = seenIn(d, onBody(landAt!, m.at), axes);
+      const q = seenIn(d, outOf(built!.stands, d.at, m.at), axes);
       return q ? Math.hypot(q.x - x, q.y - y) : Infinity;
     };
     return ways.filter((m) => far(m) < 120).sort((a, b) => far(a) - far(b))[0]?.site ?? null;
@@ -814,8 +936,9 @@
     });
     return () => cancelAnimationFrame(frame);
   }
+  const grown = $derived(!!landAt && !!holo);
   $effect(() => {
-    if (landAt && holo) return untrack(() => fadeIn("land", 450));
+    if (grown) return untrack(() => fadeIn("land", 450));
   });
   $effect(() => {
     if (!holo) return;
@@ -840,7 +963,7 @@
   }
   /** As the globe has it, or about so until that is read: how high its ground
    *  usually is, and how steep. */
-  const guess = (l: Land): Pick<Relief, "usual" | "steep"> => ({ usual: l.spans[0], steep: 0.05 });
+  const guess = (l: Land) => ({ usual: l.spans[0], steep: 0.05, tinted: l.tinted, frozen: l.frozen, gain: gainOf(l.tints) }) satisfies Partial<Relief>;
   /** Paints the place and the ground around it as large as the picture. */
   function around3d(inks: Inks, dpr: number) {
     const d = stand;
@@ -849,13 +972,13 @@
     const [right, up, off] = axesAt(d).map((a) => inPlace(landAt, a));
     const towards = off.map((x) => -x) as Vec;
     const far = EYE / d.s;
-    const eye = inPlace(landAt, d.c).map((x, i) => x + towards[i] * far) as Vec;
+    const eye = within(landAt, d.at, d.c).map((x, i) => x + towards[i] * far) as Vec;
     const r = (d.body.radius / 1e6) * view.s;
     const spot = seenFrom(view)(d.body.pos);
     holo.resize(w, h, dpr);
     holo.draw(
       { eye, axes: [right, up, towards], focal: EYE, middle, depth: [far * 0.05, far + landAt.radius * 0.7] },
-      { land: landAt, usual: soil.usual, soil: soilOf(soil, d.body.hue, strongOf(d.body), r, painter.rgb, inks), middle: spot, r, shows: come.land },
+      { land: landAt, place: built?.stands ?? null, usual: soil.usual, soil: soilOf(soil, d.body.hue, strongOf(d.body), r, painter.rgb, inks), middle: spot, r, shows: come.land },
       come.built,
     );
     if (shown) {
@@ -863,18 +986,27 @@
       if (performance.now() - looked > 200) void sight();
       else look = setTimeout(sight, 120);
     }
-    const base = len(landAt.at) + Math.min(0, groundAt(landAt, 0, 0)[2]);
-    return { canvas: holo.canvas, level: base / landAt.radius - 1 };
+    return { canvas: holo.canvas, level: len(landAt.at) / landAt.radius - 1 };
   }
   const spotAt = $derived.by(() => {
-    const [d, l] = [stand, landAt];
+    const [d, o] = [stand, built];
     const axes = d && axesAt(d);
     return (p: Vec) => {
-      const q = d && l && axes ? seenIn(d, onBody(l, p), axes) : null;
+      const q = d && o && axes ? seenIn(d, outOf(o.stands, d.at, p), axes) : null;
       return q && { x: middle[0] + q.x, y: middle[1] - q.y };
     };
   });
   const hasSpot = (k: OutsideMark["kind"]) => marksAt.some((m) => m.kind === k);
+
+  // ── What one waits for ────────────────────────────────────────────────────
+  // It is said where it will be, over the picture: nothing moves.
+  const waits = $derived.by(() => {
+    if (!stand) return globe && focus && relief(focus.body.id) === undefined ? { what: `Loading the surface of ${focus.body.name}`, x: middle[0], y: h - 64 } : null;
+    const what = !landAt ? "Loading the ground" : stand.node && !outside(stand.node.id) && !trouble ? "Loading the buildings" : "";
+    const q = what && seenIn(stand, stand.node ? [0, 0, 0] : stand.c);
+    if (!q) return null;
+    return { what, x: clamp(middle[0] + q.x, corner[0] + 110, w - covered - 110), y: clamp(middle[1] - q.y, 60, h - 110) + 30 };
+  });
 
   const hovered = $derived(over && scene?.labels.find((l) => l.id === over?.id));
 
@@ -938,6 +1070,9 @@
   {#if shown}
     <SpotMarks marks={marksAt} seen={inView} sel={spot} over={pointed} room={[w - covered, h]} shows={shown} at={spotAt} onpick={pickSpot} />
   {/if}
+  {#if waits}
+    <p class="waits" role="status" style="left: {waits.x.toFixed(1)}px; top: {waits.y.toFixed(1)}px"><span aria-hidden="true"></span>{waits.what}</p>
+  {/if}
   {#if failed && stand}<p class="failed">The 3D view does not start on this computer.</p>{/if}
 
   {#if over && hovered}
@@ -986,6 +1121,44 @@
     height: 100%;
   }
 
+  .waits {
+    position: absolute;
+    z-index: 7;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 5px 12px 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-panel);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    color: var(--text);
+    pointer-events: none;
+    transform: translateX(-50%);
+    /* What is there at once needs no word. */
+    animation: come 0.2s 0.15s backwards;
+  }
+  .waits span {
+    width: 14px;
+    height: 14px;
+    border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: turn 0.8s linear infinite;
+  }
+  @keyframes come {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
   .failed {
     position: absolute;
     left: 0;

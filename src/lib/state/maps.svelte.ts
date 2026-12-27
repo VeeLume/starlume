@@ -8,15 +8,14 @@ import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from
 import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
 import { landOf, type Land } from "$lib/maps/star/land";
+import type { Vec } from "$lib/maps/star/vec";
 import { reliefOf, type Relief } from "$lib/maps/star/relief";
 import { dataStore } from "./data.svelte";
 import { refreshPrices } from "./itemCatalog.svelte";
 
 const HELD = 4;
-/** Of sixteen megabytes each. */
+/** Of fifty megabytes each. */
 const RELIEFS = 2;
-/** Of six. */
-const LANDS = 2;
 
 let _sites = $state.raw<MapSiteView[]>([]);
 /** By place, the last one asked for at the end. Raw: replaced, never edited. */
@@ -31,6 +30,7 @@ let _req = 0;
 let _outside = $state.raw<{ id: string; from: string; outside: Outside } | null>(null);
 let _outsideError = $state("");
 let _outsideReq = 0;
+let _outsideAsked: { id: string; from: string; mine: number } | null = null;
 
 /** The ground of the bodies looked at last, by body; `null`: it has none. */
 let _reliefs = $state.raw<[string, Relief | null][]>([]);
@@ -38,10 +38,12 @@ let _reliefs = $state.raw<[string, Relief | null][]>([]);
 let _reliefFrom = "";
 const _reliefAsked = new Set<string>();
 
-/** The ground around the places zoomed in on last, the same way. */
-let _lands = $state.raw<[string, Land | null][]>([]);
-let _landFrom = "";
-const _landAsked = new Set<string>();
+/** The ground one looks at from close by, of one body at a time. */
+let _land = $state.raw<{ body: string; from: string; land: Land | null } | null>(null);
+/** Of which body more of it is being read, and where one is by now. */
+let _landAsked: { body: string; from: string; next: Vec | null } | null = null;
+/** Places that turned out to stand on no ground. */
+let _floats = $state.raw<ReadonlySet<string>>(new Set());
 
 let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
@@ -83,9 +85,10 @@ export const mapStore = {
   outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
   /** A body's ground; `undefined` until it is read, `null` without any. */
   relief: (id: string): Relief | null | undefined => _reliefs.find(([k]) => k === id)?.[1],
-  /** The ground around a place; `undefined` until it is read, `null` for one
-   *  that stands on none. */
-  land: (id: string): Land | null | undefined => _lands.find(([k]) => k === id)?.[1],
+  /** The ground close by, of a body; `undefined` until it is read, `null`
+   *  for one without any. */
+  land: (body: string): Land | null | undefined => (_land?.body === body ? _land.land : undefined),
+  floats: (place: string): boolean => _floats.has(place),
   get outsideError() {
     return _outsideError;
   },
@@ -192,18 +195,23 @@ export async function loadOutside(channel: string, id: string): Promise<void> {
   const mine = ++_outsideReq;
   _outsideError = "";
   if (_outside?.id === id && _outside.from === from) return;
+  // It may be on its way already, asked for when the place was picked.
+  if (_outsideAsked?.id === id && _outsideAsked.from === from) return void (_outsideAsked.mine = mine);
+  const asked = (_outsideAsked = { id, from, mine });
   _outside = null;
   // What lies where first: it is what reads the game files, once.
   const view = await commands.mapOutside(channel, id);
-  if (mine !== _outsideReq) return;
+  if (asked.mine !== _outsideReq) return;
   const data = view.status === "ok" ? await commands.mapOutsideData(channel, id) : view;
-  if (mine !== _outsideReq) return;
+  if (asked.mine !== _outsideReq) return;
+  _outsideAsked = null;
   if (view.status === "error" || data.status === "error") {
     _outsideError = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
     return;
   }
   // Raw bytes, whatever the generated type says (`RawBytes`).
   _outside = { id, from, outside: outsideOf(view.data, data.data as unknown as ArrayBuffer) };
+  if (!view.data.stands) _floats = new Set([..._floats, id]);
 }
 
 /** Read the ground of a planet or moon, unless it is held. The first time in
@@ -214,6 +222,7 @@ export async function loadRelief(channel: string, id: string): Promise<void> {
   if (from !== _reliefFrom) {
     _reliefFrom = from;
     _reliefs = [];
+    _land = null;
     _reliefAsked.clear();
   }
   const held = _reliefs.find(([k]) => k === id);
@@ -232,29 +241,29 @@ export async function loadRelief(channel: string, id: string): Promise<void> {
   _reliefs = [..._reliefs, [id, relief] as [string, Relief | null]].slice(-RELIEFS);
 }
 
-/** Read the ground around a place, unless it is held; the first time in a
- *  build this takes a few seconds. One whose ground cannot be read counts as
- *  standing on none: it is looked at by itself then. */
-export async function loadLand(channel: string, id: string): Promise<Land | null> {
+/** Read the ground around a point of a body (m from its middle). One read
+ *  at a time: the last point asked for meanwhile is next. The first one of a
+ *  body takes a second or two, the others a part of one. */
+export async function loadLand(channel: string, body: string, at: Vec): Promise<void> {
   const from = buildOf(channel);
-  if (from !== _landFrom) {
-    _landFrom = from;
-    _lands = [];
-    _landAsked.clear();
+  if (_landAsked?.body === body && _landAsked.from === from) return void (_landAsked.next = at);
+  const asked = (_landAsked = { body, from, next: at as Vec | null });
+  while (asked.next && asked === _landAsked) {
+    const to = asked.next;
+    asked.next = null;
+    const result = await commands.mapLand(channel, body, to);
+    if (asked !== _landAsked) return;
+    if (result.status === "error") {
+      console.warn(`no ground of ${body}: ${result.error.message}`);
+      if (_land?.body !== body) _land = { body, from, land: null };
+      break;
+    }
+    // Raw bytes, whatever the generated type says (`RawBytes`).
+    _land = { body, from, land: landOf(result.data as unknown as ArrayBuffer) };
   }
-  const held = _lands.find(([k]) => k === id);
-  if (held) {
-    _lands = [..._lands.filter((l) => l !== held), held];
-    return held[1];
-  }
-  if (_landAsked.has(id)) return null;
-  _landAsked.add(id);
-  const result = await commands.mapLand(channel, id);
-  if (from !== _landFrom) return null;
-  _landAsked.delete(id);
-  if (result.status === "error") console.warn(`no ground around ${id}: ${result.error.message}`);
-  // Raw bytes, whatever the generated type says (`RawBytes`).
-  const land = result.status === "ok" ? landOf(result.data as unknown as ArrayBuffer) : null;
-  _lands = [..._lands, [id, land] as [string, Land | null]].slice(-LANDS);
-  return land;
+  _landAsked = null;
+}
+/** The map is closed: what Rust holds of the ground can go. */
+export function leaveMap(): void {
+  void commands.mapLeave();
 }

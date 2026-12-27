@@ -14,7 +14,7 @@ describe("the shapes", () => {
     new Float32Array(data, 24, 36).set([...Array(36).keys()]);
     new Uint16Array(data, 24 + 144, 21).set([...Array(21).keys()]);
     const box = { low: [0, 0, 0] as [number, number, number], size: [1, 1, 1] as [number, number, number] };
-    const o = outsideOf({ ...place, spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
+    const o = outsideOf({ ...place, stands: null, spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
     expect([...o.shapes[1].indices]).toEqual([2, 1, 0]);
     expect(o.shapes[1].parts.length).toBe(24);
     expect(o.shapes[1].parts[0]).toBe(12);

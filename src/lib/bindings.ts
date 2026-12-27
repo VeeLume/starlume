@@ -759,18 +759,25 @@ async mapRelief(channel: string, body: string) : Promise<Result<RawBytes, AppErr
 }
 },
 /**
- * The ground around a place ([`Land::packed`](svc_maps::Land::packed)); no
- * bytes for one that stands on none. `place` is its star map entry. The
- * first look at one in a build reads the game files for some seconds, shown
- * as an activity.
+ * The ground around the point of a body straight above or below `at` (m from
+ * its middle, in its frame), as [`Land::packed`](svc_maps::Land::packed); no
+ * bytes for a body without ground. `body` is its star map entry. A second or
+ * two for the first point of a body, a part of one for the next: its ground
+ * is held until [`map_leave`].
  */
-async mapLand(channel: string, place: string) : Promise<Result<RawBytes, AppError>> {
+async mapLand(channel: string, body: string, at: [number, number, number]) : Promise<Result<RawBytes, AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("map_land", { channel, place }) };
+    return { status: "ok", data: await TAURI_INVOKE("map_land", { channel, body, at }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * The map is closed: the ground it held is let go of.
+ */
+async mapLeave() : Promise<void> {
+    await TAURI_INVOKE("map_leave");
 },
 /**
  * Every body and place of every system.
@@ -4362,7 +4369,11 @@ map: string | null; at: [number, number, number] }
  * A place from outside. The shapes themselves are bytes
  * ([`map_outside_data`]); this says what lies where in them.
  */
-export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number }
+export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number; 
+/**
+ * Where on a planet or moon, if it stands on the ground of one.
+ */
+stands: Stands | null }
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
@@ -6220,6 +6231,18 @@ edges: ([([number, number]), ([number, number])])[];
  * flight turns.
  */
 way: [([number, number]), ([number, number])] | null }
+/**
+ * Where a place's own frame lies on its body.
+ */
+export type Stands = { 
+/**
+ * Its origin, m from the body's middle, in the body's frame.
+ */
+at: [number, number, number]; 
+/**
+ * Its axes as the columns, row by row.
+ */
+turn: [([number, number, number]), ([number, number, number]), ([number, number, number])] }
 /**
  * A planet or moon.
  */

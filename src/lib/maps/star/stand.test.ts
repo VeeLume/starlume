@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { atlas, node } from "./fixture";
 import { EYE, aroundBody, axesOf, facing, seenFrom, type View } from "./camera";
-import { groundAt, inPlace, landOf, onBody, type Land } from "./land";
+import { groundAt, inPlace, into, landOf, onBody, outOf, type Land } from "./land";
 import { standsOn } from "./nav";
-import { axesAt, closeness, compass, groundUnder, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, stood, turnedBy, viewOf, type Stand } from "./stand";
+import { axesAt, ballUnder, closeness, compass, groundUnder, heldBy, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, stood, turnedBy, viewOf, type Stand } from "./stand";
 import { add, dot, len, sub, unit, type Vec } from "./vec";
 
 const size = { w: 1100, h: 900 };
@@ -91,12 +91,40 @@ describe("down at a place", () => {
     expect([q.x, q.y]).toEqual([expect.closeTo(200, 3), expect.closeTo(-100, 3)]);
     expect(groundUnder({ ...d, pitch: 5 }, null, 0, 900)).toBeNull();
   });
-  it("turns close by about the place, and moves no farther than it reaches", () => {
+  it("turns close by about the place", () => {
     const d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 10, pitch: 28 };
     const to = turnedBy(d, 100, -200, 4);
     expect([to.yaw, to.pitch, to.from]).toEqual([40, 4, d.from]);
     expect(lean(d)).toBe(1);
-    expect(len(movedBy(d, 1e6, 0, [0, 0, 0], 300).c)).toBeCloseTo(300);
+  });
+  it("moves over the ground, which stays as high", () => {
+    let d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 0, pitch: 28 };
+    const p = seenIn(movedBy(d, 60, 0, null), [0, 0, 0])!;
+    expect([p.x, p.y]).toEqual([expect.closeTo(60, 1), expect.closeTo(0, 1)]);
+    // Pulled down, one gets ahead: north here.
+    expect(dot(movedBy(d, 0, 100, null).c, compass(at)[1])).toBeGreaterThan(70);
+    for (let i = 0; i < 400; i++) d = heldBy(movedBy(d, 0, 400, null), null, add(d.at, movedBy(d, 0, 400, null).c));
+    expect(len(d.at)).toBeCloseTo(len(at), 3);
+    expect(d.at[2]).toBeGreaterThan(at[2] + 50_000);
+  });
+  it("is the same picture held by another spot, but for how the body bends", () => {
+    const d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 40, pitch: 28 };
+    const spot = add(at, compass(at)[0], 900);
+    const e = heldBy(d, null, spot);
+    for (const p of [[0, 0, 0], [500, -300, 80]] as Vec[]) {
+      const [a, b] = [seenIn(d, p)!, seenIn(e, sub(add(at, p), spot))!];
+      expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThan(2);
+    }
+  });
+  it("finds the spot of the globe the cursor is at", () => {
+    const spot = ballUnder(globe, body, 120, -80)!;
+    expect(len(spot)).toBeCloseTo(1_000_000, 0);
+    const [x, y] = inView(globe, sub(spot, at));
+    expect([x, y]).toEqual([expect.closeTo(120, 2), expect.closeTo(-80, 2)]);
+    expect(ballUnder(globe, body, 900, 0)).toBeNull();
+    // Taken over there, nothing moves either.
+    const v = viewOf(stood(globe, null, body, spot));
+    expect(inView(v, sub(spot, at))[0]).toBeCloseTo(120, 2);
   });
   it("goes from one look to another without passing beside", () => {
     const to: Stand = { ...down, s: EYE / 800, c: [50, 0, 0], yaw: 20, pitch: 28 };
@@ -113,19 +141,20 @@ describe("down at a place", () => {
 });
 
 /** Ground around the place that rises to the east by a tenth. */
-function packed(side = 64, squares = 9): ArrayBuffer {
-  const data = new ArrayBuffer(120 + squares * 8 + squares * side * side * 2);
-  new Uint32Array(data, 0, 2).set([side, squares]);
+function packed(side = 64, squares = 9, tinted = 2): ArrayBuffer {
+  const data = new ArrayBuffer(128 + squares * 8 + squares * side * side * 2 + squares * tinted * tinted * 4);
+  new Uint32Array(data, 0, 4).set([side, squares, tinted, 1]);
   const [east, north, up] = compass(at);
   const axes = [east, north, up];
-  new Float64Array(data, 8, 14).set([...at, ...[0, 1, 2].flatMap((i) => axes.map((a) => a[i])), 1_000_000, 400_000]);
-  const spans = new Float32Array(data, 120, squares * 2);
-  const heights = new Uint16Array(data, 120 + squares * 8);
+  new Float64Array(data, 16, 14).set([...at, ...[0, 1, 2].flatMap((i) => axes.map((a) => a[i])), 1_000_000, 400_000]);
+  const spans = new Float32Array(data, 128, squares * 2);
+  const heights = new Uint16Array(data, 128 + squares * 8);
   for (let k = 0; k < squares; k++) {
     const reach = 400_000 / 2 ** k;
     spans.set([-reach / 10, reach / 10], k * 2);
     for (let i = 0; i < side * side; i++) heights[k * side * side + i] = Math.round((((i % side) + 0.5) / side) * 65535);
   }
+  new Uint8Array(data, data.byteLength - 4).set([9, 8, 7, 200]);
   return data;
 }
 describe("the ground around a place", () => {
@@ -134,6 +163,10 @@ describe("the ground around a place", () => {
     expect(landOf(new ArrayBuffer(0))).toBeNull();
     expect([land.side, land.spans.length, land.radius, land.reach]).toEqual([64, 9, 1_000_000, 400_000]);
     expect(land.at).toEqual(at);
+    expect([land.tinted, land.frozen, land.tints.length]).toEqual([2, true, 9 * 16]);
+    expect([...land.tints.slice(-4)]).toEqual([9, 8, 7, 200]);
+    const from: Vec = [599_000, 481_000, 640_000];
+    expect(len(sub(into(land, from, outOf(land, from, [30, -4, 12])), [30, -4, 12]))).toBeLessThan(1e-6);
     const p: Vec = [3, -4, 12];
     expect(len(sub(inPlace(land, onBody(land, p)), p))).toBeLessThan(1e-9);
     expect(dot(land.axes[2], unit(at))).toBeCloseTo(1, 9);
@@ -158,14 +191,15 @@ describe("the ground around a place", () => {
 describe("what stands on the ground", () => {
   const camp = { ...place, kind: "outpost", up: "rock", outpost: "camp" } as typeof place;
   const unread = () => undefined;
+  const no = () => false;
   it("is an outpost, until one knows better", () => {
-    expect(standsOn(camp, unread, unread)).toBe(true);
-    expect(standsOn(camp, () => null, unread)).toBe(false);
-    expect(standsOn(camp, unread, () => null)).toBe(false);
+    expect(standsOn(camp, unread, no)).toBe(true);
+    expect(standsOn(camp, () => null, no)).toBe(false);
+    expect(standsOn(camp, unread, () => true)).toBe(false);
   });
   it("is no laser platform, and nothing in space", () => {
-    expect(standsOn({ ...camp, outpost: "laser" }, unread, unread)).toBe(false);
-    expect(standsOn({ ...camp, up: null }, unread, unread)).toBe(false);
-    expect(standsOn({ ...camp, kind: "station" }, unread, unread)).toBe(false);
+    expect(standsOn({ ...camp, outpost: "laser" }, unread, no)).toBe(false);
+    expect(standsOn({ ...camp, up: null }, unread, no)).toBe(false);
+    expect(standsOn({ ...camp, kind: "station" }, unread, no)).toBe(false);
   });
 });

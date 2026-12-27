@@ -15,6 +15,17 @@ use svc_data::{DataService, InstallRef};
 /// What has no ground: a city all around, and two gas giants.
 const NONE: [&str; 3] = ["ArcCorp", "Crusader", "Pyro V"];
 
+/// The mean colour, or in percent how much of it all is water. Not weighed by
+/// how small the rows at the poles are.
+fn mean(tints: &[u8], what: usize) -> [u64; 3] {
+    let n = (tints.len() / 4).max(1) as u64;
+    let sum = |f: &dyn Fn(&[u8]) -> u64| tints.chunks(4).map(f).sum::<u64>() / n;
+    match what {
+        0 => [0, 1, 2].map(|i| sum(&|t| u64::from(t[i]))),
+        _ => [sum(&|t| if t[3] > 127 { 100 } else { 0 }); 3],
+    }
+}
+
 #[test]
 #[ignore = "needs a real Data.p4k: set STARLUME_REAL_P4K and STARLUME_REAL_CACHE"]
 fn every_body_with_ground_has_a_relief() {
@@ -56,10 +67,13 @@ fn every_body_with_ground_has_a_relief() {
             continue;
         };
         eprintln!(
-            "{} {}: {:.1?}, {:.0} to {:.0} m, usually {:.0} to {:.0} m, radius {:.0} km",
+            "{} {}: {:.1?}, {:?} on the whole, {}% water{}, {:.0} to {:.0} m, usually {:.0} to {:.0} m, radius {:.0} km",
             b.id,
             b.name,
             start.elapsed(),
+            mean(&r.tints, 0),
+            mean(&r.tints, 1)[0],
+            if r.frozen { " (ice)" } else { "" },
             r.floor,
             r.ceiling,
             r.usual[0],
