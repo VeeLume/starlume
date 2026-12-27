@@ -230,7 +230,7 @@
       <div class="parts">
         <section class="part">
           <div class="part-head">
-            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. It goes once you have landed there.</span></span>
+            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. When to brake shows up shortly before, the ground only when you fly into it. The plate goes once you have landed there.</span></span>
           </div>
           <div class="facts">
             <span class="fact on fixed">Turn</span>

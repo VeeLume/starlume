@@ -24,17 +24,39 @@ export interface BrakeShown {
   tone: "calm" | "soon" | "now";
 }
 
-/** The braking figure: the time until then, and the word once it is time. */
-export function brakeOf(stop: Stop | null): BrakeShown {
+/** Ground so near the target is where one lands, m, */
+const LANDS = 1_000;
+/** unless one is into it sooner than this, s. */
+const PULL_UP = 15;
+
+/** How far off the ground is that the ship flies into, m; `null` while its way
+ *  is clear, or ends where it is to land. */
+export function groundIn(view: OverlayNavView): number | null {
+  const hits = view.ahead?.hits ?? null;
+  if (hits === null || !view.way) return null;
+  const { distance, arrival } = view.way;
+  // Flying elsewhere, any ground is in the way.
+  if (arrival === null || arrival <= 0) return hits;
+  const lands = hits > distance - Math.max(LANDS, view.sure ?? 0);
+  return lands && hits / (distance / arrival) > PULL_UP ? null : hits;
+}
+
+/** The braking figure comes up so long before it is time, s. */
+const BRAKE_FROM = 30;
+
+/** The braking figure: the time until then, and the word once it is time.
+ *  `null` while there is time enough. */
+export function brakeOf(stop: Stop | null): BrakeShown | null {
+  if (stop?.brake === "later" && (stop.inS === null || stop.inS > BRAKE_FROM)) return null;
   switch (stop?.brake) {
     case "now":
       return { label: "Stops in", value: far(stop.way), tone: "now" };
     case "soon":
       return { label: "Brake in", value: clock(stop.inS ?? 0), tone: "soon" };
     case "later":
-      return { label: "Brake in", value: stop.inS === null ? "–" : clock(stop.inS), tone: "calm" };
+      return { label: "Brake in", value: clock(stop.inS ?? 0), tone: "calm" };
     default:
-      return { label: "Brake in", value: "–", tone: "calm" };
+      return null;
   }
 }
 
@@ -99,7 +121,7 @@ export function profileOf(ahead: Ahead, view: OverlayNavView, w: number, h: numb
   };
 }
 
-const hills = (i: number) => 180 + 140 * Math.sin(i / 5) + 70 * Math.sin(i / 2.3 + 1) + (i > 24 && i < 36 ? 260 * Math.sin(((i - 24) / 12) * Math.PI) : 0);
+const hills = (i: number) => 180 + 140 * Math.sin(i / 5) + 70 * Math.sin(i / 2.3 + 1) + (i > 24 && i < 36 ? 620 * Math.sin(((i - 24) / 12) * Math.PI) : 0);
 const points = Array.from({ length: 49 }, (_, i) => i);
 
 /** What the Overlay page's preview shows. */
@@ -111,8 +133,8 @@ export const EXAMPLE: OverlayNavView = {
     step: 270,
     ground: points.map(hills),
     peaks: points.map((i) => hills(i) + 60 + 50 * Math.sin(i / 3)),
-    ship: points.map((i) => 1_150 - i * 6),
-    hits: null,
+    ship: points.map((i) => 950 - i * 6),
+    hits: 270 * 27,
   },
   sure: 1_600,
   elsewhere: false,

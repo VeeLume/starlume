@@ -1,11 +1,11 @@
 <script lang="ts">
   // The navigation plate: where to turn and how far it is, the parts the
-  // player picked (arrival, when to brake), and the ground ahead with the
-  // ship's way over it. Sized in px of a 2560x1440 screen times --s, which
+  // player picked. When to brake and the ground ahead come up only when they
+  // matter; they have places that move nothing else. Sized in px of a 2560x1440 screen times --s, which
   // the host sets.
   import type { OverlayNavView } from "$lib/bindings";
   import { clock, far } from "$lib/maps/star/flight";
-  import { arrowOf, brakeOf, leadOf, nearOf, profileOf, SPOT } from "./plate";
+  import { arrowOf, brakeOf, groundIn, leadOf, nearOf, profileOf, SPOT } from "./plate";
 
   let { view, facts, left, top, width }: { view: OverlayNavView; facts: string[]; left: number; top: number; width: number } = $props();
 
@@ -13,8 +13,9 @@
   const H = 72;
   const arrow = $derived(arrowOf(view));
   const near = $derived(nearOf(view));
-  const brake = $derived(brakeOf(view.stop));
-  const profile = $derived(facts.includes("ground") && view.ahead ? profileOf(view.ahead, view, W, H) : null);
+  const brake = $derived(facts.includes("brake") ? brakeOf(view.stop) : null);
+  const into = $derived(facts.includes("ground") ? groundIn(view) : null);
+  const profile = $derived(into !== null && view.ahead ? profileOf(view.ahead, view, W, H) : null);
 </script>
 
 <section class="plate" style:left="{left}px" style:top="{top}px" style:width="{width}px">
@@ -27,30 +28,28 @@
       <b>{leadOf(view)}</b>
     </span>
     {#if view.way}
+      {#if brake}
+        <span class="fact t-{brake.tone}"><span>{brake.label}</span><b>{brake.value}</b></span>
+      {/if}
       <span class="fact"><span>Distance</span><b>{near ? "–" : far(view.way.distance)}</b></span>
       <span class="fact"><span>Off by up to</span><b>{view.sure === null ? "–" : far(view.sure)}</b></span>
       {#if facts.includes("arrival")}
         <span class="fact"><span>Arrival</span><b>{near || view.way.arrival === null ? "–" : clock(view.way.arrival)}</b></span>
       {/if}
-      {#if facts.includes("brake")}
-        <span class="fact t-{brake.tone}"><span>{brake.label}</span><b>{brake.value}</b></span>
-      {/if}
     {/if}
   </div>
-  {#if view.way && facts.includes("brake") && brake.tone === "now"}<span class="brake">Brake</span>{/if}
-  {#if facts.includes("ground") && view.way}
-    <div class="ground" class:hit={!!profile?.hit}>
-      {#if profile}
-        <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="The ground ahead">
-          <path class="peaks" d={profile.peaks} />
-          <path class="hills" d={profile.ground} />
-          {#if profile.target !== null}<path class="target" d="M{profile.target} 0V{H}" />{/if}
-          {#if profile.brake !== null && facts.includes("brake")}<path class="stop" d="M{profile.brake} 0V{H}" />{/if}
-          <path class="ship" d={profile.ship} />
-          {#if profile.hit}<circle cx={profile.hit.x} cy={profile.hit.y} r="6" />{/if}
-        </svg>
-        <span class="ends"><span>{profile.hit && view.ahead?.hits ? `Ground in ${far(view.ahead.hits)}` : ""}</span><span>{far(profile.reach)}</span></span>
-      {/if}
+  {#if view.way && brake?.tone === "now"}<span class="brake">Brake</span>{/if}
+  {#if profile && into !== null}
+    <div class="ground">
+      <div class="pull"><b>Pull up</b><span>Ground in {far(into)}</span></div>
+      <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="The ground ahead">
+        <path class="peaks" d={profile.peaks} />
+        <path class="hills" d={profile.ground} />
+        {#if profile.target !== null}<path class="target" d="M{profile.target} 0V{H}" />{/if}
+        {#if profile.brake !== null && facts.includes("brake")}<path class="stop" d="M{profile.brake} 0V{H}" />{/if}
+        <path class="ship" d={profile.ship} />
+        {#if profile.hit}<circle cx={profile.hit.x} cy={profile.hit.y} r="6" />{/if}
+      </svg>
     </div>
   {/if}
 </section>
@@ -144,9 +143,22 @@
     font-size: calc(var(--s) * 28px);
     line-height: 1.2;
   }
-  .ground {
-    /* Its room stays while the ground is being read. */
-    height: calc(var(--s) * 92px);
+  .pull {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: calc(var(--s) * 6px);
+    color: var(--bad);
+  }
+  .pull b {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: calc(var(--s) * 24px);
+    line-height: 1.2;
+  }
+  .pull span {
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 18px);
   }
   .ground svg {
     display: block;
@@ -168,7 +180,7 @@
     vector-effect: non-scaling-stroke;
   }
   .ship {
-    stroke: var(--accent);
+    stroke: var(--bad);
   }
   .stop {
     stroke: var(--warn);
@@ -177,22 +189,7 @@
   .target {
     stroke: var(--text-strong);
   }
-  .hit .ship {
-    stroke: var(--bad);
-  }
   circle {
     fill: var(--bad);
-  }
-  .ends {
-    display: flex;
-    justify-content: space-between;
-    margin-top: calc(var(--s) * 4px);
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 13px);
-    line-height: 1.2;
-    color: var(--text-dim);
-  }
-  .hit .ends span:first-child {
-    color: var(--bad);
   }
 </style>

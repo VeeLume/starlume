@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayNavView } from "$lib/bindings";
-import { EXAMPLE, arrowOf, brakeOf, leadOf, profileOf } from "./plate";
+import { EXAMPLE, arrowOf, brakeOf, groundIn, leadOf, profileOf } from "./plate";
 
 const flat = (hits: number | null = null) => ({
   step: 100,
@@ -11,12 +11,25 @@ const flat = (hits: number | null = null) => ({
 });
 
 describe("the navigation plate", () => {
-  it("counts down to the brakes, then says how far it takes", () => {
-    expect(brakeOf({ brake: "later", inS: 84, way: 5200 })).toEqual({ label: "Brake in", value: "1:24", tone: "calm" });
-    expect(brakeOf({ brake: "soon", inS: 8.4, way: 5200 }).tone).toBe("soon");
+  it("counts down to the brakes shortly before, then says how far it takes", () => {
+    expect(brakeOf({ brake: "later", inS: 84, way: 5200 })).toBeNull();
+    expect(brakeOf({ brake: "later", inS: 24, way: 5200 })).toEqual({ label: "Brake in", value: "0:24", tone: "calm" });
+    expect(brakeOf({ brake: "soon", inS: 8.4, way: 5200 })?.tone).toBe("soon");
     expect(brakeOf({ brake: "now", inS: 0, way: 5200 })).toEqual({ label: "Stops in", value: "5.2 km", tone: "now" });
-    expect(brakeOf({ brake: "away", inS: null, way: 0 }).value).toBe("–");
-    expect(brakeOf(null).value).toBe("–");
+    expect(brakeOf({ brake: "away", inS: null, way: 0 })).toBeNull();
+    expect(brakeOf(null)).toBeNull();
+  });
+
+  it("warns of ground in the way, not of the ground to land on", () => {
+    const way = { distance: 10_000, bearing: 0, turn: 0, arrival: 100 };
+    const into = (hits: number | null, w: Partial<typeof way> | { arrival: null } = {}) => groundIn({ ...EXAMPLE, ahead: flat(hits), way: { ...way, ...w }, sure: 500 });
+    expect(into(null)).toBeNull();
+    expect(into(4_000)).toBe(4_000);
+    expect(into(9_500)).toBeNull();
+    // So fast that there is no landing there.
+    expect(into(9_500, { arrival: 12 })).toBe(9_500);
+    // Not on the way to the target.
+    expect(into(9_500, { arrival: null })).toBe(9_500);
   });
 
   it("says why there is no way", () => {
