@@ -6,7 +6,7 @@
   import { Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import { KINDS, LOOK } from "$lib/maps/look";
-  import { finds, mainFloor, spotsOf, storeys, tabName } from "$lib/maps/model";
+  import { finds, mainFloor, spotsOf, storeys } from "$lib/maps/model";
   import type { MapUrl } from "$lib/maps/url";
   import type { Box } from "$lib/maps/view";
   import { dataStore } from "$lib/state/data.svelte";
@@ -31,7 +31,7 @@
   } = $props();
 
   const v = $derived(url.values);
-  const beside = $derived(mapStore.sites.filter((s) => s.group === site.group));
+  const parts = $derived(mapStore.sites.filter((s) => s.name === site.name && s.system === site.system));
 
   // The statuses count too: a new build under the same channel is a new map.
   $effect(() => {
@@ -98,13 +98,6 @@
     placeholder="Card, fuse, door or terminal"
     aria-label="Search this place"
   />
-  {#if beside.length > 1}
-    <nav class="tabs beside" aria-label={site.group}>
-      {#each beside as s (s.id)}
-        <button type="button" class="tab" class:active={s === site} aria-pressed={s === site} onclick={() => onopen(s)}>{tabName(s, beside)}</button>
-      {/each}
-    </nav>
-  {/if}
 </div>
 
 <div class="chips" role="group" aria-label="Show one kind">
@@ -137,23 +130,10 @@
       {/if}
     </div>
   {/if}
-  <FloorPane {site} {map} {floors} {floor} spots={rows} sel={v.sel} up={from.name} onback={from.go} onpick={pick} />
+  <FloorPane {site} {parts} {map} {floors} {floor} spots={rows} sel={v.sel} up={from.name} onback={from.go} onpick={pick} {onopen} />
 </div>
 
 <style>
-  .beside {
-    display: flex;
-    gap: 2px;
-    min-width: 0;
-    margin: 0;
-    border-bottom: 0;
-    overflow-x: auto;
-  }
-  .beside .tab {
-    margin: 0;
-    white-space: nowrap;
-  }
-
   /* Top floor first, as they lie above each other. */
   .floors {
     position: absolute;

@@ -4,11 +4,13 @@
   // its own way up.
   import type { MapSiteView, PlaceMap } from "$lib/bindings";
   import { LOOK } from "$lib/maps/look";
+  import { LAYER } from "$lib/maps/star/layers";
   import type { Spot, Storey } from "$lib/maps/model";
   import MapPane from "./MapPane.svelte";
 
   let {
     site,
+    parts,
     map,
     floors,
     floor,
@@ -17,8 +19,11 @@
     up,
     onback,
     onpick,
+    onopen,
   }: {
     site: MapSiteView;
+    /** All of this place that has a plan of its own. */
+    parts: MapSiteView[];
     map: PlaceMap | undefined;
     floors: Storey[];
     /** The open floor's index. */
@@ -30,6 +35,7 @@
     up: string;
     onback: () => void;
     onpick: (id: string) => void;
+    onopen: (site: MapSiteView) => void;
   } = $props();
 
   const sections = $derived(
@@ -53,7 +59,19 @@
   });
 </script>
 
-<MapPane title={site.name} sub={site.part ?? site.near} crumbs={[{ name: up, go: onback }]} {figures} bind:scroll={list}>
+{#snippet inside()}
+  <section>
+    <h3>Inside</h3>
+    {#each parts as s (s.id)}
+      <button type="button" class="row" class:on={s === site} aria-pressed={s === site} style="--hue: var(--accent)" onclick={() => onopen(s)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={LAYER.floors.icon} /></svg>
+        <span class="what">{s.part ?? s.name}</span>
+      </button>
+    {/each}
+  </section>
+{/snippet}
+
+<MapPane title={site.name} sub={site.part ?? site.near} crumbs={[{ name: up, go: onback }]} {figures} bind:scroll={list} top={parts.length > 1 ? inside : undefined}>
   {#each sections as { floor: f, rows } (f.index)}
     <section data-floor={f.index}>
       <h3>{f.name}{#if f.part}<span>Area {f.part + 1}</span>{/if}</h3>

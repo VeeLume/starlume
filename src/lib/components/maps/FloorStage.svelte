@@ -64,11 +64,12 @@
   let frame = 0;
   $effect(() => {
     void [map, floor, view, stage];
-    if (!canvas || !w || !h) return;
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(draw);
+    // One already asked for is never put off: a flight would not show.
+    if (canvas && w && h) frame ||= requestAnimationFrame(draw);
   });
   function draw() {
+    cancelAnimationFrame(frame);
+    frame = 0;
     const ctx = canvas?.getContext("2d");
     if (!ctx || !canvas || !el) return;
     const dpr = window.devicePixelRatio || 1;
@@ -94,6 +95,8 @@
       const t = Math.min(1, Math.max(0, now - start) / 320);
       const e = 1 - (1 - t) ** 3;
       view = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, s: from.s * (to.s / from.s) ** e };
+      // In the frame its marks move in.
+      draw();
       if (t < 1) flight = requestAnimationFrame(step);
     };
     flight = requestAnimationFrame(step);

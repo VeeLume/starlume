@@ -80,19 +80,31 @@
     const now = await holo?.sight();
     if (now) seen = now;
   }
-  let frame = 0;
-  $effect(() => {
-    void [outside, marks];
-    const [on, to, size, mid] = [holo, orbit, [w, h] as const, middle];
-    if (!on || !to || !size[0] || !size[1]) return;
+  /** What the last picture shows. The marks stand by it, not by `orbit`, so
+   *  they never move ahead of the place. */
+  let drawn = $state.raw<{ orbit: Orbit; mid: [number, number]; h: number } | null>(null);
+  function draw() {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      on.resize(...size, window.devicePixelRatio || 1);
-      on.draw(to, mid);
-      clearTimeout(later);
-      if (performance.now() - looked > 200) void look();
-      else later = setTimeout(look, 120);
-    });
+    frame = 0;
+    if (!holo || !orbit || !w || !h) return;
+    holo.resize(w, h, window.devicePixelRatio || 1);
+    holo.draw(orbit, middle);
+    drawn = { orbit, mid: middle, h };
+    clearTimeout(later);
+    if (performance.now() - looked > 200) void look();
+    else later = setTimeout(look, 120);
+  }
+  // A picture already asked for is never put off: moving on every frame, it
+  // would not come before the end.
+  let frame = 0;
+  const ask = () => void (frame ||= requestAnimationFrame(draw));
+  $effect(() => {
+    void [outside, marks, holo, w, h, middle];
+    ask();
+  });
+  // What moves by itself draws in the frame it moves in.
+  $effect(() => {
+    if (orbit !== untrack(() => drawn?.orbit)) ask();
   });
   $effect(() => () => {
     cancelAnimationFrame(frame);
@@ -115,6 +127,7 @@
     const step = (now: number) => {
       const u = Math.min(1, Math.max(0, now - start) / ms);
       orbit = between(from, to, u);
+      draw();
       if (u < 1) flight = requestAnimationFrame(step);
     };
     flight = requestAnimationFrame(step);
@@ -186,6 +199,7 @@
     const by = glide.left * part;
     glide = { left: glide.left - by, frame: 0, last: now };
     if (by) step(Math.exp(by));
+    draw();
     if (glide.left) glide.frame = requestAnimationFrame(on);
   }
   function step(k: number) {
@@ -268,11 +282,11 @@
   // ── The marks ─────────────────────────────────────────────────────────────
   let hovered = $state("");
   const placed = $derived.by(() => {
-    const o = orbit;
-    if (!o || !holo) return [];
+    if (!drawn) return [];
+    const { orbit: o, mid, h: high } = drawn;
     const out = marks.flatMap((m, i) => {
-      const p = project(o, h, m.at);
-      const [x, y] = p ? [p.x + middle[0], p.y + middle[1]] : [-1, -1];
+      const p = project(o, high, m.at);
+      const [x, y] = p ? [p.x + mid[0], p.y + mid[1]] : [-1, -1];
       if (!p || x < 4 || y < 4 || x > w - covered || y > h - 4) return [];
       const on = m.row === sel || m.row === over || m.id === hovered;
       const hidden = seen[i] === false && !on && !m.site;
@@ -284,7 +298,7 @@
   const dim = $derived(!!(over || sel) && marks.some((m) => m.row === (over || sel)));
 
   const LENGTHS = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10];
-  const px = $derived(orbit ? scale(orbit, h) : 1);
+  const px = $derived(drawn ? scale(drawn.orbit, drawn.h) : 1);
   const bar = $derived(LENGTHS.find((m) => m * px <= 120) ?? 5);
   const has = (k: OutsideMark["kind"]) => marks.some((m) => m.kind === k);
 </script>
@@ -324,7 +338,7 @@
     </button>
   {/each}
 
-  <StageFoot left={12} right={covered + 126} length={bar >= 1000 ? `${bar / 1000} km` : `${bar} m`} width={orbit ? bar * px : 0}>
+  <StageFoot left={12} right={covered + 126} length={bar >= 1000 ? `${bar / 1000} km` : `${bar} m`} width={drawn ? bar * px : 0}>
     {#if has("hangar")}<span><SpotMark kind="hangar" key />Hangar</span>{/if}
     {#if has("pad")}<span><SpotMark kind="pad" key />Landing pad</span>{/if}
     {#if has("docking")}<span><SpotMark kind="docking" key />Docking port</span>{/if}
