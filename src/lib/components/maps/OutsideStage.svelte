@@ -6,7 +6,7 @@
   import { onMount, untrack } from "svelte";
   import type { MapSiteView } from "$lib/bindings";
   import type { Hologram } from "$lib/maps/outside/draw";
-  import { OUT, axes, between, closer, named, near, nearest, project, scale, shifted, whole, type Orbit, type Outside, type OutsideMark } from "$lib/maps/outside/model";
+  import { OUT, axes, between, closer, named, near, nearest, project, scale, shifted, tilts, whole, type Orbit, type Outside, type OutsideMark } from "$lib/maps/outside/model";
   import { LAYER } from "$lib/maps/star/layers";
   import { clamp, type Vec } from "$lib/maps/star/vec";
   import SpotMark from "./SpotMark.svelte";
@@ -271,7 +271,7 @@
     if (!moved) el?.setPointerCapture(e.pointerId);
     moved = true;
     const { from } = drag;
-    orbit = drag.moves ? shifted(from, dx, dy, h, outside) : { ...from, yaw: from.yaw - dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, -89, 89) };
+    orbit = drag.moves ? shifted(from, dx, dy, h, outside) : { ...from, yaw: from.yaw - dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, ...tilts(outside)) };
   }
   function up() {
     drag = null;

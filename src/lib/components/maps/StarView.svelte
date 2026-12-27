@@ -87,9 +87,10 @@
       url.setMany({ out: "1", sel: "" });
     } else if (site) onopen(site);
   }
-  /** On the map a station opens at once; other places once they are picked. */
+  /** On the map a station opens at once; other places once they are picked:
+   *  a planet has a hundred of them to look through. */
   function onmap(n: Node) {
-    if (intoOf(n) === "outside" || (n.id === sel && intoOf(n))) into(n);
+    if ((intoOf(n) === "outside" && n.kind !== "outpost") || (n.id === sel && intoOf(n))) into(n);
     else go(pickOnMap(atlas, at, n, !!trip));
   }
   const pick = (n: Node, from: string | null) => go(choose(atlas, at, n, from));

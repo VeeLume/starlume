@@ -10,7 +10,7 @@ description = "Starlume maps: floor plans of places, built from the game's colli
 [dependencies]
 # The same pin as svc-data (see the workspace root); `locations` reads what
 # stands inside a place.
-sc-holotable = { workspace = true, features = ["locations"] }
+sc-holotable = { workspace = true, features = ["locations", "surface"] }
 serde.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

@@ -14,21 +14,26 @@ use anyhow::{Context, anyhow};
 use rayon::prelude::*;
 use sc_holotable::asset::{AssetSource, Guid, Material, MeshGeometry, object_container::Socpak};
 use sc_holotable::locations::{
-    InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, Transform,
+    Bodies, InteriorEntity, InteriorRoot, LocationInterior, ObjectContainers, Transform,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::ground::Ground;
 use crate::sites::{self, Source};
 
 type V = [f64; 3];
 
 /// Raise it when an outside would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const OUTSIDE_REV: u32 = 2;
+pub const OUTSIDE_REV: u32 = 3;
 
 /// A smaller part than this, corner to corner (m), is lost at a station's
 /// size.
 const LEAST: f64 = 3.0;
+/// The same for what stands on the ground: an outpost is a tenth of that.
+const LEAST_ON_GROUND: f64 = 1.5;
+/// How far the ground is shown, in reaches of the place, and at least (m).
+const AROUND: (f64, f64) = (2.0, 150.0);
 /// What lies farther out (m) are the surroundings, not the place.
 const REACH: f64 = 13_000.0;
 /// The game's own detail level the shapes are read at: about an eighth of
@@ -54,6 +59,8 @@ pub struct Outside {
     /// it opens with.
     pub middle: [f32; 3],
     pub radius: f32,
+    /// Which of the shapes is the ground it stands on.
+    pub ground: Option<u32>,
     /// Little endian, one after the other: every shape's triangles (`u32`,
     /// counted from the shape's first corner), where its parts stand (3 x 4
     /// row-major, `f32`), and its corners (3 `u16`, in 1/65535 of its box).
@@ -108,23 +115,25 @@ pub enum SpotSize {
 }
 
 /// The outside of the place a star map entry stands for. `maps` are the
-/// floor plans it has. Blocking for some seconds, on half the processor's
+/// floor plans it has, `bodies` the planets and moons it may stand on. Blocking for some seconds, on half the processor's
 /// cores: the game may be running.
 pub fn build_outside(
     assets: &AssetSource,
     entry: &str,
     maps: &[String],
+    bodies: &Bodies,
 ) -> anyhow::Result<Outside> {
     let guid = (entry.parse::<Guid>()).map_err(|e| anyhow!("{entry} is no GUID: {e}"))?;
     crate::on_half_the_cores(|| {
         let graph = ObjectContainers::systems(assets, 1).context("reading the star systems")?;
-        let roots = (graph.placements_of(guid).iter())
-            .map(|id| graph.interior_roots(*id))
-            .max_by_key(Vec::len)
-            .filter(|roots| !roots.is_empty())
+        let (place, roots) = (graph.placements_of(guid).iter())
+            .map(|id| (*id, graph.interior_roots(*id)))
+            .max_by_key(|(_, roots)| roots.len())
+            .filter(|(_, roots)| !roots.is_empty())
             .with_context(|| format!("{entry} stands nowhere in this build"))?;
+        let ground = Ground::read(assets, bodies, graph.get(place))?;
         drop(graph);
-        assemble(assets, &roots, maps)
+        assemble(assets, &roots, maps, ground.as_ref())
     })?
 }
 
@@ -132,11 +141,28 @@ fn assemble(
     assets: &AssetSource,
     roots: &[InteriorRoot],
     maps: &[String],
+    ground: Option<&Ground>,
 ) -> anyhow::Result<Outside> {
     let site = LocationInterior::read(assets, roots, REACH).context("reading the place")?;
-    let (solids, parts) = parts_of(&site, assets);
-    let keep = seen(&parts, &solids);
-    let kept: Vec<&(usize, Transform)> = (parts.iter().zip(keep))
+    let least = ground.map_or(LEAST, |_| LEAST_ON_GROUND);
+    let (mut solids, mut parts) = parts_of(&site, assets, least);
+    let mut floor = None;
+    if let Some(ground) = ground {
+        parts.retain(|(g, m)| !buried(ground, solids[*g].as_ref().unwrap(), m));
+        if !parts.is_empty() {
+            let (middle, reach) = most_of(&parts.iter().collect::<Vec<_>>(), &solids);
+            let reach = (f64::from(reach) * AROUND.0).max(AROUND.1);
+            floor = Solid::of(ground.piece([middle[0], middle[1]].map(f64::from), reach));
+        }
+    }
+    let all = parts.len();
+    // The ground hides things too, and nobody looks up through it.
+    if let Some(floor) = floor {
+        parts.push((solids.len(), STILL));
+        solids.push(Some(floor));
+    }
+    let keep = seen(&parts, &solids, ground.is_some());
+    let kept: Vec<&(usize, Transform)> = (parts[..all].iter().zip(keep))
         .filter_map(|(p, k)| k.then_some(p))
         .collect();
     if kept.is_empty() {
@@ -144,12 +170,16 @@ fn assemble(
     }
     let (middle, radius) = most_of(&kept, &solids);
     let mut out = Outside {
-        spots: spots_of(&site, maps),
+        spots: spots_of(&site, maps, middle, ground),
         middle,
         radius,
         ..Outside::default()
     };
-    pack(&mut out, &kept, &solids);
+    let mut shown = kept.clone();
+    shown.extend(&parts[all..]);
+    pack(&mut out, &shown, &solids);
+    // The ground is the last of the solids, so of the shapes too.
+    out.ground = (parts.len() > all).then(|| out.shapes.len() as u32 - 1);
     tracing::debug!(
         parts = site.brushes.len(),
         kept = kept.len(),
@@ -161,10 +191,16 @@ fn assemble(
     Ok(out)
 }
 
+/// Whether a part lies in the ground with all of it.
+fn buried(ground: &Ground, s: &Solid, m: &Transform) -> bool {
+    s.box_corners().all(|p| ground.over(put(m, p)) < 0.0)
+}
+
 /// Every large enough part, as its solid (an index) and where it stands.
 fn parts_of(
     site: &LocationInterior,
     assets: &AssetSource,
+    least: f64,
 ) -> (Vec<Option<Solid>>, Vec<(usize, Transform)>) {
     let materials = Materials::default();
     let mut solids: Vec<Option<Solid>> = (site.geometry.par_iter())
@@ -226,37 +262,50 @@ fn parts_of(
         .chain(moving)
         .filter(|(g, m)| {
             let near = m.iter().map(|r| r[3] * r[3]).sum::<f64>() < REACH * REACH;
-            near && solids[*g].as_ref().is_some_and(|s| s.across(m) >= LEAST)
+            near && solids[*g].as_ref().is_some_and(|s| s.across(m) >= least)
         })
         .collect();
     (solids, parts)
 }
 
-fn spots_of(site: &LocationInterior, maps: &[String]) -> Vec<OutsideSpot> {
+/// `middle` is where the floor plan of all of a place is marked.
+fn spots_of(
+    site: &LocationInterior,
+    maps: &[String],
+    middle: [f32; 3],
+    ground: Option<&Ground>,
+) -> Vec<OutsideSpot> {
     let guards = below(site, |s| s.contains(GUARDS));
     let mut out: Vec<OutsideSpot> = (site.entities.iter())
         .filter(|e| !guards[e.container])
         .filter_map(landing)
         .collect();
     for map in maps {
-        let Some(Source::Interior(path)) = sites::site(map).map(|s| s.from) else {
-            continue;
+        let at: Vec<V> = match sites::site(map).map(|s| s.from) {
+            Some(Source::Interior(path)) => {
+                let inside = below(site, |s| s.trim_end_matches(".socpak").ends_with(path));
+                (site.brushes.iter())
+                    .filter(|b| inside[b.container])
+                    .map(|b| [b.transform[0][3], b.transform[1][3], b.transform[2][3]])
+                    .collect()
+            }
+            Some(Source::Outpost(_)) => vec![middle.map(f64::from)],
+            None => continue,
         };
-        let inside = below(site, |s| s.trim_end_matches(".socpak").ends_with(path));
-        let at: Vec<V> = (site.brushes.iter())
-            .filter(|b| inside[b.container])
-            .map(|b| [b.transform[0][3], b.transform[1][3], b.transform[2][3]])
-            .collect();
         if at.is_empty() {
             continue;
         }
         let n = at.len() as f64;
-        let mid = std::array::from_fn(|k| (at.iter().map(|p| p[k]).sum::<f64>() / n) as f32);
+        let mut mid: V = std::array::from_fn(|k| at.iter().map(|p| p[k]).sum::<f64>() / n);
+        // What lies underground is marked on the ground above it.
+        if let Some(ground) = ground.filter(|g| g.over(mid) < 0.0) {
+            mid = ground.under(mid);
+        }
         out.push(OutsideSpot {
             kind: SpotKind::Inside,
             size: None,
             map: Some(map.clone()),
-            at: mid,
+            at: mid.map(|x| x as f32),
         });
     }
     out
@@ -404,6 +453,13 @@ fn pack(out: &mut Outside, parts: &[&(usize, Transform)], solids: &[Option<Solid
 
 // ── Shapes ─────────────────────────────────────────────────────────────────
 
+/// Where a shape stands that is in the place's own frame already.
+const STILL: Transform = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+];
+
 fn put(m: &Transform, p: V) -> V {
     std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3])
 }
@@ -493,12 +549,7 @@ impl Solid {
         }
         let known =
             (g.material_path(path)).map(|m| materials.solid(assets, &m.to_ascii_lowercase()));
-        let mut out = Solid {
-            corners: vec![],
-            indices: vec![],
-            low: [f32::MAX; 3],
-            high: [f32::MIN; 3],
-        };
+        let (mut corners, mut indices) = (vec![], vec![]);
         let mut new: HashMap<(u32, Option<usize>), u32> = HashMap::new();
         for (s, at) in g.submeshes.iter().zip(g.submesh_transforms()) {
             let at: Transform = at.map(|r| r.map(f64::from));
@@ -514,14 +565,23 @@ impl Solid {
                 for &v in t {
                     let k = *new.entry((v, s.node)).or_insert_with(|| {
                         let p = g.positions[v as usize];
-                        out.corners
-                            .push(put(&at, p.map(f64::from)).map(|x| x as f32));
-                        out.corners.len() as u32 - 1
+                        corners.push(put(&at, p.map(f64::from)).map(|x| x as f32));
+                        corners.len() as u32 - 1
                     });
-                    out.indices.push(k);
+                    indices.push(k);
                 }
             }
         }
+        Self::of((corners, indices))
+    }
+    /// `None` for one without a triangle, or with corners that are nowhere.
+    fn of((corners, indices): (Vec<[f32; 3]>, Vec<u32>)) -> Option<Self> {
+        let mut out = Solid {
+            corners,
+            indices,
+            low: [f32::MAX; 3],
+            high: [f32::MIN; 3],
+        };
         for p in &out.corners {
             for k in 0..3 {
                 out.low[k] = out.low[k].min(p[k]);
@@ -530,6 +590,18 @@ impl Solid {
         }
         let whole = out.corners.iter().flatten().all(|x| x.is_finite());
         (whole && !out.indices.is_empty()).then_some(out)
+    }
+    /// The corners of its box, in the file's own frame.
+    fn box_corners(&self) -> impl Iterator<Item = V> + '_ {
+        (0..8).map(|c| {
+            std::array::from_fn(|k| {
+                f64::from(if c >> k & 1 == 1 {
+                    self.high[k]
+                } else {
+                    self.low[k]
+                })
+            })
+        })
     }
     /// Its box corner to corner, once it stands where `m` puts it.
     fn across(&self, m: &Transform) -> f64 {
@@ -558,19 +630,15 @@ fn sides() -> Vec<V> {
     out
 }
 
-/// Which of the parts are the front most one anywhere, from any side.
-fn seen(parts: &[(usize, Transform)], solids: &[Option<Solid>]) -> Vec<bool> {
+/// Which of the parts are the front most one anywhere, from any side; of what
+/// stands on the ground from no side below it.
+fn seen(parts: &[(usize, Transform)], solids: &[Option<Solid>], grounded: bool) -> Vec<bool> {
     let mut lo = [f64::MAX; 3];
     let mut hi = [f64::MIN; 3];
     for (g, m) in parts {
         let s = solids[*g].as_ref().unwrap();
-        for c in 0..8 {
-            let p = put(
-                m,
-                std::array::from_fn(|k| {
-                    f64::from(if c >> k & 1 == 1 { s.high[k] } else { s.low[k] })
-                }),
-            );
+        for p in s.box_corners() {
+            let p = put(m, p);
             for k in 0..3 {
                 lo[k] = lo[k].min(p[k]);
                 hi[k] = hi[k].max(p[k]);
@@ -580,6 +648,7 @@ fn seen(parts: &[(usize, Transform)], solids: &[Option<Solid>]) -> Vec<bool> {
     let mid: V = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
     let views: Vec<Vec<bool>> = sides()
         .into_par_iter()
+        .filter(|f| !grounded || f[2] <= 0.0)
         .map(|f| {
             let r = if f[2].abs() > 0.9 {
                 [1.0, 0.0, 0.0]
@@ -708,7 +777,7 @@ mod tests {
     fn a_part_inside_another_is_not_seen() {
         let solids = [Some(cube(50.0)), Some(cube(5.0))];
         let parts = [(0, at(0.0)), (1, at(10.0)), (1, at(80.0))];
-        assert_eq!(seen(&parts, &solids), [true, false, true]);
+        assert_eq!(seen(&parts, &solids, false), [true, false, true]);
     }
 
     #[test]
@@ -768,5 +837,27 @@ mod tests {
             spot("DoorDefaultTemplate", "HangarDoor_LargeFront-001"),
             None
         );
+    }
+
+    /// Of ground at zero, a box in it is buried and one that sticks out is
+    /// not; and what is under a sheet of ground is not seen from below.
+    #[test]
+    fn what_lies_in_the_ground_is_left_out() {
+        let ground = Ground::flat(500_000.0, 0.0);
+        let up = |z: f64| {
+            let mut m = STILL;
+            m[2][3] = z;
+            m
+        };
+        let s = cube(5.0);
+        let of = |z| buried(&ground, &s, &up(z));
+        assert_eq!([of(-20.0), of(-3.0), of(5.0)], [true, false, false]);
+
+        let floor = Solid::of(ground.piece([0.0, 0.0], 100.0));
+        let solids = [Some(cube(5.0)), floor];
+        let parts = [(0, up(-6.0)), (0, up(5.0)), (1, STILL)];
+        assert!(seen(&parts, &solids, false)[0]);
+        let above = seen(&parts, &solids, true);
+        assert!(above[1] && above[2]);
     }
 }

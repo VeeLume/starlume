@@ -4334,7 +4334,11 @@ map: string | null; at: [number, number, number] }
  * A place from outside. The shapes themselves are bytes
  * ([`map_outside_data`]); this says what lies where in them.
  */
-export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number }
+export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number; 
+/**
+ * Which of the shapes is the ground it stands on.
+ */
+ground: number | null }
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */

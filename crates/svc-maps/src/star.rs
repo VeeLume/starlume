@@ -445,8 +445,10 @@ fn sort_places<'a>(
                 .filter(|s| s.is_of(&p.guid, &p.name))
                 .map(|s| s.id.to_owned())
                 .collect(),
-            outside: matches!(kind, StarKind::Station | StarKind::Gateway)
-                && p.kind != RawKind::JumpPoint
+            outside: matches!(
+                kind,
+                StarKind::Station | StarKind::Gateway | StarKind::Outpost
+            ) && p.kind != RawKind::JumpPoint
                 && !crate::outside::NOWHERE
                     .iter()
                     .any(|n| p.name.starts_with(n)),

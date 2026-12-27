@@ -1,4 +1,5 @@
-//! Every station and gateway from outside, from a real Star Citizen install.
+//! Every station, gateway and outpost from outside, from a real Star Citizen
+//! install.
 //!
 //! ```text
 //! STARLUME_REAL_P4K="…\StarCitizen\LIVE\Data.p4k" STARLUME_REAL_CACHE=<folder> \
@@ -12,7 +13,13 @@
 use std::time::Instant;
 
 use svc_data::{DataService, InstallRef};
-use svc_maps::SpotKind;
+use svc_maps::{SpotKind, StarKind};
+
+/// An outpost stands on the ground, but for the laser platforms above it and
+/// what is on ArcCorp, which has no terrain.
+fn on_ground(p: &svc_maps::StarPlace, o: &svc_maps::Outside, city: Option<&str>) -> bool {
+    o.ground.is_some() || p.name.ends_with(" OLP") || (city.is_some() && p.at.as_deref() == city)
+}
 
 #[test]
 #[ignore = "needs a real Data.p4k: set STARLUME_REAL_P4K and STARLUME_REAL_CACHE"]
@@ -30,6 +37,10 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
     let service = DataService::new(cache.into());
     let cooked = service.load(&install, |_| {}).expect("read the game data");
     let map = cooked.star_map().map;
+    let city = (map.systems.iter().flat_map(|s| &s.bodies))
+        .find(|b| b.name == "ArcCorp")
+        .map(|b| b.id.clone());
+    let bodies = cooked.ships.travel.bodies().clone();
     drop(cooked);
     let mut wrong = vec![];
     for (system, p) in (map.systems.iter()).flat_map(|s| s.places.iter().map(|p| (&s.name, p))) {
@@ -38,7 +49,7 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             continue;
         }
         let start = Instant::now();
-        let o = match service.build_outside(&install, &p.id, &p.maps) {
+        let o = match service.build_outside(&install, &p.id, &p.maps, &bodies) {
             Ok(o) => o,
             Err(e) => {
                 wrong.push(format!("{}: {e:#}", p.name));
@@ -50,7 +61,7 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             .map(|s| u64::from(s.indices[1] / 3) * u64::from(s.parts[1]))
             .sum();
         eprintln!(
-            "{system} {} {}: {:.1?}, {} parts, {} shapes, {}k triangles, {} kB, {:.0} m around, {} hangars, {} pads, {} docks, {} of {} plans",
+            "{system} {} {}: {:.1?}, {} parts, {} shapes, {}k triangles, {} kB, {:.0} m around, {} hangars, {} pads, {} docks, {} of {} plans, ground {}",
             p.id,
             p.name,
             start.elapsed(),
@@ -64,8 +75,13 @@ fn every_station_has_an_outside_and_its_floor_plans_lie_in_it() {
             count(SpotKind::Docking),
             count(SpotKind::Inside),
             p.maps.len(),
+            o.ground.is_some(),
         );
-        if o.shapes.is_empty() || count(SpotKind::Inside) != p.maps.len() {
+        // The Lazarus Complex is no part of the hub one goes there from.
+        let apart = p.maps.iter().filter(|m| *m == "lazarus").count();
+        let bare = o.shapes.len() < 2
+            || (p.kind == StarKind::Outpost && !on_ground(p, &o, city.as_deref()));
+        if bare || count(SpotKind::Inside) + apart != p.maps.len() {
             wrong.push(format!("{}: too little of it", p.name));
         }
     }

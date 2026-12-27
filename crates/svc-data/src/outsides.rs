@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use sc_holotable::asset::{AssetSource, Guid, ProcessedSnapshot};
+use sc_holotable::locations::Bodies;
 use svc_maps::{OUTSIDE_REV, Outside};
 
 use crate::{DataService, InstallRef, cache};
@@ -56,13 +57,15 @@ impl DataService {
     }
 
     /// The outside, built and saved if this build has none yet. `maps` are
-    /// the place's floor plans. Blocking for some seconds then; one place at
+    /// the place's floor plans, `bodies` what it may stand on
+    /// ([`CookedData`](crate::CookedData)'s travel data). Blocking for some seconds then; one place at
     /// a time, floor plans included.
     pub fn build_outside(
         &self,
         install: &InstallRef,
         entry: &str,
         maps: &[String],
+        bodies: &Bodies,
     ) -> anyhow::Result<Arc<Outside>> {
         if let Some(held) = self.outside(install, entry) {
             return Ok(held);
@@ -74,7 +77,7 @@ impl DataService {
         let start = Instant::now();
         let assets = AssetSource::open(&install.p4k_path)
             .with_context(|| format!("opening {}", install.p4k_path.display()))?;
-        let built = Arc::new(svc_maps::build_outside(&assets, entry, maps)?);
+        let built = Arc::new(svc_maps::build_outside(&assets, entry, maps, bodies)?);
         drop(assets);
         // It is there either way; the next start only builds it again.
         let bytes = save(&self.build_dir(install), install, entry, &built)
@@ -126,7 +129,12 @@ mod tests {
         save(&dir, &old, ENTRY, &outside).unwrap();
 
         assert_eq!(service.outside(&old, ENTRY).as_deref(), Some(&outside));
-        assert_eq!(*service.build_outside(&old, ENTRY, &[]).unwrap(), outside);
+        assert_eq!(
+            *service
+                .build_outside(&old, ENTRY, &[], &Bodies::default())
+                .unwrap(),
+            outside
+        );
         assert!(service.outside(&new, ENTRY).is_none());
         service.evict();
         assert!(service.outside(&old, ENTRY).is_some(), "back from its file");

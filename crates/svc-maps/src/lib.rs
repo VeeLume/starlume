@@ -19,12 +19,13 @@
 //! | ground, walls, things, labels of a floor | `draw` |
 //! | flat shapes: join, cut, grow, distances | `geom` |
 //!
-//! `outside` is the same place seen from around it, in 3D. `star` is the map above all that: the systems with their bodies and the
+//! `outside` is the same place seen from around it, in 3D, and `ground` what it stands on there. `star` is the map above all that: the systems with their bodies and the
 //! places to go to, each with the floor plans it has.
 
 mod draw;
 mod floors;
 mod geom;
+mod ground;
 mod model;
 mod outside;
 mod places;

@@ -50,8 +50,20 @@ void main() {
   gl_Position = projectionMatrix * v;
 }`,
   // The shapes carry no normals: each triangle's own is what a hologram needs.
+  // The ground's are shorter, down to nothing at its rim: that tells it apart
+  // in the next step, and by how much it shows.
   fragmentShader: `in vec3 vWorld; in float vFar; out vec4 o;
-void main() { o = vec4(normalize(cross(dFdx(vWorld), dFdy(vWorld))), vFar); }`,
+#ifdef GROUND
+uniform vec3 piece;
+#endif
+void main() {
+  float shows = 1.0;
+#ifdef GROUND
+  shows = 0.5 * (1.0 - smoothstep(0.5, 0.97, distance(vWorld.xy, piece.xy) / piece.z));
+  if (shows < 0.004) discard;
+#endif
+  o = vec4(normalize(cross(dFdx(vWorld), dFdy(vWorld))) * shows, vFar);
+}`,
 };
 const QUAD = `out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const LOOK = `precision highp float;
@@ -61,6 +73,10 @@ vec4 at(vec2 d) { return texture(t, vUv + d * px); }
 void main() {
   vec4 c = at(vec2(0.0));
   if (c.w == 0.0) { o = vec4(0.0); return; }
+  float shows = length(c.xyz);
+  c.xyz /= shows;
+  bool earth = shows < 0.75;
+  shows = earth ? shows * 2.0 : 1.0;
   float ground = mpp * c.w; // metres a pixel covers here
   float edge = 0.0;
   // The second difference of the depth: a slanted wall is no edge.
@@ -69,7 +85,7 @@ void main() {
     vec4 a = at(d), b = at(-d);
     if (a.w == 0.0 || b.w == 0.0) { edge = 1.0; continue; }
     edge = max(edge, 0.7 * smoothstep(3.0, 12.0, abs(a.w + b.w - 2.0 * c.w) / ground));
-    edge = max(edge, 0.3 * smoothstep(0.9, 0.5, min(dot(c.xyz, a.xyz), dot(c.xyz, b.xyz))));
+    edge = max(edge, 0.3 * smoothstep(0.9, 0.5, min(dot(c.xyz, normalize(a.xyz)), dot(c.xyz, normalize(b.xyz)))));
   }
   // How shut in it is: what stands in front of it close by.
   float shut = 0.0;
@@ -86,8 +102,10 @@ void main() {
   float light = 0.10 + 0.80 * max(dot(c.xyz, sun), 0.0) + 0.10 * c.z;
   float haze = clamp((c.w - deep.x) / (deep.y - deep.x), 0.0, 1.0);
   vec3 ink = mix(dark, lit, clamp(light * open, 0.0, 1.0));
+  // The ground is there for the place to stand on: darker, with faint lines.
+  if (earth) { ink = mix(dark, ink, 0.24); edge *= 0.3; }
   ink = mix(ink, line, edge * fine * (1.0 - 0.45 * haze));
-  o = vec4(mix(ink, dark, 0.35 * haze), 1.0);
+  o = vec4(mix(ink, dark, 0.35 * haze), shows);
 }`;
 const SHOW = `precision highp float;
 in vec2 vUv; out vec4 o; uniform sampler2D t;
@@ -123,6 +141,7 @@ export class Hologram {
   readonly #depth = new WebGLRenderTarget(1, 1, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
   readonly #ink = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   readonly #solid = new ShaderMaterial({ glslVersion: GLSL3, ...SHAPES, side: DoubleSide });
+  readonly #earth = new ShaderMaterial({ glslVersion: GLSL3, ...SHAPES, side: DoubleSide, defines: { GROUND: "" }, uniforms: { piece: { value: new Vector3() } } });
   readonly #look: ShaderMaterial;
   readonly #show: ShaderMaterial;
   #marks: { points: Points<BufferGeometry, ShaderMaterial>; scene: Scene; out: WebGLRenderTarget; n: number } | null = null;
@@ -167,7 +186,8 @@ export class Hologram {
       const few = s.corners.length / 3 < 65536;
       g.setIndex(new BufferAttribute(few ? Uint16Array.from(s.indices) : s.indices, 1));
       const n = s.parts.length / 12;
-      const mesh = new InstancedMesh(g, this.#solid, n);
+      const mesh = new InstancedMesh(g, s.ground ? this.#earth : this.#solid, n);
+      if (s.ground) this.#earth.uniforms.piece.value.set(s.low[0] + s.size[0] / 2, s.low[1] + s.size[1] / 2, s.size[0] / 2);
       mesh.frustumCulled = false;
       box.makeScale(...s.size).setPosition(...s.low);
       for (let i = 0; i < n; i++) {
@@ -271,7 +291,7 @@ export class Hologram {
   dispose() {
     this.#gone = true;
     this.#drop();
-    for (const x of [this.#depth, this.#ink, this.#solid, this.#look, this.#show, this.#quad.geometry]) x.dispose();
+    for (const x of [this.#depth, this.#ink, this.#solid, this.#earth, this.#look, this.#show, this.#quad.geometry]) x.dispose();
     this.#gl.dispose();
     // A browser only holds so many; the next place wants its own.
     this.#gl.forceContextLoss();

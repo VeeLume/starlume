@@ -86,6 +86,8 @@ pub struct OutsideView {
     pub spots: Vec<OutsideSpot>,
     pub middle: [f32; 3],
     pub radius: f32,
+    /// Which of the shapes is the ground it stands on.
+    pub ground: Option<u32>,
 }
 
 /// What a star map entry (`place`) looks like from outside. The first look at
@@ -104,6 +106,7 @@ pub(crate) async fn map_outside(
         spots: outside.spots.clone(),
         middle: outside.middle,
         radius: outside.radius,
+        ground: outside.ground,
     })
 }
 
@@ -152,7 +155,7 @@ async fn outside_of(
             Some(&install.channel_key),
             format!("Reading {name}"),
         );
-        data.build_outside(&install, &place, &maps)
+        data.build_outside(&install, &place, &maps, cooked.ships.travel.bodies())
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))??;

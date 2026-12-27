@@ -12,12 +12,16 @@ export interface Shape {
   parts: Float32Array;
   low: Vec;
   size: Vec;
+  /** The ground the place stands on, not a part of it. */
+  ground: boolean;
 }
 export interface Outside {
   shapes: Shape[];
   spots: OutsideSpot[];
   middle: Vec;
   radius: number;
+  /** It stands on a planet or moon whose ground is known. */
+  grounded: boolean;
 }
 
 /** The shapes lie in the bytes one kind after the other: triangles, places of
@@ -27,16 +31,18 @@ export function outsideOf(view: OutsideView, data: ArrayBuffer): Outside {
   const parts = sum("indices") * 4;
   const corners = parts + sum("parts") * 48;
   return {
-    shapes: view.shapes.map((s) => ({
+    shapes: view.shapes.map((s, i) => ({
       indices: new Uint32Array(data, s.indices[0] * 4, s.indices[1]),
       parts: new Float32Array(data, parts + s.parts[0] * 48, s.parts[1] * 12),
       corners: new Uint16Array(data, corners + s.corners[0] * 6, s.corners[1] * 3),
       low: s.low,
       size: s.size,
+      ground: i === view.ground,
     })),
     spots: view.spots,
     middle: view.middle,
     radius: view.radius,
+    grounded: view.ground !== null,
   };
 }
 
@@ -123,7 +129,10 @@ export function whole(o: Pick<Outside, "middle" | "radius">, free: Free): Orbit 
 /** Past these one leaves it, or can come no closer. */
 export const OUT = 2.2;
 const CLOSE = 60;
-export const nearest = (o: Pick<Outside, "radius">): number => Math.max(CLOSE, o.radius * 0.02);
+/** A shelter is as wide as that, so one comes closer to it. */
+export const nearest = (o: Pick<Outside, "radius">): number => Math.max(Math.min(CLOSE, o.radius * 0.4), o.radius * 0.02);
+/** How far one can tilt it, degrees: not under the ground. */
+export const tilts = (o: Pick<Outside, "grounded">): [number, number] => [o.grounded ? 4 : -89, 89];
 
 /** Unit vectors of the picture: right, up, and towards the camera. */
 export function axes({ yaw, pitch }: Pick<Orbit, "yaw" | "pitch">): [Vec, Vec, Vec] {
@@ -187,7 +196,7 @@ export function near(o: Orbit, at: Vec, place: Pick<Outside, "middle" | "radius"
   const side = flat > place.radius * 0.05;
   return {
     c: at,
-    d: Math.min(o.d, Math.max(600, place.radius * 0.5)),
+    d: Math.min(o.d, Math.max(Math.min(600, place.radius * 1.5), place.radius * 0.5)),
     yaw: side ? (Math.atan2(y, x) * 180) / Math.PI + 18 : o.yaw,
     pitch: side ? clamp((Math.atan2(z, flat) * 180) / Math.PI + 14, 8, 50) : o.pitch,
   };
