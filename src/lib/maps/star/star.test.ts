@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { atlasOf, gap, gm, nearTo, nearestMarker, restName, shortName, way } from "./atlas";
-import { LEAST, aroundBody, between, hold, settled, shift, around, under, wholeSystem } from "./camera";
+import { LEAST, around, aroundBody, between, hold, homed, onto, settled, shift, under, wholeSystem } from "./camera";
 import { MAP, atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
-import { GROUP, LEAVE, SYSTEM, TRIP, ahead, beside, choose, focusOf, goal, groupOf, home, intoFrom, intoOf, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
+import { GROUP, LEAVE, SYSTEM, TRIP, ahead, below, beside, choose, focusOf, goal, groupOf, home, intoFrom, intoOf, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
 import type { Service } from "$lib/bindings";
 import { detailOf, offersOf, panelOf, search, tipOf, type Find } from "./panel";
 import { inShort, offerOf, padsOf } from "./services";
@@ -64,6 +64,16 @@ describe("the camera", () => {
     expect(b.y - a.y).toBeCloseTo(20, 0);
     const far = shift(view, 1e6, 0, node("Rock").pos, 0.001);
     expect(Math.hypot(...far.c.map((v, i) => v - node("Rock").pos[i]))).toBeCloseTo(0.001);
+  });
+  it("keeps a place of a globe where it is seen, zooming in on it", () => {
+    const rock = node("Rock");
+    const start = goal(atlas, at("Farm"), null, size);
+    const seen = (view: typeof start) => sceneOf({ ...wish(at("Rock", { globe: true })), view }).project(node("Farm").pos);
+    const close = onto(start, 3, node("Farm").pos, rock.pos, 1);
+    expect(close.s).toBeCloseTo(start.s * 3);
+    expect(seen(close).x).toBeCloseTo(seen(start).x, 0);
+    expect(seen(close).y).toBeCloseTo(seen(start).y, 0);
+    expect(homed({ ...close, s: start.s }, close.s, start.s, rock.pos).c).toEqual(rock.pos);
   });
   it("keeps what the cursor is at where it is, zooming in and out", () => {
     for (const id of ["Ice", "Gate"]) {
@@ -174,6 +184,15 @@ describe("moving around", () => {
     expect(ahead(atlas, home("One"), aside, size)).toBeNull();
     expect(ahead(atlas, home("One"), aside, size, node("Pebble"))?.planet.id).toBe("Rock");
     expect(ahead(atlas, home("One"), { ...inn, c: node("Ice").pos }, size)).toMatchObject({ planet: { id: "Ice" }, globe: true });
+  });
+  it("zooms from a planet on to what the cursor is at, else down to its ground", () => {
+    const down = (on: string | null, from = at("Rock")) => below(atlas, from, on ? node(on) : null);
+    expect(down("Pebble")).toMatchObject({ sel: "Pebble", globe: false });
+    expect(down(null)).toMatchObject({ sel: "Rock", globe: true });
+    expect(down("Rock")).toEqual(down(null));
+    expect(down("Town")).toMatchObject({ sel: "Town", globe: true });
+    expect(down("Near")).toMatchObject({ sel: "Near", list: "Rock" });
+    for (const end of [home("One"), at("Pebble"), at("Rock", { globe: true }), at("Ice")]) expect(down(null, end)).toBeNull();
   });
   it("hops through planets and through the moons of one", () => {
     expect(beside(one, node("Rock"))?.map((n) => n.id)).toEqual(["Ice", "Ice"]);

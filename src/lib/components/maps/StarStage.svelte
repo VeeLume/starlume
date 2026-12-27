@@ -7,12 +7,12 @@
   import { untrack, type Snippet } from "svelte";
   import type { OutpostKind, Service } from "$lib/bindings";
   import { inksOf, type Inks } from "$lib/maps/paint";
-  import { gm, km, type Atlas, type Node } from "$lib/maps/star/atlas";
-  import { LEAST, between, hold, scaleOf, settled, shift, around, under, type View } from "$lib/maps/star/camera";
+  import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
+  import { LEAST, around, between, hold, homed, onto, scaleOf, settled, shift, under, type View } from "$lib/maps/star/camera";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import type { Mark } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
-  import { LEAVE, ahead, focusOf, goal, intoFrom, intoOf, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
+  import { LEAVE, ahead, below, focusOf, goal, intoFrom, intoOf, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
@@ -35,6 +35,7 @@
     onpick,
     onenter,
     oninto,
+    ondown,
     onup,
     resting = false,
     children,
@@ -57,6 +58,8 @@
     onenter: (n: Node) => void;
     /** Zoomed in on this place as far as the map goes. */
     oninto: (n: Node) => void;
+    /** Zoomed in on a moon, or on the planet's ground. */
+    ondown: (to: At) => void;
     onup: () => void;
     /** Something lies over it. */
     resting?: boolean;
@@ -163,7 +166,7 @@
   const held = (v: View, spot: [number, number], to: [number, number]) =>
     hold(v, spot, to, focus ? focus.body.pos : [0, 0, 0], focus ? 0.4 : 85);
 
-  /** What the wheel zooms on in a system. It stays the same while the cursor
+  /** What the wheel zooms on. It stays the same while the cursor
    *  rests, or moves a little about the place it is at. */
   let aim: { x: number; y: number; on: Node | "middle" | null } | null = null;
   /** Where a node is, from the middle, y up. */
@@ -173,14 +176,14 @@
   }
   function aimed(e: MouseEvent): Node | "middle" | null {
     if (aim && Math.hypot(e.clientX - aim.x, e.clientY - aim.y) < 8) return aim.on;
-    const labels = (scene?.labels ?? []).filter((l) => !l.away && !l.node.group);
+    const labels = (scene?.labels ?? []).filter((l) => !l.away && (globe || !l.node.group));
     const [x, y] = local(e);
     const far = (n: Node) => {
       const [nx, ny] = seenAt(n);
       return Math.hypot(nx - x, ny - y);
     };
     const id = (e.target as HTMLElement).closest<HTMLElement>(".node")?.dataset.id;
-    let on = labels.find((l) => l.id === id)?.node ?? null;
+    let on = (focus ? scene!.labels : labels).find((l) => l.id === id)?.node ?? null;
     if (!on && aim?.on && aim.on !== "middle" && far(aim.on) < 40) on = aim.on;
     if (!on) on = labels.filter((l) => far(l.node) < (l.weight === 1 ? 40 : 24)).sort((a, b) => far(a.node) - far(b.node))[0]?.node ?? null;
     aim = { x: e.clientX, y: e.clientY, on };
@@ -202,12 +205,13 @@
     glide = { left: 0, frame: 0, last: 0, at: null };
   }
   const GLIDE = 55;
-  /** On the middle of the view; with the wheel in a system, on the cursor. */
+  /** On the middle of the view; with the wheel on what the cursor is at, in a
+   *  system also where that is nothing. */
   function zoom(k: number, e?: MouseEvent) {
     if (!view) return;
     const now = performance.now();
     if (now < landing) {
-      if (e && arrived) landing = Math.max(landing, now + 350);
+      if (e && arrived && k < 1) landing = Math.max(landing, now + 350);
       return;
     }
     arrived = false;
@@ -261,11 +265,34 @@
       still();
       return oninto(into);
     }
+    // At a body: what the cursor is at, and whether it is one of its own.
+    const node = focus && k > 1 && !drag && cursor && aim?.on !== "middle" && aim?.on?.id !== (globe ? focus.body.id : "") ? (aim?.on ?? null) : null;
+    const own = node && focus && (node.id === focus.body.id || node.up === focus.body.id) ? node : null;
+    const down = k > 1 && !drag && !into && !zoomedTo ? below(atlas, at, node) : null;
+    if (down && s >= open * (node ? 2.2 : 4)) {
+      still();
+      landing = performance.now() + 700;
+      return ondown(down);
+    }
+    // Places still in one heap this close are looked through as a list.
+    if (globe && node?.group && s >= most && scene?.labels.some((l) => l.id === node.id)) {
+      still();
+      return onpick(node);
+    }
     const zoomed = { ...view, s: clamp(s, Math.min(view.s, open * (focus ? 0.4 : LEAST)), most) };
     let to: View;
-    if (globe) to = zoomed;
+    // Nothing to go into there: the panel opens it, and the view stays.
+    const end = globe ? own : free && cursor && !moving && aim?.on !== "middle" ? aim?.on : null;
+    if (k > 1 && !drag && !zoomedTo && end && end.id !== at.sel && !end.group && !isBody(end) && end.kind !== "marker" && !intoOf(end) && s >= intoFrom(open, most, !globe)) {
+      zoomedTo = { sel: end.id, stays: true };
+      onpick(end);
+    }
+    const by = zoomed.s / view.s;
+    if (focus && k < 1 && !drag) to = homed(zoomed, view.s, open * 0.75, focus.body.pos);
+    else if (focus && globe) to = own ? onto(view, by, own.pos, focus.body.pos, focus.body.radius / 1e6) : zoomed;
+    else if (own) to = around(view, by, own.pos, seenAt(own));
     else if (moving && drag) to = held(zoomed, under(view, ...drag.now), drag.now);
-    else if (free && cursor) to = onCursor(view, zoomed.s / view.s, cursor);
+    else if (free && cursor) to = onCursor(view, by, cursor);
     else to = held(zoomed, under(view, 0, 0), [0, 0]);
     view = focus || pair || at.group ? to : settled(to, view.s, open);
     // A drag goes on from here, not from where it began.

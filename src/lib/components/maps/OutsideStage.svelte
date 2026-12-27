@@ -132,8 +132,8 @@
     };
     flight = requestAnimationFrame(step);
   }
-  /** The wheel that led here does not zoom on until then, nor as long as it
-   *  keeps turning. */
+  /** The wheel that led here does not zoom on until then, nor on out as long
+   *  as it keeps turning. */
   let landing = 0;
   // One comes from far off, or out of a floor plan, which is then the picked
   // way in; another size of the window starts over.
@@ -181,7 +181,7 @@
     if (!orbit) return;
     const now = performance.now();
     if (now < landing) {
-      if (e) landing = Math.max(landing, now + 350);
+      if (e && k < 1) landing = Math.max(landing, now + 350);
       return;
     }
     cancelAnimationFrame(flight);
@@ -202,8 +202,11 @@
     draw();
     if (glide.left) glide.frame = requestAnimationFrame(on);
   }
+  /** How far the wheel has turned since it came no closer (as a logarithm). */
+  let past = 0;
   function step(k: number) {
     if (!orbit) return;
+    past = k > 1 && orbit.d <= nearest(outside) * 1.001 ? past + Math.log(k) : 0;
     const d = orbit.d / k;
     if (k < 1 && d > all.d * OUT) {
       still();
@@ -224,16 +227,21 @@
     if (drag) drag = { ...drag, x: drag.now[0], y: drag.now[1], from: orbit };
   }
   /** The way in one is zooming in on: what the cursor is on, else, closer to
-   *  the place, what is beside it. */
+   *  the place, what is beside it, and as close as it goes the nearest. */
   function inward(): OutsideMark | null {
     if (!orbit || aim?.on) return aim?.on?.site ? aim.on : null;
-    if (orbit.d > outside.radius * 0.3) return null;
+    if (past > 0.4) {
+      const { c } = orbit;
+      const off = (m: OutsideMark) => Math.hypot(...m.at.map((x, i) => x - c[i]));
+      return marks.filter((m) => m.site).sort((a, b) => off(a) - off(b))[0] ?? null;
+    }
+    if (orbit.d > outside.radius * 0.45) return null;
     const [o, [x, y]] = [orbit, aim?.from ?? [0, 0]];
     const far = (m: OutsideMark) => {
       const p = project(o, h, m.at);
       return p ? Math.hypot(p.x - x, p.y - y) : Infinity;
     };
-    return marks.filter((m) => m.site && far(m) < 70).sort((a, b) => far(a) - far(b))[0] ?? null;
+    return marks.filter((m) => m.site && far(m) < 120).sort((a, b) => far(a) - far(b))[0] ?? null;
   }
 
   const overPanel = (e: Event) => !!(e.target as HTMLElement).closest("[data-panel]");
