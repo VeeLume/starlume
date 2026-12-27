@@ -14,6 +14,7 @@ const place = (p: Partial<StarPlace> & Pick<StarPlace, "id" | "kind" | "position
   around: null,
   refinery: false,
   maps: [],
+  outside: false,
   ...p,
 });
 const R = 1000;

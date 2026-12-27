@@ -17,6 +17,8 @@ export const createMapUrl = () =>
     /** What `group` has in common, where another page asked for it: an
      *  item that drops there. */
     for: { kind: "one", default: "", narrows: false },
+    /** Around the picked place, in 3D. */
+    out: { kind: "one", default: "", narrows: false },
     /** A floor plan: whose, which floor, one kind of thing, the picked one. */
     at: { kind: "one", default: "", narrows: false },
     floor: { kind: "one", default: "", narrows: false },

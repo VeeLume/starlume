@@ -23,7 +23,7 @@ crates/
 ├── svc-telemetry/  the running game's local telemetry stream → current state (own opt-in)
 ├── svc-presence/   Discord Rich Presence: what a moment shows, the local IPC client (gated)
 ├── svc-log/        ONE Game.log tailer: typed events, the current game session
-├── svc-maps/       floor plans of places from the game's collision shapes (svc-data opens, saves)
+├── svc-maps/       floor plans and outsides of places from the game files (svc-data opens, saves)
 ├── svc-sync/       server client: device-token auth, outbox, reference upload (stub)
 ├── mod-langpatch/  Text Patching
 ├── mod-items/      My Items

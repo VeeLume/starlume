@@ -721,6 +721,30 @@ async mapPlace(channel: string, id: string) : Promise<Result<PlaceMap, AppError>
 }
 },
 /**
+ * What a star map entry (`place`) looks like from outside. The first look at
+ * one in a build reads the game files for some seconds, shown as an
+ * activity.
+ */
+async mapOutside(channel: string, place: string) : Promise<Result<OutsideView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_outside", { channel, place }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The shapes of [`map_outside`] ([`Outside::data`]).
+ */
+async mapOutsideData(channel: string, place: string) : Promise<Result<RawBytes, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_outside_data", { channel, place }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every body and place of every system.
  */
 async starMap(channel: string) : Promise<Result<StarMap, AppError>> {
@@ -4283,6 +4307,31 @@ meanShare: number; maxShare: number }
  */
 export type OutpostKind = "laser" | "onyx" | "aid" | "security" | "research" | "mining" | "industry" | "derelict" | "camp"
 /**
+ * One shape and what of [`Outside::data`] is its own, as first and count.
+ */
+export type OutsideShape = { indices: [number, number]; parts: [number, number]; corners: [number, number]; 
+/**
+ * The box its corners are measured in.
+ */
+low: [number, number, number]; size: [number, number, number] }
+/**
+ * Somewhere to go at a place.
+ */
+export type OutsideSpot = { kind: SpotKind; 
+/**
+ * Of a hangar or pad, where the game's files say it.
+ */
+size: SpotSize | null; 
+/**
+ * The floor plan ([`crate::MapSite::id`]) that lies here.
+ */
+map: string | null; at: [number, number, number] }
+/**
+ * A place from outside. The shapes themselves are bytes
+ * ([`map_outside_data`]); this says what lies where in them.
+ */
+export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number }
+/**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
 export type OverlayDebug = { mode: OverlayDebugMode; 
@@ -5180,6 +5229,11 @@ backOff: BackOffView | null }
  * with, shown when this build has no such ladder.
  */
 export type RankGoal = { faction: string; geid: string; scope: string; standing: string; rank: string }
+/**
+ * Bytes the page gets as an `ArrayBuffer`, not as the numbers its
+ * TypeScript type says: ten megabytes of JSON take seconds.
+ */
+export type RawBytes = number[]
 /**
  * One LIVE release as the page and Home show it (specta mirror of
  * `sc_dossier::patchnotes::Release`, overview fields only).
@@ -6114,6 +6168,12 @@ export type SpawnSlotView = { count_min: number; count_max: number; concurrent: 
  * Raw archetype / class tag names (`PU_Soldier`, `Heavy`).
  */
 kinds: string[]; factions: string[]; allied: boolean; target: boolean }
+export type SpotKind = "hangar" | "pad" | "docking" | 
+/**
+ * Where a floor plan lies.
+ */
+"inside"
+export type SpotSize = "small" | "medium" | "large" | "xl"
 export type StageState = "done" | "current" | "ahead"
 /**
  * A flight of stairs, on the floor it starts on and on the one it leads to.
@@ -6210,7 +6270,11 @@ around: string | null; refinery: boolean;
 /**
  * Its floor plans ([`crate::MapSite::id`]).
  */
-maps: string[] }
+maps: string[]; 
+/**
+ * One can look around it ([`crate::build_outside`]).
+ */
+outside: boolean }
 /**
  * What one can get done at a place, by UEX.
  */

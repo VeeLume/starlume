@@ -12,7 +12,7 @@
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import type { Mark } from "$lib/maps/star/layers";
   import type { Tip } from "$lib/maps/star/panel";
-  import { LEAVE, ahead, focusOf, goal, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
+  import { LEAVE, ahead, focusOf, goal, intoFrom, intoOf, next, pairOf, sideWithMost, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
   import { paintSky } from "$lib/maps/star/sky";
   import { clamp, type Vec } from "$lib/maps/star/vec";
@@ -34,7 +34,9 @@
     lit,
     onpick,
     onenter,
+    oninto,
     onup,
+    resting = false,
     children,
   }: {
     atlas: Atlas;
@@ -53,7 +55,11 @@
     onpick: (n: Node) => void;
     /** Zoomed in as far as this planet. */
     onenter: (n: Node) => void;
+    /** Zoomed in on this place as far as the map goes. */
+    oninto: (n: Node) => void;
     onup: () => void;
+    /** Something lies over it. */
+    resting?: boolean;
     children?: Snippet;
   } = $props();
 
@@ -97,6 +103,8 @@
   let zoomedTo: { sel: string; stays?: boolean } | null = null;
   /** Until when the flight to an opened planet is not to be zoomed out of its way. */
   let landing = 0;
+  /** Back from inside a place: the wheel rests until it is let go of. */
+  let arrived = false;
   $effect(() => {
     const now = { atlas, at, w, h };
     if (!w || !h) return;
@@ -123,6 +131,11 @@
   $effect(() => () => {
     cancelAnimationFrame(flight);
     still();
+  });
+  // The wheel that led here does not zoom on.
+  $effect(() => {
+    if (!resting) [landing, arrived] = [performance.now() + 450, true];
+    untrack(still);
   });
 
   /** All of where one is; keeps how a system is turned. */
@@ -191,7 +204,13 @@
   const GLIDE = 55;
   /** On the middle of the view; with the wheel in a system, on the cursor. */
   function zoom(k: number, e?: MouseEvent) {
-    if (!view || performance.now() < landing) return;
+    if (!view) return;
+    const now = performance.now();
+    if (now < landing) {
+      if (e && arrived) landing = Math.max(landing, now + 350);
+      return;
+    }
+    arrived = false;
     leave();
     cancelAnimationFrame(flight);
     if (e) aimed(e);
@@ -237,6 +256,11 @@
     const on = free && cursor && !moving ? aim?.on : null;
     const near = ahead(atlas, at, view, size, on === "middle" ? null : (on ?? null));
     const most = focus ? open * 5 : Math.max(open * 6, 4000, (near?.from ?? 0) * 1.2);
+    const into = k > 1 && !drag ? inward() : null;
+    if (into && s >= intoFrom(open, most, !focus && !pair)) {
+      still();
+      return oninto(into);
+    }
     const zoomed = { ...view, s: clamp(s, Math.min(view.s, open * (focus ? 0.4 : LEAST)), most) };
     let to: View;
     if (globe) to = zoomed;
@@ -246,7 +270,15 @@
     view = focus || pair || at.group ? to : settled(to, view.s, open);
     // A drag goes on from here, not from where it began.
     if (drag) drag = { ...drag, x: drag.x + drag.by[0], y: drag.y + drag.by[1], by: [0, 0], from: view, spot: under(view, ...drag.now) };
-    if (k > 1 && !drag) arrive(near);
+    if (k > 1 && !drag && !into) arrive(near);
+  }
+  /** The place one is zooming in on that has an inside: what the cursor is at,
+   *  else the picked one of this body. */
+  function inward(): Node | null {
+    const on = aim?.on;
+    if (on && on !== "middle") return intoOf(on) ? on : null;
+    const n = focus || pair ? atlas.nodes.get(at.sel) : null;
+    return n && intoOf(n) ? n : null;
   }
   /** Close enough to a planet to be there: it opens, and comes to the middle. */
   function arrive(near: ReturnType<typeof ahead>, zoomedIn = true) {

@@ -1,7 +1,7 @@
 // What the panel beside the star map and the card on hover say about a place:
 // what one can do there, then what is around it.
 
-import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
+import type { OutpostKind, Service } from "$lib/bindings";
 import {
   gap,
   gm,
@@ -85,8 +85,6 @@ export interface Panel {
   kinds: { kind: OutpostKind; n: number }[];
   /** The planet has a surface to go down to. */
   surface: boolean;
-  /** Floor plans of this system's places. */
-  sites: MapSiteView[];
 }
 export interface PanelWish {
   atlas: Atlas;
@@ -94,7 +92,6 @@ export interface PanelWish {
   here: Node | null;
   trip: { title: string; stops: Stop[]; jumps: number } | null;
   kind: OutpostKind | "";
-  sites: MapSiteView[];
   finds: Find[];
   services: (n: Node) => Service[];
 }
@@ -134,7 +131,7 @@ export function panelOf(w: PanelWish): Panel {
   const { atlas, at } = w;
   const s = atlas.systems.get(at.system)!;
   const key = listOf(atlas, at, !!w.trip);
-  const common = { key, body: null, kinds: [], surface: false, sites: [], found: [] };
+  const common = { key, body: null, kinds: [], surface: false, found: [] };
   const root: Crumb = { name: s.name, to: home(s.name) };
   if (key === GROUP && at.group) return { ...common, ...groupPanel(w, s, root) };
   if (key === TRIP && w.trip) {
@@ -151,7 +148,7 @@ export function panelOf(w: PanelWish): Panel {
   }
   const body = atlas.nodes.get(key);
   if (key !== SYSTEM && body) return { ...common, ...bodyPanel(w, s, body, root), found: foundIn(w, placesOf(s, body), body) };
-  return { ...common, ...systemPanel(w, s), found: foundIn(w, [...s.nodes.values()], null), sites: w.sites.filter((x) => x.system === s.name) };
+  return { ...common, ...systemPanel(w, s), found: foundIn(w, [...s.nodes.values()], null) };
 }
 
 function row(node: Node, value: string, small = "", has: Service[] = []): Row {
@@ -306,6 +303,15 @@ export function detailOf(atlas: Atlas, n: Node, key: string, here: Node | null):
   };
 }
 
+/** "Station near Crusader": what a place is and where. */
+export function roleOf(atlas: Atlas, n: Node): string {
+  const kind = n.kind === "marker" ? "Orbital marker" : kindName(n);
+  const up = upOf(atlas, n);
+  if (up) return isMoon(n) ? `Moon of ${up.name}` : `${kind} ${n.kind === "city" || n.kind === "outpost" ? "on" : "at"} ${up.name}`;
+  const beside = nearTo(systemOf(atlas, n), n);
+  return beside ? `${kind} near ${beside.name}` : kind;
+}
+
 // ── On hover ────────────────────────────────────────────────────────────────
 
 export interface Tip {
@@ -347,8 +353,6 @@ export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], facts: (
   const s = systemOf(atlas, n);
   const up = upOf(atlas, n);
   const beside = nearTo(s, n);
-  const kind = n.kind === "marker" ? "Orbital marker" : kindName(n);
-  const what = isMoon(n) && up ? `Moon of ${up.name}` : up ? `${kind} ${n.kind === "city" || n.kind === "outpost" ? "on" : "at"} ${up.name}` : beside ? `${kind} near ${beside.name}` : kind;
   const figures: Figure[] = [];
   if (!n.group && n.kind !== "marker" && !isBody(n)) {
     if (beside) figures.push({ value: gm(len(apart(n, beside))), label: `from ${beside.name}` });
@@ -367,7 +371,7 @@ export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], facts: (
   const towns = isBody(n) ? townsOf(s, n).map((t) => ({ name: shortName(t), has: inShort(services(t)) })) : [{ name: "", has: n.group ? [] : inShort(services(n)) }];
   const offers = offersOf(towns);
   const most = lines.length > FACTS + 1 ? FACTS : FACTS + 1;
-  return { title, sub: what, figures, offers, kinds: isBody(n) && !offers.length ? kindsOf(outpostsOf(s, n)) : [], facts: told.slice(0, most), more: Math.max(0, lines.length - most) };
+  return { title, sub: roleOf(atlas, n), figures, offers, kinds: isBody(n) && !offers.length ? kindsOf(outpostsOf(s, n)) : [], facts: told.slice(0, most), more: Math.max(0, lines.length - most) };
 }
 const apart = (a: Node, b: Node) => sub(a.pos, b.pos);
 

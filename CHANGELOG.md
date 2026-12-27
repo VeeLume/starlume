@@ -15,9 +15,11 @@ are online. Game data is rebuilt once on the first start after updating.
   moon, with your trip, your items, ores and services as layers: pick clinic,
   refinery, ship parts or several at once, and the panel beside the map lists
   who has them. Stations, cities and outposts list their services and shops,
-  as players report them on UEX. Contested
-  zones and some other places have floor plans, 23 in all, with doors, cards
-  and fuses. The maps are made from your game files and were not walked in
+  as players report them on UEX. Click a
+  station, or zoom in on it, to look around it in 3D, with its hangars by
+  size, landing pads and docking ports. From there, or straight from the map,
+  you get to the floor plans of contested zones and some other places, 23 in
+  all, with doors, cards and fuses. The maps are made from your game files and were not walked in
   the game, so some floors can be incomplete. The map button on an item's
   loot shows the places it drops at.
 - **Friends** (opt-in): who of your in-game friends is online, on its own

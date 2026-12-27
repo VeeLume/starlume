@@ -21,6 +21,7 @@
     inset,
     blocked = [],
     onpick,
+    onup,
     children,
   }: {
     map: PlaceMap;
@@ -35,6 +36,8 @@
     /** Panels names keep clear of, from the stage's size. */
     blocked?: ((w: number, h: number) => Box)[];
     onpick: (id: string) => void;
+    /** Zoomed out past the whole floor. */
+    onup: () => void;
     children?: Snippet;
   } = $props();
 
@@ -119,12 +122,18 @@
     return x > l + 30 && x < r - 30 && y > t + 30 && y < b - 30;
   }
   const overPanel = (e: Event) => !!(e.target as HTMLElement).closest("[data-panel]");
+  /** How far the wheel has turned since the floor got no smaller. */
+  let past = 0;
   function wheel(node: HTMLElement) {
     const on = (e: WheelEvent) => {
       if (overPanel(e)) return;
       e.preventDefault();
       cancelAnimationFrame(flight);
-      view = zoom(view, Math.exp(-e.deltaY * 0.0016), whole);
+      const to = zoom(view, Math.exp(-e.deltaY * 0.0016), whole);
+      // Once it shrinks no more, some turns of the wheel more lead out.
+      past = to.s < view.s || e.deltaY <= 0 ? 0 : past + e.deltaY;
+      view = to;
+      if (past > 300) onup();
     };
     node.addEventListener("wheel", on, { passive: false });
     return { destroy: () => node.removeEventListener("wheel", on) };
