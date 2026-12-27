@@ -3,7 +3,8 @@
   // Design canvas): the overlay over the game as a feature of its own, like
   // Discord. Its switch and how it behaves beside other windows; a tab per
   // layer, each with a preview of the game and its parts: the mining layer's
-  // two plates, each on or off, with the facts the player picks. Everything
+  // two plates, each on or off, with the facts the player picks, and the
+  // navigation layer's one. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
@@ -12,6 +13,8 @@
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
+  import NavPreview from "$lib/maps/way/NavPreview.svelte";
+  import { NAV_FACTS } from "$lib/maps/way/plate";
   import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
   import { checkedNote, type Seat } from "$lib/modules/mining/checked";
   import { telemetryStore, watchTelemetry } from "$lib/state/telemetry.svelte";
@@ -65,7 +68,18 @@
   const note = $derived(checkedNote(seat));
 
   const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
-  const shown = $derived(!!settings?.overlay_enabled && miningOn);
+  const navOn = $derived(!!settings?.overlay_layers?.includes("nav"));
+  /** The layers that draw something. */
+  const shown = $derived({
+    mining: !!settings?.overlay_enabled && miningOn,
+    nav: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && navOn,
+    qt: false,
+  });
+  const nav = $derived(settings?.overlay_nav);
+  function toggleNavFact(id: string) {
+    const now = nav?.facts ?? [];
+    void apply({ overlay_nav: { facts: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
+  }
 
   const BESIDE = [
     { value: "keep", label: "Keep it up" },
@@ -82,7 +96,7 @@
   ];
   const LAYERS: { id: "mining" | "nav" | "qt"; label: string; later: boolean }[] = [
     { id: "mining", label: "Mining", later: false },
-    { id: "nav", label: "Navigation", later: true },
+    { id: "nav", label: "Navigation", later: false },
     { id: "qt", label: "Quantum exits", later: true },
   ];
 </script>
@@ -118,7 +132,7 @@
     <div class="tabs" role="tablist" aria-label="Layers">
       {#each LAYERS as l (l.id)}
         <button role="tab" class="tab" class:active={layer === l.id} aria-selected={layer === l.id} onclick={() => (layer = l.id)}>
-          <i class="dot" class:on={l.id === "mining" && shown}></i>{l.label}{#if l.later}<span class="later">later</span>{/if}
+          <i class="dot" class:on={shown[l.id]}></i>{l.label}{#if l.later}<span class="later">later</span>{/if}
         </button>
       {/each}
     </div>
@@ -143,7 +157,7 @@
         <span class="label">Preview, a Golem on a 13,481 t copper rock</span>
         <Segmented options={ZOOMS} value={zoom} onchange={(v) => (zoom = v as "whole" | "close")} />
       </div>
-      <OverlayPreview settings={mining} on={shown} {zoom} />
+      <OverlayPreview settings={mining} on={shown.mining} {zoom} />
 
       <div class="parts">
         <section class="part">
@@ -203,9 +217,59 @@
           </div>
         </section>
       </div>
+    {:else if layer === "nav" && nav}
+      <div class="layer-head">
+        <span class="txt">
+          <b>Navigation</b>
+          <span>The way to the point you fly to. Pick one on the Map: open an outpost, or right-click the ground.</span>
+        </span>
+        <a class="btn" href="/map">Open the Map</a>
+        <Switch label="Navigation layer" checked={navOn} onchange={(v) => toggleLayer("nav", v)} />
+      </div>
+      <NavPreview settings={nav} on={shown.nav} />
+      <div class="parts">
+        <section class="part">
+          <div class="part-head">
+            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. It goes once you have landed there.</span></span>
+          </div>
+          <div class="facts">
+            <span class="fact on fixed">Turn</span>
+            <span class="fact on fixed">Distance</span>
+            <span class="fact on fixed">How far off it may be</span>
+            {#each NAV_FACTS as f (f.id)}
+              <button class="fact" class:on={nav.facts?.includes(f.id)} aria-pressed={!!nav.facts?.includes(f.id)} onclick={() => toggleNavFact(f.id)}>{f.label}</button>
+            {/each}
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>Your ship's position</b>
+              <span>
+                {#if settings.telemetry_enabled}
+                  Worked out from the game's telemetry: it is known after a jump to an outpost or on flying into one, and gets less sure on the way. Strafing is not in it.
+                {:else}
+                  Needs the game's telemetry, which is off.
+                {/if}
+              </span>
+            </span>
+            {#if !settings.telemetry_enabled}
+              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+            {/if}
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>When to brake</b>
+              <span>For your ship with its stock thrusters, without cargo or boost. Heavily loaded, brake earlier.</span>
+            </span>
+          </div>
+        </section>
+      </div>
     {:else}
       <div class="soon">
-        <b>{layer === "nav" ? "Navigation" : "Quantum exits"}</b>
+        <b>Quantum exits</b>
         <span>Its own preview and parts come with the layer.</span>
       </div>
     {/if}

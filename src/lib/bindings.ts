@@ -60,6 +60,12 @@ async overlayCapturesReveal() : Promise<Result<null, AppError>> {
 }
 },
 /**
+ * The plate as it is now (catch-up for the overlay page).
+ */
+async overlayNavState() : Promise<OverlayNavView | null> {
+    return await TAURI_INVOKE("overlay_nav_state");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -2047,6 +2053,27 @@ channel: string | null; title: string; phase: ActivityPhase;
  * Epoch milliseconds as f64 (the `NotificationRecord` convention).
  */
 started: number }
+/**
+ * The ground along the way the ship flies. Heights are m over the body's
+ * radius.
+ */
+export type Ahead = { 
+/**
+ * From one point to the next, m. The first is below the ship.
+ */
+step: number; ground: number[]; 
+/**
+ * The highest the ship may meet there: it may be that far off.
+ */
+peaks: number[]; 
+/**
+ * Where the ship is, and would be at each point.
+ */
+ship: number[]; 
+/**
+ * So far ahead it flies into the ground, m.
+ */
+hits: number | null }
 export type AppError = 
 /**
  * Something the user can fix in Settings (missing server URL, …).
@@ -2264,12 +2291,17 @@ overlay_keep_beside: boolean;
  */
 overlay_mining: OverlayMiningSettings; 
 /**
+ * What the navigation layer's plate shows.
+ */
+overlay_nav: OverlayNavSettings; 
+/**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
  */
 overlay_debug: OverlayDebug; 
 /**
- * The overlay's layers that are on, by id (`"mining"`). Default: all.
+ * The overlay's layers that are on, by id (`"mining"`, `"nav"`).
+ * Default: mining.
  */
 overlay_layers?: string[] }
 export type AreaRockView = { rockType: string; name: string; 
@@ -2440,6 +2472,30 @@ export type BoostView = { regenS: number; depleteS: number | null;
 turn: number[] }
 export type BpPoolEntryView = { blueprint_record_guid: string; name: string | null; weight: number }
 export type BpPoolRewardView = { pool_name: string; chance: number; blueprints: BpPoolEntryView[] }
+/**
+ * What to do about the speed.
+ */
+export type Brake = 
+/**
+ * Not yet.
+ */
+"later" | 
+/**
+ * In less than ten seconds.
+ */
+"soon" | 
+/**
+ * Now, or it flies past.
+ */
+"now" | 
+/**
+ * The ship stands at the target.
+ */
+"there" | 
+/**
+ * One does not come closer: nothing to brake for.
+ */
+"away"
 export type BuildInfoView = { label: string; value: string }
 /**
  * A link under the activity. Discord hides buttons on your own profile.
@@ -4662,6 +4718,43 @@ report: MiningReportView | null;
  */
 error: string | null }
 /**
+ * What the plate shows besides turn and distance
+ * ([`AppSettings::overlay_nav`](crate::settings::AppSettings::overlay_nav)).
+ */
+export type OverlayNavSettings = { 
+/**
+ * `arrival`, `brake`, `ground`. Default: all.
+ */
+facts: string[] }
+/**
+ * The way to the target, as the plate shows it.
+ */
+export type OverlayNavView = { 
+/**
+ * What the target is called.
+ */
+name: string; 
+/**
+ * `None` while nothing says where the ship is, or on another body.
+ */
+way: Way | null; 
+/**
+ * `None` too for a ship whose brakes are not known.
+ */
+stop: Stop | null; 
+/**
+ * `None` too until the ground is read, and over a body without.
+ */
+ahead: Ahead | null; 
+/**
+ * How far off the position may be, m.
+ */
+sure: number | null; 
+/**
+ * The ship is on another planet or moon.
+ */
+elsewhere: boolean }
+/**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */
 export type OverlayRockView = { 
@@ -6523,6 +6616,18 @@ export type StockStackView = { name: string; quality: number;
  */
 amount: number; bulk: boolean; place: string }
 /**
+ * How to come to a stop at the target.
+ */
+export type Stop = { brake: Brake; 
+/**
+ * s until then, 0 from then on; `None` when one does not come closer.
+ */
+inS: number | null; 
+/**
+ * Stopping from this speed takes so far, m.
+ */
+way: number }
+/**
  * What the ship stores.
  */
 export type StorageView = { cargo: number; lockers: number; inventory: number | null; suitLockers: number; weaponRacks: number; rackSlots: number }
@@ -6556,7 +6661,11 @@ export type Target = { body: string; at: [number, number, number];
 /**
  * Its place's star map entry; `None` for a spot of bare ground.
  */
-place: string | null }
+place: string | null; 
+/**
+ * What to call it.
+ */
+name: string }
 export type TelemetryActorView = { 
 /**
  * 0–100.

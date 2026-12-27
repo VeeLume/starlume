@@ -7,6 +7,7 @@
 //!
 //! **Cost.** A few sums per telemetry frame. The page asks for the state
 //! while the map is open ([`nav_state`]); nothing is announced per frame.
+//! The overlay's navigation layer (`overlay_nav.rs`) reads the same tracker.
 //! Where the places are is read from the game data once per stream, and
 //! dropped with it.
 //!
@@ -124,6 +125,13 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     if let Some(stream) = read {
         tauri::async_runtime::spawn(read_spots(app.clone(), stream));
     }
+    let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
+    crate::overlay_nav::on_frame(app, ship);
+}
+
+/// Ask the tracker something (the overlay's navigation layer).
+pub(crate) fn read<T>(f: impl FnOnce(&mut Tracker) -> T) -> T {
+    with(|nav| f(&mut nav.tracker))
 }
 
 /// Which channel runs the stream does not say; the places are the same.
@@ -253,8 +261,12 @@ pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
 /// Fly to a point of a planet or moon; `None`: nowhere any more.
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn nav_fly_to(target: Option<Target>) {
+pub(crate) fn nav_fly_to(app: AppHandle, target: Option<Target>) {
+    let none = target.is_none();
     with(|nav| nav.tracker.fly_to(target));
+    if none {
+        crate::overlay_nav::stop(&app);
+    }
 }
 
 /// The player says where the ship is, m from the body's middle.

@@ -3,7 +3,7 @@
 //!
 //! **When it shows.** While the game can be seen where the layers draw
 //! (board Overlay2Screens): from the game coming to the foreground until it
-//! is minimised or another window in front covers [`LAYER_AREA_REF`] of its
+//! is minimised or another window in front covers [`LAYER_AREAS`] of its
 //! picture. Starlume on another screen, or beside the game on the same one,
 //! leaves it up (2026-11-26 playtest: tabbing out to the Calculator hid
 //! it). A WinEvent hook on foreground changes, and one on the front
@@ -96,21 +96,31 @@ fn target_of(settings: &AppSettings) -> Target {
     Target::Exe(GAME_EXE.into())
 }
 
-/// Where the layers draw on the game's picture, in px of a 2560x1440
-/// picture (left, top, right, bottom): the mining plates' spots
+/// Where each layer draws on the game's picture, in px of a 2560x1440
+/// picture (left, top, right, bottom). Mining: its plates' spots
 /// (`OverlayHud.svelte`) and the HUD they read, the charge arc and the
-/// scan panel (Golem, 2026-10-17). Scaled by the picture's height and
-/// centred, as the game's HUD is.
-const LAYER_AREA_REF: [f32; 4] = [1520.0, 460.0, 2510.0, 1120.0];
+/// scan panel (Golem, 2026-10-17). Navigation: its plate (`navPlate.ts`).
+/// Scaled by the picture's height and centred, as the game's HUD is.
+const LAYER_AREAS: [(&str, [f32; 4]); 2] = [
+    ("mining", [1520.0, 460.0, 2510.0, 1120.0]),
+    (crate::overlay_nav::LAYER, [930.0, 1090.0, 1630.0, 1350.0]),
+];
 const REF_SIZE: (f32, f32) = (2560.0, 1440.0);
 
-/// [`LAYER_AREA_REF`] on a picture at `client`.
-fn layer_area(client: Rect) -> Rect {
+/// The areas of the layers that are on.
+fn layer_areas(on: &[String]) -> Vec<[f32; 4]> {
+    (LAYER_AREAS.iter())
+        .filter(|(layer, _)| on.iter().any(|l| l == layer))
+        .map(|(_, area)| *area)
+        .collect()
+}
+
+/// A layer's area on a picture at `client`.
+fn layer_area([l, t, r, b]: [f32; 4], client: Rect) -> Rect {
     let s = client.height as f32 / REF_SIZE.1;
     let cx = client.x as f32 + client.width as f32 / 2.0;
     let x = |v: f32| (cx + (v - REF_SIZE.0 / 2.0) * s).round() as i32;
     let y = |v: f32| (client.y as f32 + v * s).round() as i32;
-    let [l, t, r, b] = LAYER_AREA_REF;
     Rect {
         x: x(l),
         y: y(t),
@@ -129,9 +139,9 @@ impl Rect {
 }
 
 /// Whether the game stays visible where the layers draw with `front` in
-/// the foreground: not minimised, and `front` off its layer area (the
-/// desktop and the taskbar never count).
-fn beside(game: isize, front: isize) -> bool {
+/// the foreground: not minimised, and `front` off the areas of the `layers`
+/// that are on (the desktop and the taskbar never count).
+fn beside(game: isize, front: isize, layers: &[String]) -> bool {
     if game == 0 || platform::minimized(game) {
         tracing::info!(game, "overlay hidden: the game is minimised or gone");
         return false;
@@ -140,11 +150,11 @@ fn beside(game: isize, front: isize) -> bool {
         return true;
     }
     let (client, rect) = (platform::client_rect(game), platform::window_rect(front));
-    let area = client.map(layer_area);
-    let up = matches!((area, rect), (Some(area), Some(rect)) if !area.overlaps(&rect));
+    let up = matches!((client, rect), (Some(client), Some(rect))
+        if !(layer_areas(layers).into_iter()).any(|a| layer_area(a, client).overlaps(&rect)));
     if !up {
         let class = platform::class_name(front);
-        tracing::info!(?client, ?area, front = ?rect, class, "overlay hidden: a window covers the layers");
+        tracing::info!(?client, front = ?rect, class, "overlay hidden: a window covers the layers");
     }
     up
 }
@@ -242,6 +252,7 @@ pub(crate) fn sync(app: &AppHandle) {
     let _ = APP.set(app.clone());
     // Its layers' workers follow the same switches.
     crate::overlay_mining::sync(app);
+    crate::overlay_nav::sync(app);
     let app = app.clone();
     // Always queued from another thread: called on the main thread (the
     // synchronous `update_settings` runs there), `run_on_main_thread` runs
@@ -303,14 +314,16 @@ fn sync_main(app: &AppHandle) {
     }
 }
 
+/// Whether it stays up beside another window, and the layers that are on.
+fn beside_settings(app: &AppHandle) -> (bool, Vec<String>) {
+    let state = app.state::<AppState>();
+    let s = state.settings.lock().unwrap();
+    (s.overlay_keep_beside, s.overlay_layers.clone())
+}
+
 /// A window came to the foreground (the hook, on the main thread).
 fn on_foreground(app: &AppHandle, hwnd: isize) {
-    let keep_beside = app
-        .state::<AppState>()
-        .settings
-        .lock()
-        .unwrap()
-        .overlay_keep_beside;
+    let (keep_beside, layers) = beside_settings(app);
     // Never the overlay itself (it can't be activated); should it come
     // through anyway, hiding it here would only flicker it.
     if app
@@ -351,7 +364,7 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
                 // Another window in front: up while the game stays visible
                 // where the layers draw, checked again as it moves.
                 let game = if live.pid.is_some() { live.window } else { 0 };
-                live.wanted = keep_beside && beside(game, hwnd);
+                live.wanted = keep_beside && beside(game, hwnd, &layers);
                 live.front = hwnd;
                 platform::unhook(std::mem::take(&mut live.moves));
                 if game != 0
@@ -376,13 +389,8 @@ fn on_moved(app: &AppHandle, hwnd: isize) {
         if live.front == 0 || live.front != hwnd {
             return;
         }
-        let keep_beside = app
-            .state::<AppState>()
-            .settings
-            .lock()
-            .unwrap()
-            .overlay_keep_beside;
-        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd);
+        let (keep_beside, layers) = beside_settings(app);
+        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd, &layers);
         if up == live.wanted {
             return;
         }
@@ -913,12 +921,16 @@ mod tests {
 
     #[test]
     fn the_layer_area_follows_the_picture() {
-        let at_ref = layer_area(Rect {
-            x: 0,
-            y: 0,
-            width: 2560,
-            height: 1440,
-        });
+        let mining = LAYER_AREAS[0].1;
+        let at_ref = layer_area(
+            mining,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 2560,
+                height: 1440,
+            },
+        );
         assert_eq!(
             at_ref,
             Rect {
@@ -929,12 +941,15 @@ mod tests {
             }
         );
         // An ultrawide picture on a second screen: the HUD stays centred.
-        let wide = layer_area(Rect {
-            x: 2560,
-            y: 0,
-            width: 3440,
-            height: 1440,
-        });
+        let wide = layer_area(
+            mining,
+            Rect {
+                x: 2560,
+                y: 0,
+                width: 3440,
+                height: 1440,
+            },
+        );
         assert_eq!((wide.x, wide.y, wide.width), (2560 + 440 + 1520, 460, 990));
         // A window beside the area doesn't cover it; one over it does.
         let left = Rect {
@@ -951,6 +966,10 @@ mod tests {
             height: 400,
         };
         assert!(at_ref.overlaps(&over));
+        // Only the layers that are on count.
+        assert_eq!(layer_areas(&["mining".into()]), [mining]);
+        assert_eq!(layer_areas(&["nav".into(), "mining".into()]).len(), 2);
+        assert!(layer_areas(&[]).is_empty());
     }
 
     #[test]

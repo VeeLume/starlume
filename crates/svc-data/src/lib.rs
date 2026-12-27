@@ -227,6 +227,8 @@ pub struct DataService {
     map_build: Mutex<()>,
     /// The ground of the planet or moon looked at.
     terrain: Mutex<Option<lands::Held>>,
+    /// The ground someone flies over: theirs to hold and to drop.
+    terrain_lent: Mutex<Option<lands::Lent>>,
     /// Held while one is read.
     terrain_read: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
@@ -257,6 +259,7 @@ impl DataService {
             outside: Mutex::new(None),
             map_build: Mutex::new(()),
             terrain: Mutex::new(None),
+            terrain_lent: Mutex::new(None),
             terrain_read: Mutex::new(()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),

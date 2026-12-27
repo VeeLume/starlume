@@ -2,20 +2,24 @@
   // The overlay window's page (overlay.rs, decision 01a20c94): transparent,
   // click-through, over the game. The root layout renders it bare — no
   // shell, no startup hydration. Layers draw here: the mining layer's two
-  // plates, as the Overlay page sets them (followed live). A dev build's
+  // plates and the navigation layer's, as the Overlay page sets them
+  // (followed live). A dev build's
   // debug mode adds a stand-in card.
   import { onMount } from "svelte";
   import OverlayHud from "$lib/modules/mining/OverlayHud.svelte";
-  import { followMining, overlayStore } from "$lib/state/overlay.svelte";
+  import NavHud from "$lib/maps/way/NavHud.svelte";
+  import { followMining, followNav, overlayStore } from "$lib/state/overlay.svelte";
   import { followSettings, settingsStore, loadSettings } from "$lib/state/settings.svelte";
 
   onMount(() => {
     document.documentElement.classList.add("overlay-window");
     void loadSettings();
     const stop = followMining();
+    const stopNav = followNav();
     const stopSettings = followSettings();
     return () => {
       void stop.then((f) => f());
+      void stopNav.then((f) => f());
       void stopSettings.then((f) => f());
     };
   });
@@ -33,6 +37,10 @@
     live={overlayStore.live}
     settings={settingsStore.current.overlay_mining}
   />
+{/if}
+
+{#if overlayStore.nav && settingsStore.current}
+  <NavHud view={overlayStore.nav} settings={settingsStore.current.overlay_nav} />
 {/if}
 
 {#if debug && debug.mode !== "off"}

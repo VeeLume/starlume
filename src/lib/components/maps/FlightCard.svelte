@@ -1,7 +1,7 @@
 <script lang="ts">
   // Over the map: where your ship flies to and how to get there, and how
   // sure its place on the map is.
-  import { clock, far, turn } from "$lib/maps/star/flight";
+  import { clock, closeBy, far, turn } from "$lib/maps/star/flight";
   import type { Here, Way } from "$lib/bindings";
 
   let {
@@ -28,8 +28,10 @@
     onstop: () => void;
   } = $props();
 
+  const near = $derived(closeBy(way, here?.sure ?? null));
   const figures = $derived([
-    ...(way ? [["Distance", far(way.distance)], ["Turn", way.turn === null ? "" : turn(way.turn)], ["Arrival", way.arrival === null ? "" : clock(way.arrival)]] : []), // prettier-ignore
+    ...(way && near ? [["Distance", "Close by"]] : []),
+    ...(way && !near ? [["Distance", far(way.distance)], ["Turn", way.turn === null ? "" : turn(way.turn)], ["Arrival", way.arrival === null ? "" : clock(way.arrival)]] : []), // prettier-ignore
     ...(here ? [["Off by up to", far(here.sure)]] : []),
     ...(here && missed !== null ? [["Was off by", far(missed)]] : []),
   ]);

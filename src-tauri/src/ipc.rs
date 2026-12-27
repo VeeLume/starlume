@@ -7,8 +7,8 @@ use tauri_specta::{Builder, collect_commands};
 use crate::{
     activity, auth, capture, catalog, commlinks, crafting, data, devtracker, dossier, friends,
     gamelog, groups, items, langpatch, launcher, maps, mining, mining_capture, modules, nav,
-    notify, overlay_mining, patchnotes, performance, plans, presence, sc, scfriends, session,
-    session_names, session_ships, settings, ships, telemetry, uex, window,
+    notify, overlay_mining, overlay_nav, patchnotes, performance, plans, presence, sc, scfriends,
+    session, session_names, session_ships, settings, ships, telemetry, uex, window,
 };
 
 /// Single source of truth for the IPC command list. Used both by `run()` at
@@ -24,6 +24,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         overlay_mining::overlay_mining_hud,
         overlay_mining::overlay_mining_status,
         overlay_mining::overlay_captures_reveal,
+        overlay_nav::overlay_nav_state,
         window::update_check_due,
         window::guide_open_due,
         window::open_credit_link,

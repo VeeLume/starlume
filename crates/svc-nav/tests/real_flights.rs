@@ -122,8 +122,17 @@ fn recorded_flights_fit_the_ground() {
         })
         .collect();
     captures.sort();
+    // A position the game showed on the screen (r_DisplayInfo) while the ship
+    // stood in the air: "unix ms,x,y,z" in m.
+    let truth: Option<Vec<f64>> = std::env::var("STARLUME_TRUTH")
+        .ok()
+        .map(|t| t.split(',').map(|x| x.parse().unwrap()).collect());
     let mut grounds: HashMap<String, Option<Arc<svc_maps::Terrain>>> = HashMap::new();
     let mut fitted = Vec::new();
+    // How long a look ahead takes, and where it saw the ground in the way
+    // within ten seconds (the ship flew on for as long).
+    let mut looks: Vec<f64> = Vec::new();
+    let mut warned = 0;
     for capture in captures {
         let log = unpacked(&capture.join("Game.log.gz"));
         let mut entered: Vec<(i64, u32)> = (svc_log::read_log(log.path()).unwrap().into_iter())
@@ -138,7 +147,10 @@ fn recorded_flights_fit_the_ground() {
             })
             .collect();
         entered.sort_by_key(|e| e.0);
-        if !(entered.iter()).any(|(_, a)| areas.get(a).is_some_and(|p| spots.contains_key(&**p))) {
+        if truth.is_none()
+            && !(entered.iter())
+                .any(|(_, a)| areas.get(a).is_some_and(|p| spots.contains_key(&**p)))
+        {
             continue;
         }
         println!("{}", capture.file_name().unwrap().to_string_lossy());
@@ -151,6 +163,7 @@ fn recorded_flights_fit_the_ground() {
         // Where the last jump ended, by the tracker, how high and facing what.
         let mut ended: Option<(Geo, f64, f64, Spot)> = None;
         let mut aim: Option<Spot> = None;
+        let mut looked = f64::MIN;
         let frames = frames_of(&capture.join("telemetry.jsonl.gz"));
         println!("  {} frames", frames.len());
         for (ms, frame) in &frames {
@@ -202,6 +215,46 @@ fn recorded_flights_fit_the_ground() {
                 ended = None;
             }
             let here = tracker.state();
+            if let (Some(t), Some(h)) = (&truth, &here)
+                && *ms as f64 >= t[0]
+                && (*ms as f64) < t[0] + 60.0
+            {
+                let (is, says) = (Geo::from_fixed([t[1], t[2], t[3]]), Geo::from_fixed(h.at));
+                println!(
+                    "  the game says {:.0} m from there, towards {:.0} (said {:.0})",
+                    is.angle_to(&says) * is.r,
+                    is.bearing_to(&says),
+                    h.sure
+                );
+            }
+            if let Some(h) = (here.as_ref()).filter(|h| h.speed > 60.0 && h.heading.is_some())
+                && *ms as f64 / 1000.0 - looked > 2.0
+            {
+                looked = *ms as f64 / 1000.0;
+                let terrain = (grounds.entry(h.body.clone())).or_insert_with(|| {
+                    let of = cooked.star_body(&h.body).unwrap();
+                    service.terrain(&install, of).unwrap()
+                });
+                if let Some(terrain) = terrain {
+                    let start = std::time::Instant::now();
+                    let ahead = tracker.ahead(&|p| terrain.height(p));
+                    looks.push(start.elapsed().as_secs_f64() * 1000.0);
+                    let close = (ahead.as_ref())
+                        .and_then(|a| a.hits)
+                        .filter(|hits| *hits < h.speed * 10.0);
+                    if let (Some(hits), Some(a)) = (close, &ahead) {
+                        warned += 1;
+                        println!(
+                            "  ground {hits:.0} m ahead at {:.0} m/s: {:.0} m up, {:.0} m below, highest {:.0}, sure {:.0}",
+                            h.speed,
+                            a.ship[0],
+                            a.ground[0],
+                            a.peaks.iter().fold(f64::MIN, |a, b| a.max(*b)),
+                            h.sure
+                        );
+                    }
+                }
+            }
             if let (None, Some(here), Some(to)) = (&before, &here, aim.take_if(|_| here.is_some()))
                 && let Some(i) =
                     (frame.vehicle.as_ref()).and_then(|v| Some(&v.flight.as_ref()?.instruments))
@@ -295,6 +348,13 @@ fn recorded_flights_fit_the_ground() {
                 });
             }
         }
+    }
+    looks.sort_by(f64::total_cmp);
+    if let (Some(most), n) = (looks.last(), looks.len()) {
+        println!(
+            "{n} looks ahead, {warned} into the ground; {:.2} ms each, {most:.2} at most",
+            looks[n / 2]
+        );
     }
     let within = fitted.iter().filter(|(off, sure)| off <= sure).count();
     println!(

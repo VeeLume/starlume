@@ -205,13 +205,9 @@
     const goal = target?.body === body ? (target.at as Vec) : null;
     return ours || goal || past.length ? { here: ours, track: ours ? track : [], target: goal, past } : null;
   }
-  const flyThere = (n: Node) => void flyTo({ body: n.up!, at: n.off!.map((x) => x * 1e9) as Vec, place: n.id });
-  const targetName = $derived.by(() => {
-    const t = navStore.target;
-    if (!t) return null;
-    const place = t.place && atlas.nodes.get(t.place);
-    return place ? place.name : `Spot on ${atlas.nodes.get(t.body)?.name ?? "the ground"}`;
-  });
+  const flyThere = (n: Node) => void flyTo({ body: n.up!, at: n.off!.map((x) => x * 1e9) as Vec, place: n.id, name: n.name });
+  const spotOn = (body: string) => `Spot on ${atlas.nodes.get(body)?.name ?? "the ground"}`;
+  const targetName = $derived(navStore.target?.name ?? null);
   /** To the ship, or to its target while there is none. */
   function showFlight() {
     const to = navStore.here ?? navStore.target;
@@ -228,7 +224,7 @@
     if (!asked) return;
     const { body, spot, place } = asked;
     asked = null;
-    if (what === "fly") void flyTo({ body: body.id, at: spot, place: place?.id ?? null });
+    if (what === "fly") void flyTo({ body: body.id, at: spot, place: place?.id ?? null, name: place?.name ?? spotOn(body.id) });
     else void shipIsAt(channel, body.id, spot);
   }
   const focusFirst = (node: HTMLElement) => node.querySelector("button")?.focus();

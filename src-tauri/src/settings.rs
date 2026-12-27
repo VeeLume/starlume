@@ -153,10 +153,13 @@ pub struct AppSettings {
     pub overlay_keep_beside: bool,
     /// The mining layer's plates and what they show.
     pub overlay_mining: crate::overlay_mining::OverlayMiningSettings,
+    /// What the navigation layer's plate shows.
+    pub overlay_nav: crate::overlay_nav::OverlayNavSettings,
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
-    /// The overlay's layers that are on, by id (`"mining"`). Default: all.
+    /// The overlay's layers that are on, by id (`"mining"`, `"nav"`).
+    /// Default: mining.
     #[serde(default = "default_overlay_layers")]
     pub overlay_layers: Vec<String>,
 }
@@ -260,6 +263,7 @@ impl Default for AppSettings {
             overlay_enabled: false,
             overlay_keep_beside: true,
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
+            overlay_nav: crate::overlay_nav::OverlayNavSettings::default(),
             overlay_debug: crate::overlay::OverlayDebug::default(),
             overlay_layers: default_overlay_layers(),
         }

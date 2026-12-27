@@ -20,7 +20,9 @@
 //! metres from the body's middle in the body's own frame, as `svc-maps` and
 //! the page have them.
 
-use sc_nav_geo::{Body, Geo, Navigator, Sample, V3, angle_diff};
+use std::collections::VecDeque;
+
+use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff};
 use serde::{Deserialize, Serialize};
 use svc_telemetry::{Frame, QuantumState};
 
@@ -44,6 +46,27 @@ const STEP: f64 = 1.5;
 const TRACK_EVERY: f64 = 250.0;
 /// More points than this and every second one goes.
 const TRACK_MOST: usize = 4_000;
+/// m/s² per G.
+const G: f64 = 9.806_65;
+/// What the ship does is measured over so long, s.
+const FELT: f64 = 1.0;
+/// It flies steadily while its speed, climb and nose change less than this,
+/// m/s² and degrees a second.
+const STEADY: f64 = 0.4;
+const STEADY_NOSE: f64 = 0.5;
+/// From the word to brake until the ship does, s.
+const REACTION: f64 = 2.0;
+/// One looks so far ahead over the ground, s,
+const LOOK: f64 = 45.0;
+/// but at least and at most so far, m,
+const LOOK_LEAST: f64 = 4_000.0;
+const LOOK_MOST: f64 = 40_000.0;
+/// at so many points.
+const LOOK_POINTS: usize = 49;
+/// Slower than this one is landing, and the ground is meant to come, m/s.
+const LANDING: f64 = 60.0;
+/// Closer over the ground than this counts as into it, m.
+const CLEAR: f64 = 30.0;
 
 /// A planet or moon.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +121,52 @@ pub struct Way {
     pub arrival: Option<f64>,
 }
 
+/// What to do about the speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum Brake {
+    /// Not yet.
+    Later,
+    /// In less than ten seconds.
+    Soon,
+    /// Now, or it flies past.
+    Now,
+    /// The ship stands at the target.
+    There,
+    /// One does not come closer: nothing to brake for.
+    Away,
+}
+
+/// How to come to a stop at the target.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Stop {
+    pub brake: Brake,
+    /// s until then, 0 from then on; `None` when one does not come closer.
+    pub in_s: Option<f64>,
+    /// Stopping from this speed takes so far, m.
+    pub way: f64,
+}
+
+/// The ground along the way the ship flies. Heights are m over the body's
+/// radius.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Ahead {
+    /// From one point to the next, m. The first is below the ship.
+    pub step: f64,
+    pub ground: Vec<f64>,
+    /// The highest the ship may meet there: it may be that far off.
+    pub peaks: Vec<f64>,
+    /// Where the ship is, and would be at each point.
+    pub ship: Vec<f64>,
+    /// So far ahead it flies into the ground, m.
+    pub hits: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +175,8 @@ pub struct Target {
     pub at: [f64; 3],
     /// Its place's star map entry; `None` for a spot of bare ground.
     pub place: Option<String>,
+    /// What to call it.
+    pub name: String,
 }
 
 /// What a point known for certain said about the way there.
@@ -141,6 +212,10 @@ pub struct Tracker {
     bound: Option<Spot>,
     left: Option<f64>,
     last: Option<Sample>,
+    /// The last [`FELT`] seconds as the game sent them.
+    felt: VecDeque<Sample>,
+    /// What the G-meter shows in steady flight, G ([`Tracker::fly`]).
+    hold: Option<f64>,
     target: Option<Target>,
     track: Vec<V3>,
     /// When it began, s.
@@ -197,7 +272,7 @@ impl Tracker {
             return;
         };
         let i = &flight.instruments;
-        self.sample(Sample {
+        self.fly(Sample {
             t: ms as f64 / 1000.0,
             speed: f64::from(i.speed),
             heading: (i.heading.map(f64::from))
@@ -212,6 +287,51 @@ impl Tracker {
         if self.left.take().is_some_and(|m| m < 500.0) {
             self.arrive();
         }
+    }
+
+    /// The G-meter has the engines' whole pull, and with it what only holds
+    /// the ship up. Left in, a turn at cruise looked done as fast as the nose
+    /// turned, though the ship slid on: 500 m off in one flight of 50 km.
+    ///
+    /// How much that is depends on the body and the height (recorded: from
+    /// 0.2 to 1.0 G), so steady flight tells it.
+    fn fly(&mut self, mut s: Sample) {
+        if self.felt.back().is_some_and(|b| s.t - b.t > STEP) {
+            self.felt.clear();
+        }
+        while self.felt.front().is_some_and(|f| s.t - f.t > FELT) {
+            self.felt.pop_front();
+        }
+        self.felt.push_back(s);
+        let first = self.felt[0];
+        let took = s.t - first.t;
+        if s.altitude.is_some() && took > FELT * 0.7 {
+            let felt = self.felt.iter().map(|f| f.g).sum::<f64>() / self.felt.len() as f64;
+            let faster = (level_speed(&s) - level_speed(&first)) / took;
+            let climb = (s.vsi - first.vsi) / took;
+            let nose = angle_diff(s.heading, first.heading) / took;
+            // Still sliding after a turn is not steady, though the nose is.
+            let slides = (self.nav.track()).is_some_and(|t| angle_diff(s.heading, t).abs() > 4.0);
+            if faster.abs() < STEADY
+                && climb.abs() < STEADY
+                && nose.abs() < STEADY_NOSE
+                && (!slides || self.hold.is_none())
+            {
+                let dt = self.last.map_or(0.0, |l| s.t - l.t).clamp(0.0, 1.0);
+                self.hold = Some(self.hold.map_or(felt, |h| h + (felt - h) * dt));
+            }
+            if let Some(hold) = self.hold {
+                // What neither holds it up nor makes it faster turns it.
+                let up = hold * G + climb;
+                let turns = (felt * G).powi(2) - up * up - faster * faster;
+                // The navigator takes out the last frame's change of speed.
+                let frame = self
+                    .last
+                    .map_or(0.0, |l| (s.speed - l.speed) / (s.t - l.t).max(1e-3));
+                s.g = (turns.max(0.0) + frame * frame).sqrt() / G;
+            }
+        }
+        self.sample(s);
     }
 
     /// Quantum travel goes to this place.
@@ -324,6 +444,7 @@ impl Tracker {
         self.end_track();
         self.nav = Navigator::default();
         self.ground = None;
+        self.hold = None;
     }
 
     fn end_track(&mut self) {
@@ -410,7 +531,7 @@ impl Tracker {
         let bearing = from.bearing_to(&to);
         let flying = self.last.filter(|s| s.altitude.is_some());
         let closing = flying.map_or(0.0, |s| {
-            let level = (s.speed * s.speed - s.vsi * s.vsi).max(0.0).sqrt();
+            let level = level_speed(&s);
             let along = self.nav.track().unwrap_or(s.heading);
             level * sc_nav_geo::angle_diff(bearing, along).to_radians().cos()
         });
@@ -422,12 +543,92 @@ impl Tracker {
         })
     }
 
+    /// How to stop at the target, with `brakes` m/s² to do it. Once it says
+    /// so it goes on saying brake until the ship is there or comes no closer.
+    pub fn stop(&mut self, brakes: f64) -> Option<Stop> {
+        let there = self.way()?;
+        self.last.filter(|s| s.altitude.is_some())?;
+        let g = (brakes > 0.0).then(|| self.nav.guidance(brakes, REACTION))??;
+        Some(Stop {
+            brake: match g.cue {
+                Cue::Cruise => Brake::Later,
+                Cue::Prepare => Brake::Soon,
+                Cue::Brake => Brake::Now,
+                Cue::Arrived => Brake::There,
+                Cue::NotClosing => Brake::Away,
+            },
+            in_s: there.arrival.and(g.time_to_brake_s).map(|s| s.max(0.0)),
+            way: g.stop_distance_m,
+        })
+    }
+
+    /// The ground along the way the ship flies, or to the target while it
+    /// stands. `height` has the ground's at a point of the body.
+    pub fn ahead(&self, height: &dyn Fn(V3) -> f64) -> Option<Ahead> {
+        let radius = self.ground.as_ref()?.radius;
+        let from = self.nav.position()?;
+        let s = self.last?;
+        let altitude = s.altitude?;
+        let level = level_speed(&s);
+        let way = self.way();
+        let flies = level > 20.0;
+        let bearing = if flies {
+            self.nav.track().unwrap_or(s.heading)
+        } else {
+            way.as_ref()?.bearing
+        };
+        let mut reach = (level * LOOK).clamp(LOOK_LEAST, LOOK_MOST);
+        // Towards the target, a little past it and no further.
+        if let Some(way) = way
+            && angle_diff(way.bearing, bearing).abs() < 20.0
+        {
+            reach = reach.min(way.distance * 1.1).max(LOOK_LEAST / 2.0);
+        }
+        let step = reach / (LOOK_POINTS - 1) as f64;
+        let climb = if flies { s.vsi / level } else { 0.0 };
+        let mut out = Ahead {
+            step,
+            ground: Vec::with_capacity(LOOK_POINTS),
+            peaks: Vec::with_capacity(LOOK_POINTS),
+            ship: Vec::with_capacity(LOOK_POINTS),
+            hits: None,
+        };
+        for n in 0..LOOK_POINTS {
+            let far = step * n as f64;
+            let at = from.step(bearing, far / radius);
+            let along = if far > 0.0 {
+                at.bearing_to(&from) + 180.0
+            } else {
+                bearing
+            };
+            let ground = height(at.to_fixed());
+            let peak = [-1.0, -0.5, 0.5, 1.0]
+                .map(|side| height(at.step(along + 90.0, side * self.sure / radius).to_fixed()))
+                .into_iter()
+                .fold(ground, f64::max);
+            let ship = altitude + climb * far;
+            // Below it the ship measures the ground itself: it is not in it.
+            if n > 0 && out.hits.is_none() && level > LANDING && ship < peak + CLEAR {
+                out.hits = Some(far);
+            }
+            out.ground.push(ground);
+            out.peaks.push(peak);
+            out.ship.push(ship);
+        }
+        Some(out)
+    }
+
     /// The way flown since the position is known: which track it is, and its
     /// points from the one numbered `from` on (all of another track).
     pub fn track(&self, id: u32, from: usize) -> (u32, &[V3]) {
         let from = if id == self.track_id { from } else { 0 };
         (self.track_id, &self.track[from.min(self.track.len())..])
     }
+}
+
+/// Over the ground, m/s.
+fn level_speed(s: &Sample) -> f64 {
+    (s.speed * s.speed - s.vsi * s.vsi).max(0.0).sqrt()
 }
 
 fn gap(a: V3, b: V3) -> f64 {
@@ -633,6 +834,7 @@ mod tests {
             body: "moon".into(),
             at: spot("b", 40_000.0).at,
             place: Some("b".into()),
+            name: "B".into(),
         };
         t.fly_to(Some(to.clone()));
         let way = t.way().unwrap();
@@ -653,6 +855,157 @@ mod tests {
             ..to
         }));
         assert_eq!(t.way(), None);
+    }
+
+    fn bound(east: f64) -> Tracker {
+        let mut t = flown();
+        t.fly_to(Some(Target {
+            body: "moon".into(),
+            at: spot("b", east).at,
+            place: None,
+            name: String::new(),
+        }));
+        t
+    }
+
+    /// East for 100 s, then the nose goes north for five, at so many G; it
+    /// takes `hold` G to stay up. How far north the ship gets, m.
+    fn turned(hold: f64, g: f64) -> f64 {
+        let mut t = Tracker::default();
+        t.entered(Some(spot("a", 0.0)));
+        t.fly(landed(0.0));
+        t.here(&ground(), spot("a", 0.0).at);
+        for n in 1..=1050 {
+            let (heading, g) = if n > 1000 { (0.0, g) } else { (90.0, hold) };
+            t.fly(Sample {
+                g,
+                ..flying(f64::from(n) * 0.1, 200.0, heading)
+            });
+        }
+        t.state().unwrap().at[2]
+    }
+
+    #[test]
+    fn what_holds_it_up_does_not_turn_it() {
+        for hold in [0.2, 1.0] {
+            // No more than it takes to stay up: it slides straight on.
+            assert!(turned(hold, hold).abs() < 5.0, "{}", turned(hold, hold));
+            // 1.7 G of the 2 and more push it round.
+            let north = turned(hold, f64::hypot(hold, 1.7));
+            assert!((60.0..300.0).contains(&north), "{north}");
+        }
+    }
+
+    #[test]
+    fn falling_does_not_turn_it() {
+        // The engines let it fall: the G-meter shows nothing at all.
+        let mut t = Tracker::default();
+        t.entered(Some(spot("a", 0.0)));
+        t.fly(landed(0.0));
+        t.here(&ground(), spot("a", 0.0).at);
+        for n in 1..=1030 {
+            let falls = (f64::from(n - 1000) * 0.1).max(0.0);
+            let vsi = -falls * G;
+            t.fly(Sample {
+                vsi,
+                g: if falls > 0.0 { 0.0 } else { 1.0 },
+                ..flying(
+                    f64::from(n) * 0.1,
+                    f64::hypot(200.0, vsi),
+                    if n > 1000 { 0.0 } else { 90.0 },
+                )
+            });
+        }
+        let north = t.state().unwrap().at[2];
+        assert!(north < 60.0, "{north}");
+    }
+
+    #[test]
+    fn a_push_forwards_does_not_turn_it() {
+        let mut t = Tracker::default();
+        t.entered(Some(spot("a", 0.0)));
+        t.fly(landed(0.0));
+        t.here(&ground(), spot("a", 0.0).at);
+        // Cruising, then a second at 2 G ahead with the nose turned north.
+        for n in 1..=1030 {
+            let push = (f64::from(n - 1000) * 0.1).clamp(0.0, 1.0);
+            let pushes = push > 0.0 && push < 1.0;
+            t.fly(Sample {
+                g: if pushes { f64::hypot(1.0, 2.0) } else { 1.0 },
+                ..flying(
+                    f64::from(n) * 0.1,
+                    200.0 + push * 2.0 * G,
+                    if n > 1000 { 0.0 } else { 90.0 },
+                )
+            });
+        }
+        let north = t.state().unwrap().at[2];
+        assert!(north < 100.0, "{north}");
+    }
+
+    #[test]
+    fn it_says_when_to_brake() {
+        // 200 m/s and 10 m/s²: 2 km to stop, and 400 m until one does.
+        let mut t = bound(40_000.0);
+        let stop = t.stop(10.0).unwrap();
+        assert_eq!(stop.brake, Brake::Later);
+        assert!((stop.way - 2_400.0).abs() < 1.0);
+        assert!((stop.in_s.unwrap() - 88.0).abs() < 1.0);
+        assert_eq!(bound(23_500.0).stop(10.0).unwrap().brake, Brake::Soon);
+        let mut t = bound(22_000.0);
+        let stop = t.stop(10.0).unwrap();
+        assert_eq!((stop.brake, stop.in_s), (Brake::Now, Some(0.0)));
+        // Slowing down does not take it back.
+        t.sample(flying(100.1, 100.0, 90.0));
+        assert_eq!(t.stop(10.0).unwrap().brake, Brake::Now);
+        // Flown past.
+        let stop = bound(5_000.0).stop(10.0).unwrap();
+        assert_eq!((stop.brake, stop.in_s), (Brake::Away, None));
+        assert_eq!(bound(40_000.0).stop(0.0), None);
+        assert_eq!(flown().stop(10.0), None);
+    }
+
+    /// Flat, but for a ridge north to south so far east.
+    fn ridge(east: f64, high: f64) -> impl Fn(V3) -> f64 {
+        move |p: V3| {
+            let there = p[1].atan2(p[0]) * R;
+            if (there - east).abs() < 400.0 {
+                high
+            } else {
+                0.0
+            }
+        }
+    }
+
+    #[test]
+    fn it_sees_the_ground_ahead() {
+        // 100 m up at 200 m/s: 45 s are 9 km.
+        let ahead = bound(60_000.0).ahead(&ridge(25_000.0, 500.0)).unwrap();
+        assert!((ahead.step * (ahead.ground.len() - 1) as f64 - 9_000.0).abs() < 1.0);
+        assert_eq!((ahead.ground[0], ahead.ship[0]), (0.0, 100.0));
+        let hits = ahead.hits.unwrap();
+        assert!((hits - 4_700.0).abs() < 250.0, "{hits}");
+        // Over it, or before it, there is nothing in the way.
+        let over = bound(60_000.0).ahead(&ridge(25_000.0, 50.0)).unwrap();
+        assert_eq!(over.hits, None);
+        let past = bound(23_000.0).ahead(&ridge(25_000.0, 500.0)).unwrap();
+        assert_eq!(past.hits, None);
+        // Climbing over it.
+        let mut t = bound(60_000.0);
+        t.sample(Sample {
+            vsi: 30.0,
+            ..flying(100.1, 200.0, 90.0)
+        });
+        assert_eq!(t.ahead(&ridge(25_000.0, 500.0)).unwrap().hits, None);
+    }
+
+    #[test]
+    fn a_mountain_beside_the_way_may_be_in_it() {
+        // Half a kilometre north of the way, as far as it may be off.
+        let peak = |p: V3| if p[2] > 250.0 { 900.0 } else { 0.0 };
+        let ahead = bound(60_000.0).ahead(&peak).unwrap();
+        assert_eq!((ahead.ground[9], ahead.peaks[9]), (0.0, 900.0));
+        assert!(ahead.hits.is_some());
     }
 
     #[test]

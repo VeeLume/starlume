@@ -211,6 +211,7 @@ async fn run(app: AppHandle, generation: u64) {
                     read(&app, generation, stream).await;
                     tracing::info!("telemetry: the stream ended");
                     crate::nav::on_stream_ended();
+                    crate::overlay_nav::stop(&app);
                     with_live(generation, |live| {
                         live.reducer.as_mut().map(Reducer::disconnected)
                     });

@@ -184,6 +184,9 @@ export function trailOf(atlas: Atlas, sessions: StayView[][]): { node: Node; at:
 
 /** Meters, or kilometers from one on. */
 export const far = (m: number): string => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 99_500 ? 1 : 0)} km`);
+/** The target is nearer than the position is sure: which way it lies, and how
+ *  far, nobody can say. */
+export const closeBy = (way: { distance: number } | null, sure: number | null): boolean => !!way && sure !== null && way.distance < sure;
 /** Minutes and seconds. */
 export function clock(s: number): string {
   const all = Math.round(s);
