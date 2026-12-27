@@ -5,6 +5,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
+import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
 import { dataStore } from "./data.svelte";
 import { refreshPrices } from "./itemCatalog.svelte";
@@ -19,6 +20,11 @@ let _error = $state<{ id: string; message: string } | null>(null);
 /** The build the maps are of. */
 let _from = "";
 let _req = 0;
+
+/** The place last looked at from outside; megabytes, so only that one. */
+let _outside = $state.raw<{ id: string; from: string; outside: Outside } | null>(null);
+let _outsideError = $state("");
+let _outsideReq = 0;
 
 let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
@@ -57,6 +63,10 @@ export const mapStore = {
   place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,
   /** What there is at a place, by UEX; null where UEX has nothing. */
   about: (n: Node): StarServicesView | null => _about.get(n.id) ?? null,
+  outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
+  get outsideError() {
+    return _outsideError;
+  },
   /** The place being read right now. */
   get loading() {
     return _loading;
@@ -151,4 +161,25 @@ export async function loadMap(channel: string, id: string): Promise<void> {
   if (mine !== _req) return;
   _loading = null;
   if (result.status === "error") _error = { id, message: result.error.message };
+}
+
+/** Read what a place looks like from outside, unless it is held. The first
+ *  time in a build this takes some seconds, like a floor plan. */
+export async function loadOutside(channel: string, id: string): Promise<void> {
+  const from = buildOf(channel);
+  const mine = ++_outsideReq;
+  _outsideError = "";
+  if (_outside?.id === id && _outside.from === from) return;
+  _outside = null;
+  // What lies where first: it is what reads the game files, once.
+  const view = await commands.mapOutside(channel, id);
+  if (mine !== _outsideReq) return;
+  const data = view.status === "ok" ? await commands.mapOutsideData(channel, id) : view;
+  if (mine !== _outsideReq) return;
+  if (view.status === "error" || data.status === "error") {
+    _outsideError = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
+    return;
+  }
+  // Raw bytes, whatever the generated type says (`RawBytes`).
+  _outside = { id, from, outside: outsideOf(view.data, data.data as unknown as ArrayBuffer) };
 }

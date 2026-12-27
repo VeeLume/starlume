@@ -9,7 +9,7 @@
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
-  import { choose, focusOf, groupOf, home, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { choose, focusOf, groupOf, home, intoOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
   import { panelOf, search, tipOf, whereabouts, type Fact, type Find } from "$lib/maps/star/panel";
   import { SERVICES, offerOf, service } from "$lib/maps/star/services";
   import type { MapUrl } from "$lib/maps/url";
@@ -19,6 +19,7 @@
   import { watchPlans } from "$lib/state/plans.svelte";
   import Glyph from "./Glyph.svelte";
   import LayerLegend from "./LayerLegend.svelte";
+  import OutsideView from "./OutsideView.svelte";
   import StarPane from "./StarPane.svelte";
   import StarStage from "./StarStage.svelte";
 
@@ -68,7 +69,28 @@
       group: to.group?.nodes.map((n) => n.id).join(",") ?? "",
       for: to.group?.what ?? "",
       kind: same ? kind : "",
+      out: "",
+      sel: "",
     });
+  }
+  /** The place one is around, in 3D over the map. */
+  const outside = $derived.by(() => {
+    const n = v.out ? atlas.nodes.get(sel) : undefined;
+    return n && intoOf(n) === "outside" ? n : null;
+  });
+  const leave = () => url.setMany({ out: "", sel: "" });
+  /** Go inside a place, as far as the app knows it. */
+  function into(n: Node) {
+    const site = mapStore.sites.find((s) => n.maps.includes(s.id));
+    if (intoOf(n) === "outside") {
+      if (n.id !== sel) go(pickOnMap(atlas, at, n, !!trip));
+      url.setMany({ out: "1", sel: "" });
+    } else if (site) onopen(site);
+  }
+  /** On the map a station opens at once; other places once they are picked. */
+  function onmap(n: Node) {
+    if (intoOf(n) === "outside" || (n.id === sel && intoOf(n))) into(n);
+    else go(pickOnMap(atlas, at, n, !!trip));
   }
   const pick = (n: Node, from: string | null) => go(choose(atlas, at, n, from));
 
@@ -83,7 +105,6 @@
     shown.value = on(id) ? shown.value.filter((l) => l !== id) : [...shown.value, id];
   }
 
-  const plans = $derived([...atlas.nodes.values()].filter((n) => n.maps.length));
   const ore = $derived(
     layerStore.ores.find((o) => o.id === miningUi.ore) ?? layerStore.ores.find((o) => o.name === "Laranite") ?? layerStore.ores[0] ?? null,
   );
@@ -98,7 +119,6 @@
       { id: "trip" as const, name: "Your trip", has: !!layerStore.trip },
       { id: "items" as const, name: "Your items", has: layerStore.held.size > 0 },
       { id: "service" as const, name: "Services", has: services.length > 0 },
-      { id: "floors" as const, name: "Floor maps", has: plans.length > 0 },
       { id: "ore" as const, name: "Ore", has: !!ore },
     ].filter((l) => l.has),
   );
@@ -120,7 +140,6 @@
     if (on("items")) for (const [id, h] of layerStore.held) add(id, { layer: "items", count: h.items + h.ships });
     for (const s of lit) for (const n of layerStore.served.get(s) ?? []) add(n.id, { layer: "service", icon: service(s).icon });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
-    if (on("floors")) for (const n of plans) add(n.id, { layer: "floors" });
     if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
     return out;
   });
@@ -149,7 +168,7 @@
     const more = (x: Node): Fact[] => {
       const all = facts(x).filter((f) => x === n || on(f.layer));
       if (x !== n) for (const s of lit) if (servicesAt(x).includes(s)) all.push({ layer: "service", name: service(s).name, small: "", value: "" });
-      if (x.maps.length && on("floors")) all.push({ layer: "floors", name: "Floor map", small: "", value: x.maps.length > 1 ? String(x.maps.length) : "" });
+      if (x.maps.length && x === n) all.push({ layer: "floors", name: "Floor map", small: "", value: x.maps.length > 1 ? String(x.maps.length) : "" });
       if (group?.what && group.nodes.includes(x)) all.push({ layer: "loot", name: group.what, small: "", value: "" });
       return all;
     };
@@ -157,7 +176,7 @@
   };
 
   // ── The panel and the search ──────────────────────────────────────────────
-  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, sites: mapStore.sites, finds: shows, services: servicesAt }));
+  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, finds: shows, services: servicesAt }));
   let stage = $state<StarStage>();
   /** One kind alone; the globe turns to where most of it is. */
   function only(k: OutpostKind) {
@@ -177,7 +196,8 @@
   let find = $state<HTMLDivElement>();
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== "Escape" || (e.target as HTMLElement | null)?.closest("input, [role=menu], [role=listbox]")) return;
-    if (at.sel || at.group) go(upFrom(atlas, at));
+    if (outside) leave();
+    else if (at.sel || at.group) go(upFrom(atlas, at));
   }
   function onfind(e: KeyboardEvent) {
     if (e.key === "Escape") url.set("q", "");
@@ -222,7 +242,7 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} onpick={(n) => go(pickOnMap(atlas, at, n, !!trip))} onenter={(n) => go({ ...home(system), sel: n.id })} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
       <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} />
     {/if}
@@ -236,16 +256,31 @@
       {facts}
       offer={(n) => offerOf(servicesAt(n), mapStore.about(n))}
       {lit}
-      sites={mapStore.sites}
       onpick={(n) => pick(n, panel.key)}
       onfind={(n) => pick(n, null)}
       ongo={go}
       onhop={hop}
       onkind={only}
-      onplan={onopen}
+      oninto={into}
       onsurface={() => panel.body && go({ system, sel: panel.body.id, globe: true, list: "", group: null })}
     />
   </StarStage>
+  {#if outside}
+    {#key outside.id}
+      <OutsideView
+        {url}
+        {channel}
+        {atlas}
+        node={outside}
+        about={{ facts: facts(outside), offer: offerOf(servicesAt(outside), mapStore.about(outside)), lit }}
+        here={mapStore.here}
+        onleave={leave}
+        ongo={go}
+        onpick={(n) => pick(n, null)}
+        {onopen}
+      />
+    {/key}
+  {/if}
 </div>
 
 <style>

@@ -31,6 +31,8 @@ export interface Node {
   refinery: boolean;
   /** Its floor plans. */
   maps: string[];
+  /** One can look around it in 3D. */
+  outside: boolean;
   /** Several places drawn as one. */
   group: Node[] | null;
 }
@@ -73,7 +75,7 @@ const HUE: Record<string, string> = {
 };
 const hueOf = (code: string) => HUE[code.replace(/[a-z]$/, "")] ?? "--hue-sky";
 
-const plain = { outpost: null, point: null, around: null, refinery: false, maps: [], group: null };
+const plain = { outpost: null, point: null, around: null, refinery: false, maps: [], outside: false, group: null };
 
 const bodyNode = (b: StarBody, system: string): Node => ({
   ...plain,
@@ -104,6 +106,7 @@ const placeNode = (p: StarPlace, system: string): Node => ({
   around: p.around,
   refinery: p.refinery,
   maps: p.maps,
+  outside: p.outside,
   group: null,
 });
 

@@ -4,7 +4,9 @@
 //! them from the player's own install, and what there is at a place comes
 //! from UEX's lists on disk, so no command touches the network.
 
-use svc_maps::{PlaceMap, StarMap};
+use std::sync::Arc;
+
+use svc_maps::{Outside, OutsideShape, OutsideSpot, PlaceMap, StarMap};
 use svc_uex::Service;
 use tauri::{AppHandle, Manager};
 
@@ -73,6 +75,88 @@ pub(crate) async fn map_place(
     .await
     .map_err(|e| AppError::Internal(e.to_string()))??;
     Ok(PlaceMap::clone(&map))
+}
+
+/// A place from outside. The shapes themselves are bytes
+/// ([`map_outside_data`]); this says what lies where in them.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutsideView {
+    pub shapes: Vec<OutsideShape>,
+    pub spots: Vec<OutsideSpot>,
+    pub middle: [f32; 3],
+    pub radius: f32,
+}
+
+/// What a star map entry (`place`) looks like from outside. The first look at
+/// one in a build reads the game files for some seconds, shown as an
+/// activity.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_outside(
+    app: AppHandle,
+    channel: String,
+    place: String,
+) -> Result<OutsideView, AppError> {
+    let outside = outside_of(app, channel, place).await?;
+    Ok(OutsideView {
+        shapes: outside.shapes.clone(),
+        spots: outside.spots.clone(),
+        middle: outside.middle,
+        radius: outside.radius,
+    })
+}
+
+/// Bytes the page gets as an `ArrayBuffer`, not as the numbers its
+/// TypeScript type says: ten megabytes of JSON take seconds.
+#[derive(specta::Type)]
+pub struct RawBytes(Vec<u8>);
+impl tauri::ipc::IpcResponse for RawBytes {
+    fn body(self) -> tauri::Result<tauri::ipc::InvokeResponseBody> {
+        Ok(tauri::ipc::InvokeResponseBody::Raw(self.0))
+    }
+}
+
+/// The shapes of [`map_outside`] ([`Outside::data`]).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_outside_data(
+    app: AppHandle,
+    channel: String,
+    place: String,
+) -> Result<RawBytes, AppError> {
+    let outside = outside_of(app, channel, place).await?;
+    Ok(RawBytes(outside.data.clone()))
+}
+
+async fn outside_of(
+    app: AppHandle,
+    channel: String,
+    place: String,
+) -> Result<Arc<Outside>, AppError> {
+    let install = install_for(&app, &channel).await?;
+    let data = app.state::<AppState>().data.clone();
+    let cooked = cooked_for(&app, &channel).await?;
+    let outside = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(held) = data.outside(&install, &place) {
+            return Ok(held);
+        }
+        let map = cooked.star_map().map;
+        let entry = (map.systems.into_iter())
+            .flat_map(|s| s.places)
+            .find(|p| p.id == place);
+        let (name, maps) = entry.map_or((place.clone(), vec![]), |p| (p.name, p.maps));
+        let _activity = Activity::start(
+            &app,
+            ActivityKind::Map,
+            Some(&install.channel_key),
+            format!("Reading {name}"),
+        );
+        data.build_outside(&install, &place, &maps)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(outside)
 }
 
 /// Every body and place of every system.

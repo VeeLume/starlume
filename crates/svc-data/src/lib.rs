@@ -60,6 +60,7 @@ pub mod mining;
 pub mod mission_ships;
 pub mod missions;
 pub mod names;
+pub mod outsides;
 pub mod quality;
 pub mod refining;
 pub mod ships;
@@ -217,7 +218,10 @@ pub struct DataService {
     mission_ships: Mutex<HashMap<String, Arc<MissionShips>>>,
     /// `(build key, place) → its floor plans`, for the places looked at.
     maps: Mutex<HashMap<(String, &'static str), Arc<svc_maps::PlaceMap>>>,
-    /// Held while a map is built: one place at a time.
+    /// `(build key, star map entry) → its outside`: megabytes, so only the
+    /// last one looked at.
+    outside: Mutex<Option<outsides::Held>>,
+    /// Held while a map or an outside is built: one place at a time.
     map_build: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the
@@ -244,6 +248,7 @@ impl DataService {
             loot: Mutex::new(HashMap::new()),
             mission_ships: Mutex::new(HashMap::new()),
             maps: Mutex::new(HashMap::new()),
+            outside: Mutex::new(None),
             map_build: Mutex::new(()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),
@@ -440,6 +445,7 @@ impl DataService {
         self.loot.lock().unwrap().clear();
         self.mission_ships.lock().unwrap().clear();
         self.maps.lock().unwrap().clear();
+        *self.outside.lock().unwrap() = None;
         let mut loaded = self.loaded.lock().unwrap();
         if !loaded.is_empty() {
             tracing::debug!(builds = loaded.len(), "evicting cooked data");
@@ -462,6 +468,7 @@ impl DataService {
                     .remove(&install.build_key());
                 let key = install.build_key();
                 self.maps.lock().unwrap().retain(|(b, _), _| *b != key);
+                (self.outside.lock().unwrap()).take_if(|((b, _), _)| *b == key);
                 remove_dir_if_present(&self.build_dir(install))
             }
             None => {

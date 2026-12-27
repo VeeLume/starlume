@@ -3,7 +3,7 @@ import { atlasOf, gap, gm, nearTo, nearestMarker, restName, shortName, way } fro
 import { LEAST, aroundBody, between, hold, settled, shift, around, under, wholeSystem } from "./camera";
 import { MAP, atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
-import { GROUP, LEAVE, SYSTEM, TRIP, ahead, beside, choose, focusOf, goal, groupOf, home, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
+import { GROUP, LEAVE, SYSTEM, TRIP, ahead, beside, choose, focusOf, goal, groupOf, home, intoFrom, intoOf, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
 import type { Service } from "$lib/bindings";
 import { detailOf, offersOf, panelOf, search, tipOf, type Find } from "./panel";
 import { inShort, offerOf, padsOf } from "./services";
@@ -316,10 +316,24 @@ describe("services", () => {
   });
 });
 
+describe("going into a place", () => {
+  it("leads around a station, and straight to the floor plan of what has no outside yet", () => {
+    const into = (outside: boolean, maps: string[]) => intoOf({ ...node("Harbor"), outside, maps });
+    expect([into(true, []), into(true, ["x"]), into(false, ["x"]), into(false, [])]).toEqual(["outside", "outside", "floors", null]);
+  });
+  it("comes before the zoom ends", () => {
+    for (const [open, most] of [[1, 5], [0.6, 4000], [900, 5400]]) {
+      expect(intoFrom(open, most, false)).toBeLessThan(open * 5);
+      expect(intoFrom(open, most, true)).toBeLessThan(most);
+      expect(intoFrom(open, most, true)).toBeGreaterThan(open);
+    }
+  });
+});
+
 describe("the panel", () => {
   const HAS: Record<string, Service[]> = { Town: ["refuel", "buyShips", "food"], Harbor: ["refuel", "cargo"], Near: ["refinery"] };
   const services = (n: { id: string }) => HAS[n.id] ?? [];
-  const panel = (to: ReturnType<typeof at>, finds: Find[] = []) => panelOf({ atlas, at: to, here: null, trip: null, kind: "", sites: [], finds, services });
+  const panel = (to: ReturnType<typeof at>, finds: Find[] = []) => panelOf({ atlas, at: to, here: null, trip: null, kind: "", finds, services });
   it("lists what a planet has, where one lands first", () => {
     const p = panel(at("Rock"));
     expect(p.sections.map((s) => [s.id, s.rows.map((r) => r.node.id)])).toEqual([

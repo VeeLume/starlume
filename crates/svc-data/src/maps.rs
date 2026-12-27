@@ -45,12 +45,13 @@ fn load(dir: &Path, install: &InstallRef, site: &MapSite) -> Option<PlaceMap> {
     cache::same_build(&snap.meta.build_id, install).then(|| snap.into_index())
 }
 
-/// Delete a build's maps, slimming it to its extract.
+/// Delete a build's maps and outsides, slimming it to its extract.
 pub(crate) fn drop_all(dir: &Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(PREFIX) && name.ends_with(".cook") {
+        let ours = name.starts_with(PREFIX) || name.starts_with(crate::outsides::PREFIX);
+        if ours && name.ends_with(".cook") {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -159,7 +160,12 @@ mod tests {
     #[test]
     fn slimming_a_build_drops_its_maps_alone() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["map-checkmate.cook", "loot.cook", "extract.snap"] {
+        for name in [
+            "map-checkmate.cook",
+            "outside-x.cook",
+            "loot.cook",
+            "extract.snap",
+        ] {
             std::fs::write(dir.path().join(name), "x").unwrap();
         }
         drop_all(dir.path());

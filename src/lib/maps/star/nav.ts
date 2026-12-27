@@ -194,6 +194,17 @@ export function ahead(atlas: Atlas, at: At, now: View, size: Size, on: Node | nu
   return { planet, from: globe ? 1500 : aroundBody(s, planet, size, false).s * ENTER, globe };
 }
 
+/** What one gets to by going into a place: its outside in 3D, or straight
+ *  its floor plan; `null`: the map ends there. */
+export function intoOf(n: Node): "outside" | "floors" | null {
+  if (n.group) return null;
+  if (n.outside) return "outside";
+  return n.maps.length ? "floors" : null;
+}
+/** From which zoom on one goes into the place one is zooming in on. `open`:
+ *  the zoom the view opened with, `most`: as close as it goes. */
+export const intoFrom = (open: number, most: number, system: boolean): number => (system ? Math.min(open * 8, most * 0.9) : open * 2.2);
+
 /** The planet or moon before and after in its row. */
 export function beside(s: System, body: Node): [Node, Node] | null {
   const planet = body.up && s.nodes.get(body.up);

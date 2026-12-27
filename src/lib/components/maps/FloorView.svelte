@@ -115,7 +115,7 @@
 
 <div class="frame">
   {#if map}
-    <FloorStage {map} {floor} {spots} sel={v.sel} type={v.type} {inset} {blocked} onpick={pick}>
+    <FloorStage {map} {floor} {spots} sel={v.sel} type={v.type} {inset} {blocked} onpick={pick} onup={from.go}>
       {#if many}
         <div class="floors" data-panel role="group" aria-label="Floor">
           {#each floors as f, i (f.index)}

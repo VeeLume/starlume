@@ -9,7 +9,8 @@
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import FloorView from "$lib/components/maps/FloorView.svelte";
   import StarView from "$lib/components/maps/StarView.svelte";
-  import { upOf } from "$lib/maps/star/atlas";
+  import { shortName, upOf } from "$lib/maps/star/atlas";
+  import { intoOf } from "$lib/maps/star/nav";
   import { createMapUrl } from "$lib/maps/url";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { loadAtlas, loadMapSites, mapStore } from "$lib/state/maps.svelte";
@@ -43,17 +44,18 @@
     site?.system ?? atlas?.nodes.get(v.place || v.group.split(",")[0])?.system ?? (atlas?.systems.has(v.in) ? v.in : (mapStore.here?.system ?? systems[0]?.name ?? "")),
   );
 
-  const nowhere = { q: "", place: "", deep: "", list: "", group: "", for: "", kind: "", at: "", floor: "", type: "", sel: "" };
+  const nowhere = { q: "", place: "", deep: "", list: "", group: "", for: "", kind: "", out: "", at: "", floor: "", type: "", sel: "" };
   const goSystem = (name: string) => url.setMany({ ...nowhere, in: name });
   const openSite = (s: MapSiteView) => url.setMany({ ...nowhere, in: s.system, at: s.id });
-  /** From a floor plan back to its place on the star map. */
+  /** From a floor plan back to its place: around it, else on the star map. */
   const from = $derived.by(() => {
     if (!site) return null;
     const node = [...(atlas?.nodes.values() ?? [])].find((n) => n.maps.includes(site.id));
     const { system, id } = site;
+    const outside = !!node && intoOf(node) === "outside";
     return {
-      name: (node && atlas && upOf(atlas, node)?.name) || system,
-      go: () => id && url.setMany({ ...nowhere, in: system, place: node?.id ?? "" }),
+      name: (node && atlas && (outside ? shortName(node) : upOf(atlas, node)?.name)) || system,
+      go: () => id && url.setMany({ ...nowhere, in: system, place: node?.id ?? "", ...(outside ? { out: "1", sel: id } : {}) }),
     };
   });
 </script>

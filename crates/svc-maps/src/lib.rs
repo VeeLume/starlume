@@ -19,13 +19,14 @@
 //! | ground, walls, things, labels of a floor | `draw` |
 //! | flat shapes: join, cut, grow, distances | `geom` |
 //!
-//! `star` is the map above all that: the systems with their bodies and the
+//! `outside` is the same place seen from around it, in 3D. `star` is the map above all that: the systems with their bodies and the
 //! places to go to, each with the floor plans it has.
 
 mod draw;
 mod floors;
 mod geom;
 mod model;
+mod outside;
 mod places;
 mod site;
 mod sites;
@@ -41,6 +42,9 @@ use sc_holotable::locations::{InteriorRoot, LocationInterior};
 pub use model::{
     Door, DoorNeed, Floor, Level, Line, Outline, Place, PlaceKind, PlaceMap, Room, Shape, Stairs,
     Thing, ThingKind, size,
+};
+pub use outside::{
+    OUTSIDE_REV, Outside, OutsideShape, OutsideSpot, SpotKind, SpotSize, build_outside,
 };
 pub use sites::{MapSite, SITES, Source, site};
 pub use star::{
@@ -62,19 +66,22 @@ const LEAST: f64 = 5.0;
 /// their origin. Blocking, some seconds long, on half the processor's cores:
 /// the game may be running.
 pub fn build(assets: &AssetSource, roots: &[InteriorRoot], reach: f64) -> anyhow::Result<PlaceMap> {
+    let interior = LocationInterior::read(assets, roots, reach).context("reading the place")?;
+    on_half_the_cores(|| plan(interior, assets))
+}
+
+/// Do `work` on half the processor's cores: the game may be running.
+fn on_half_the_cores<T: Send>(work: impl FnOnce() -> T + Send) -> anyhow::Result<T> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads((cores / 2).max(1))
         .thread_name(|i| format!("starlume-maps-{i}"))
         .build()
         .context("starting the map builder's threads")?;
-    let interior = LocationInterior::read(assets, roots, reach).context("reading the place")?;
     // Shapes nobody has seen yet can break a rule: that costs this map, not
     // the app.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        pool.install(|| plan(interior, assets))
-    }))
-    .map_err(|_| anyhow!("the map builder failed on this place"))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool.install(work)))
+        .map_err(|_| anyhow!("the map builder failed on this place"))
 }
 
 fn plan(interior: LocationInterior, assets: &AssetSource) -> PlaceMap {
