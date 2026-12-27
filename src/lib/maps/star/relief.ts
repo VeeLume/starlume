@@ -112,7 +112,9 @@ vec3 inked(vec3 n, vec3 rough, float rise, vec4 tint, vec3 middle, float r) {
   float lit = dot(rough, sun) - dot(n, sun);
   // Where the colours are not known, higher ground is lighter.
   float tone = known > 0.5 ? 0.78 + 0.12 * rise + 0.8 * lit : 0.2 + 0.36 * rise + 0.62 * lit;
-  vec3 soil = known > 0.5 ? mix(min(tint.rgb * gain, vec3(1.0)), sea, smoothstep(0.0, 1.0, tint.a)) : land;
+  // Lighter, but no other colour: as far as its strongest part goes.
+  vec3 lighter = tint.rgb * min(gain, 1.0 / max(max(tint.r, max(tint.g, tint.b)), 0.01));
+  vec3 soil = known > 0.5 ? mix(lighter, sea, smoothstep(0.0, 1.0, tint.a)) : land;
   vec3 ink = mix(dark, soil, clamp(tone, 0.05, 1.0));
   ink = mix(ink, bright, clamp(tone - 1.0, 0.0, 0.4));
   // A ball is darker towards its edge.
@@ -125,17 +127,19 @@ vec3 inked(vec3 n, vec3 rough, float rise, vec4 tint, vec3 middle, float r) {
 /** What `inked` needs to know of a body, by its uniforms' names; `r`: its
  *  radius in the picture, px. */
 export function soilOf(relief: Pick<Relief, "steep" | "gain" | "frozen" | "tinted">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks) {
+  // Close to the ground there is no ball to be seen any more.
+  const round_ = 1 - ramp(Math.log(r), Math.log(2500), Math.log(20000));
   return {
     // A flat moon shows its hills, a rough planet is not all noise.
     raise: clamp(0.3 / relief.steep, 2, 16),
     dark: rgb(inks.clear(100, "--bg-sunk")),
     land: rgb(inks.dim(100, hue, strong)),
     sea: rgb(relief.frozen ? inks.dim(88, "--hue-sky", 14) : inks.dim(44, "--hue-sky", 70)),
-    gain: relief.gain,
+    // A dark ball is hard to see; the ground itself may be darker.
+    gain: 1 + (relief.gain - 1) * (0.5 + 0.5 * round_),
     known: relief.tinted ? 1 : 0,
     bright: rgb(inks.clear(100, "--text-strong")),
-    // Close to the ground there is no ball to be seen any more.
-    round_: 1 - ramp(Math.log(r), Math.log(2500), Math.log(20000)),
+    round_,
   };
 }
 

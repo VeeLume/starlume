@@ -124,6 +124,20 @@ export function settled(v: View, was: number, open: number): View {
 /** A system zooms out to this part of the view that shows all of it. */
 export const LEAST = 0.7;
 
+/** A globe turned by dragging (px) about its own middle, wherever that is in
+ *  the picture: close to it slower, or the ground would run away. */
+export function rolled(v: View, dx: number, dy: number, body: { pos: Vec; radius: number }): View {
+  const r = body.radius / 1e6;
+  const [right, up, away] = axesOf(v);
+  const off = sub(v.c, body.pos);
+  const own = [dot(off, right), dot(off, up), dot(off, away)];
+  // The ground in the middle goes a bit faster than the cursor.
+  const high = Math.max(EYE / v.s - own[2] - r, 0);
+  const k = Math.min(0.3, (1.3 * high) / EYE / r / RAD);
+  const to = { ...v, yaw: v.yaw + dx * k, pitch: clamp(v.pitch + dy * k * 0.85, -85, 90) };
+  const [r2, u2, a2] = axesOf(to);
+  return { ...to, c: add(add(add(body.pos, r2, own[0]), u2, own[1]), a2, own[2]) };
+}
 /** Moved by pixels in the picture's own plane, for a globe: it has no plane
  *  to hold on to. Never so far from `mid` that it is gone. */
 export function shift(v: View, dx: number, dy: number, mid: Vec, far: number): View {

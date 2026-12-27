@@ -12,7 +12,7 @@
   import { near as nearMark, nearest, scale, whole as wholePlace, type Outside, type OutsideMark } from "$lib/maps/outside/model";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
-  import { EYE, LEAST, around, between, hold, homed, inSight, onto, scaleOf, seenFrom, settled, shift, under, type View } from "$lib/maps/star/camera";
+  import { EYE, LEAST, around, between, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, under, type View } from "$lib/maps/star/camera";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import { inPlace, into as within, outOf, type Frame, type Land } from "$lib/maps/star/land";
   import type { Mark } from "$lib/maps/star/layers";
@@ -21,7 +21,7 @@
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
   import { ReliefPainter, gainOf, soilOf, type Relief } from "$lib/maps/star/relief";
   import { paintSky, strongOf } from "$lib/maps/star/sky";
-  import { axesAt, ballUnder, closeness, footOf, groundUnder, heldBy, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, standAs, stood, turnedBy, viewOf, type Stand } from "$lib/maps/star/stand";
+  import { REST, above, axesAt, ballUnder, closeness, footOf, groundUnder, heldBy, inHand, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, standAs, stood, turnedBy, viewOf, type Stand } from "$lib/maps/star/stand";
   import { add, clamp, len, ramp, sub, type Vec } from "$lib/maps/star/vec";
   import Glyph from "./Glyph.svelte";
   import LayerTag from "./LayerTag.svelte";
@@ -221,9 +221,12 @@
   export function turnToMost(offs: Vec[]) {
     if (view && offs.length) fly(turnedTo(view, sideWithMost(offs)), 600);
   }
-  const flat = $derived(stand ? stand.pitch > 80 : !!view && view.pitch > 80);
+  const flat = $derived(stand ? inHand(stand, null).pitch > 80 : !!view && view.pitch > 80);
   function fromAbove() {
-    if (stand) glideTo({ ...stand, pitch: flat ? 28 : 89 }, 400);
+    if (stand) {
+      stand = inHand(stand, landAt);
+      glideTo({ ...stand, pitch: flat ? REST : 89, slip: 0 }, 400);
+    }
     else if (view) fly({ ...view, pitch: flat ? 52 : 90 }, 400);
   }
 
@@ -437,7 +440,7 @@
     cancelAnimationFrame(flight);
     const now = local(e);
     // From this far it is still the globe one turns.
-    if (stand && lean(stand) === 0 && risen(stand).s < goal(atlas, at, view, size).s * 4) handBack();
+    if (stand && lean(stand) === 0) handBack();
     if (stand) {
       bound = false;
       owed = 0;
@@ -452,20 +455,24 @@
     drag.now = local(e);
     drag.by = [dx, dy];
     if (!moved && Math.hypot(dx, dy) < 5) return;
-    if (!moved) el?.setPointerCapture(e.pointerId);
+    if (!moved) {
+      el?.setPointerCapture(e.pointerId);
+      if (drag.at && stand) drag.at = inHand(stand, landAt);
+    }
     moved = true;
     if (drag.at && stand) {
       let to = drag.moves ? movedBy(drag.at, dx, dy, landAt) : turnedBy(drag.at, dx, dy, 4);
       if (drag.moves) {
-        to = follow(to);
+        to = follow(to, true);
         // The ground bends: it goes on from here.
         drag = { ...drag, x: e.clientX, y: e.clientY, by: [0, 0], at: to };
       }
-      return put({ ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) });
+      return put(above({ ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) }, landAt));
     }
     const { from, spot, moves } = drag;
     if (moves && focus && globe) view = shift(from, dx, dy, focus.body.pos, focus.body.radius / 1e6);
     else if (moves) view = held(view, spot, drag.now);
+    else if (focus && globe) view = rolled(from, dx, dy, focus.body);
     else view = { ...view, yaw: from.yaw + dx * 0.3, pitch: clamp(from.pitch + dy * 0.25, focus ? -85 : 6, 90) };
   }
   function up() {
@@ -535,7 +542,7 @@
   /** The place is this large in the picture, px. */
   const wide = $derived(stand && built ? sizeOf(stand, built) : 0);
   const shown = $derived(built && landAt ? ramp(wide, 60, 130) : 0);
-  const near3d = $derived(stand ? { id: standsAt, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: stand.node ? 1 - ramp(lean(stand), 0.25, 0.6) : 1 } : null);
+  const near3d = $derived(stand ? { id: standsAt, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: stand.node ? ramp(EYE / stand.s, 15_000, 40_000) : 1 } : null);
   const scene = $derived(
     view && w && h && system.nodes.size
       ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, blocked, edge, sides, corners, down: near3d })
@@ -641,16 +648,16 @@
   function restOf(d: Stand, keep: boolean): Stand {
     const free = { w: size.w, h };
     const o = d.node ? built : null;
-    if (!o || !landAt) return { ...d, c: [0, 0, 0], s: Math.min(restScale(d), widest(d)), pitch: Math.max(28, leastPitch({ ...d, c: [0, 0, 0] }, landAt)) };
+    if (!o || !landAt) return { ...d, c: [0, 0, 0], s: Math.min(restScale(d), widest(d)), pitch: Math.max(REST, leastPitch({ ...d, c: [0, 0, 0] }, landAt)), slip: 0 };
     const to = standAs(d, o.stands, wholePlace(o, free), h, keep);
     return { ...to, pitch: Math.max(to.pitch, leastPitch(to, landAt)) };
   }
-  /** Bare ground is come as close to as a place this large, m: closer by
-   *  there is nothing more to see. */
-  const BARE = 900;
+  /** As close as one comes to bare ground, m: closer by there is nothing more
+   *  to see. */
+  const BARE = 400;
   /** As close as one gets, px per m; where the ground is still being read
    *  only as far as the globe's looks like some. */
-  const widest = (d: Stand) => (landAt ? scale({ ...wholePlace(placeOf(d), size), d: nearest(d.node ? placeOf(d) : { ...placeOf(d), radius: BARE }) }, h) : (EYE * 12) / (d.body.radius * 1000));
+  const widest = (d: Stand) => (landAt ? scale({ ...wholePlace(placeOf(d), size), d: d.node ? nearest(placeOf(d)) : BARE }, h) : (EYE * 12) / (d.body.radius * 1000));
   const restScale = (d: Stand) => scale(wholePlace(placeOf(d), { w: size.w, h }), h);
 
   function put(d: Stand) {
@@ -676,7 +683,7 @@
   }
   /** Moving over the ground, the spot one is at comes along; far enough from
    *  a place one is no longer there. */
-  function follow(d: Stand): Stand {
+  function follow(d: Stand, along = false): Stand {
     if (d.node) {
       const { middle, radius } = placeOf(d);
       if (len(sub(d.c, middle)) < Math.max(radius * 2.5, 700 / d.s)) return d;
@@ -685,7 +692,7 @@
         onaway();
       }
     }
-    return heldBy(d, null, footOf(d, landAt));
+    return heldBy(d, null, footOf(d, landAt), along);
   }
   function handBack() {
     if (stand) view = risen(stand);
@@ -782,6 +789,11 @@
     put(closeTo(all, way));
     glideTo(all, 900);
   }
+  // Read anew around where one is by now, it is finer, and so higher here and
+  // there than it was.
+  $effect(() => {
+    if (landAt) untrack(() => stand && put(above(stand, landAt)));
+  });
   // The ground is read, then its buildings: on to all of it, if that is where
   // one was going. One that turns out to stand on none is not for this map.
   $effect(() => {
@@ -878,9 +890,9 @@
         return handBack();
       }
     }
-    put({ ...d, pitch: Math.max(d.pitch, lean(d) > 0.6 ? leastPitch(d, landAt) : 0) });
-    if (drag?.at) drag = { ...drag, x: drag.x + drag.by[0], y: drag.y + drag.by[1], by: [0, 0], at: stand! };
-    // From high up it is still the globe that is seen, which would turn.
+    put(above(d, landAt));
+    if (drag?.at) drag = { ...drag, x: drag.x + drag.by[0], y: drag.y + drag.by[1], by: [0, 0], at: inHand(stand!, landAt) };
+    // Higher up it is still partly the globe that is seen, which would turn.
     if (k > 1 && !drag && !d.node && lean(d) === 1) stand = follow(stand!);
     if (k > 1 && !inside && d.node && s > rest * 0.12) oninto(d.node);
     else if (k < 1 && inside && !away && s < rest * 0.07) {

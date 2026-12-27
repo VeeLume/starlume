@@ -3,8 +3,8 @@ import { atlas, node } from "./fixture";
 import { EYE, aroundBody, axesOf, facing, seenFrom, type View } from "./camera";
 import { groundAt, inPlace, into, landOf, onBody, outOf, type Land } from "./land";
 import { standsOn } from "./nav";
-import { axesAt, ballUnder, closeness, compass, groundUnder, heldBy, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, stood, turnedBy, viewOf, type Stand } from "./stand";
-import { add, dot, len, sub, unit, type Vec } from "./vec";
+import { above, axesAt, ballUnder, closeness, compass, groundUnder, heldBy, inHand, lean, leastPitch, movedBy, nearer, onTheWay, risen, seenIn, stood, turnedBy, viewOf, type Stand } from "./stand";
+import { RAD, add, dot, len, sub, unit, type Vec } from "./vec";
 
 const size = { w: 1100, h: 900 };
 /** A body of 1000 km with a place at 40 degrees north. */
@@ -40,23 +40,31 @@ describe("down at a place", () => {
     const s = closeness(down, globe.s, 1.5);
     expect(risen({ ...down, c: [0, 0, 0], s }).s / globe.s).toBeCloseTo(1.5, 6);
   });
-  it("is one way down: small steps of the zoom are small steps of the picture", () => {
-    let d = down;
+  it("does not turn by zooming, wherever one goes down", () => {
+    for (const spot of [at, ballUnder(globe, body, 180, -90)!, ballUnder(globe, body, -120, 160)!]) {
+      let d = stood(globe, null, body, spot);
+      const was = axesAt(d);
+      while (EYE / d.s > 300) {
+        d = nearer(d, d.s * 1.05, sub(add(spot, compass(spot)[0], 50), d.at));
+        // The spot one is held by comes along.
+        if (lean(d) === 1) d = heldBy(d, null, add([0, 0, 0], unit(add(d.at, d.c)), len(at)));
+        for (const [i, a] of axesAt(d).entries()) expect(dot(a, was[i])).toBeCloseTo(1, 4);
+      }
+      expect(lean(d)).toBe(1);
+    }
+  });
+  it("comes back to the globe as it was, a little with every step", () => {
+    let d = turnedBy(inHand({ ...down, c: [0, 0, 0], s: EYE / 3000 }, null), 200, -220, 4);
     let was = axesAt(d);
     let most = 0;
-    while (EYE / d.s > 300) {
-      d = nearer(d, d.s * 1.05, [0, 0, 0]);
+    while (EYE / d.s < 6_000_000) {
+      d = nearer(d, d.s / 1.05, [0, 0, 0]);
       const now = axesAt(d);
-      most = Math.max(most, ...now.map((a, i) => (Math.acos(Math.min(1, dot(a, was[i]))) * 180) / Math.PI));
+      most = Math.max(most, ...now.map((a, i) => Math.acos(Math.min(1, dot(a, was[i]))) / RAD));
       was = now;
     }
-    expect(most).toBeLessThan(2);
-    // And at the end one looks from the side, the horizon level.
-    const [east, north, up] = compass(at);
-    expect((Math.asin(-dot(was[2], up)) * 180) / Math.PI).toBeCloseTo(28, 5);
-    expect(dot(was[0], up)).toBeCloseTo(0, 6);
-    // North is still about up, as on the globe.
-    expect(dot(was[2], north)).toBeGreaterThan(Math.abs(dot(was[2], east)));
+    expect(most).toBeLessThan(7);
+    for (const [i, a] of axesOf(globe).entries()) expect(dot(a, was[i])).toBeCloseTo(1, 6);
   });
   it("comes back up the same way", () => {
     let d = down;
@@ -95,15 +103,77 @@ describe("down at a place", () => {
     const d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 10, pitch: 28 };
     const to = turnedBy(d, 100, -200, 4);
     expect([to.yaw, to.pitch, to.from]).toEqual([40, 4, d.from]);
+    expect(inHand(d, null)).toBe(d);
     expect(lean(d)).toBe(1);
   });
+  it("is taken in hand halfway to the globe without a jump, and turns evenly", () => {
+    for (const far of [600_000, 118_000, 40_000, 12_000]) {
+      // Zoomed in on beside the middle: it is seen from a slant.
+      const spot = ballUnder(globe, body, 180, -90)!;
+      let d = stood(globe, null, body, spot);
+      d = nearer(d, EYE / far, [0, 0, 0]);
+      const held = inHand(d, null);
+      const p = add(spot, compass(spot)[0], far / 20);
+      const [a, b] = [seenIn(d, sub(p, d.at))!, seenIn(held, sub(p, held.at))!];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(0.01);
+      expect(lean(held)).toBe(1);
+      // What is in the middle stays there, and every pixel does as much.
+      const way = (dx: number, dy: number) => axesAt(turnedBy(held, dx, dy, 4));
+      let last = way(0, 0);
+      for (let i = 1; i <= 200; i++) {
+        const next = way(i * 2, -i);
+        const by = Math.acos(Math.min(1, dot(next[2], last[2]))) / RAD;
+        expect(by).toBeLessThan(1);
+        last = next;
+      }
+      const done = turnedBy(held, 400, -200, 4);
+      expect(seenIn(done, held.c)).toMatchObject({ x: expect.closeTo(0, 3), y: expect.closeTo(0, 3) });
+      // The horizon is level then.
+      expect(dot(axesAt(done)[0], unit(done.at))).toBeCloseTo(0, 6);
+      // Farther off it is the globe again as it was.
+      expect(lean({ ...done, s: EYE / 9_000_000 })).toBe(0);
+    }
+  });
+  it("never sees the ground from below", () => {
+    const land = landOf(packed())!;
+    const [, , up] = compass(land.at);
+    for (const yaw of [0, 90, 200]) {
+      const under: Stand = { ...down, at: land.at, c: add([0, 0, 0], up, -900), s: EYE / 400, yaw, pitch: 4 };
+      const d = above(under, land);
+      const eye = add(add(d.at, d.c), axesAt(d)[2], -EYE / d.s);
+      const q = into(land, eye, [0, 0, 0]);
+      expect(q[2]).toBeGreaterThan(groundAt(land, q[0], q[1])[2]);
+      expect(len(sub(above(d, land).c, d.c))).toBeLessThan(1);
+    }
+  });
+  it("turns about the ground, not a point above or below it", () => {
+    const land = landOf(packed())!;
+    const [, , up] = compass(land.at);
+    const d: Stand = { ...down, node: null, at: land.at, c: add([0, 0, 0], up, 300), s: EYE / 2000, yaw: 30, pitch: 40 };
+    const held = inHand(d, land);
+    const q = into(land, add(held.at, held.c), [0, 0, 0]);
+    expect(Math.abs(q[2] - groundAt(land, q[0], q[1])[2])).toBeLessThan(25);
+    const p = add(land.at, [400, 200, 100]);
+    const [a, b] = [seenIn(d, sub(p, d.at))!, seenIn(held, sub(p, held.at))!];
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(4);
+  });
+  it("rises over a hill slowly as one turns to it", () => {
+    const land = landOf(packed())!;
+    let last: number | null = null;
+    for (let yaw = 0; yaw <= 360; yaw += 1) {
+      const least = leastPitch({ ...down, at: land.at, c: [0, 0, 0], s: EYE / 2000, yaw }, land);
+      if (last !== null) expect(Math.abs(least - last)).toBeLessThan(3);
+      last = least;
+    }
+  });
   it("moves over the ground, which stays as high", () => {
-    let d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 0, pitch: 28 };
+    let d: Stand = { ...down, s: EYE / 2000, c: [0, 0, 0], yaw: 0, pitch: 28, slip: 0 };
     const p = seenIn(movedBy(d, 60, 0, null), [0, 0, 0])!;
     expect([p.x, p.y]).toEqual([expect.closeTo(60, 1), expect.closeTo(0, 1)]);
     // Pulled down, one gets ahead: north here.
     expect(dot(movedBy(d, 0, 100, null).c, compass(at)[1])).toBeGreaterThan(70);
-    for (let i = 0; i < 400; i++) d = heldBy(movedBy(d, 0, 400, null), null, add(d.at, movedBy(d, 0, 400, null).c));
+    for (let i = 0; i < 400; i++) d = heldBy(movedBy(d, 0, 400, null), null, add(d.at, movedBy(d, 0, 400, null).c), true);
+    expect(d.pitch).toBe(28);
     expect(len(d.at)).toBeCloseTo(len(at), 3);
     expect(d.at[2]).toBeGreaterThan(at[2] + 50_000);
   });

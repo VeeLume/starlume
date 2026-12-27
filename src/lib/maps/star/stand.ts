@@ -1,8 +1,7 @@
 // Down on a planet or moon, at a place or anywhere else. It is the globe's own picture that
 // goes on: the same eye, but looking at the ground instead of the body's
-// middle, so one can come as close as one likes. The way down also leans over
-// from straight above to the side, and by the zoom alone: the way back up is
-// the same one.
+// middle, so one can come as close as one likes. Zooming never turns it: that
+// is for dragging. Only far up the globe's own way to be seen comes back.
 
 import { scale, type Orbit } from "$lib/maps/outside/model";
 import type { Node } from "./atlas";
@@ -24,6 +23,12 @@ export interface Stand {
    *  down, 90 is straight. */
   yaw: number;
   pitch: number;
+  /** How far the horizon slants, degrees: a globe is seen from any side, and
+   *  the ground under it then as well, until one turns. */
+  slip: number;
+  /** From this far (m) on one looks that way; farther off the globe's own way
+   *  comes back. */
+  low: number;
   /** How the globe is turned, which is how it is seen from far. */
   from: { yaw: number; pitch: number };
 }
@@ -38,13 +43,14 @@ export function compass(at: Vec): Axes {
   return [east, cross(up, east), up];
 }
 /** Right, up and away of the picture when one looks that way. */
-function looking(at: Vec, yaw: number, pitch: number): Axes {
+function looking(at: Vec, yaw: number, pitch: number, slip = 0): Axes {
   const [east, north, up] = compass(at);
   const [cy, sy, cp, sp] = [Math.cos(yaw * RAD), Math.sin(yaw * RAD), Math.cos(pitch * RAD), Math.sin(pitch * RAD)];
   const ahead = add(add([0, 0, 0], north, cy), east, sy);
   const right = add(add([0, 0, 0], east, cy), north, -sy);
-  const away = add(add([0, 0, 0], ahead, cp), up, -sp);
-  return [right, cross(right, away), away];
+  const side = slip ? add(add([0, 0, 0], right, Math.cos(slip * RAD)), up, Math.sin(slip * RAD)) : right;
+  const away = add(add([0, 0, 0], ahead, cp), cross(side, ahead), -sp);
+  return [side, cross(side, away), away];
 }
 /** The compass direction that is up in a picture. */
 function heading(at: Vec, up: Vec): number {
@@ -66,30 +72,37 @@ function turned(a: Axes, b: Axes, u: number): Axes {
   return a.map((v) => add(add(add([0, 0, 0], v, c), cross(k, v), s), k, dot(k, v) * (1 - c))) as Axes;
 }
 
-/** One starts to lean over from this part of the body's radius, and is done
- *  this far from the ground (m). */
-const HIGH = 1 / 8;
-const LOW = 5000;
-/** How far one has leaned over, 0 to 1. */
-export function lean({ s, body }: Pick<Stand, "s" | "body">): number {
-  const far = Math.log(EYE / s);
-  const u = 1 - ramp(far, Math.log(LOW), Math.log(Math.max(body.radius * 1000 * HIGH, LOW * 4)));
+/** From this part of a body's radius on it is the ground one looks at, and no
+ *  globe any more. */
+const LOW = 0.3;
+const lowOf = (body: Node) => body.radius * 1000 * LOW;
+/** Whose way to look counts: 0 the globe's, 1 one's own. */
+export function lean({ s, low }: Pick<Stand, "s" | "low">): number {
+  const u = 1 - ramp(Math.log(EYE / s), Math.log(low), Math.log(low * 4));
   return u * u * (3 - 2 * u);
+}
+/** How one looks, as seen from a spot of the ground. */
+function pose(at: Vec, [right, , away]: Axes): Pick<Stand, "yaw" | "pitch" | "slip"> {
+  const up = unit(at);
+  const ahead = unit(cross(up, right));
+  const pitch = Math.atan2(-dot(away, cross(right, ahead)), dot(away, ahead)) / RAD;
+  return { yaw: heading(at, ahead), pitch, slip: Math.asin(clamp(dot(right, up), -1, 1)) / RAD };
 }
 
 export const axesAt = (d: Stand): Axes => {
   const u = lean(d);
-  return turned(axesOf(d.from), looking(d.at, d.yaw, d.pitch), u);
+  return turned(axesOf(d.from), looking(d.at, d.yaw, d.pitch, d.slip), u);
 };
 /** Where the eye is, m from the place. */
 const eyeOf = (d: Stand, away: Vec): Vec => add(d.c, away, -EYE / d.s);
 
 /** The globe's picture, taken over for a place on it: nothing moves. */
 export function stood(v: View, node: Node | null, body: Node, at: Vec): Stand {
-  const [, up, away] = axesOf(v);
+  const axes = axesOf(v);
+  const away = axes[2];
   const eye = sub(add([0, 0, 0], sub(add(v.c, away, -EYE / v.s), body.pos), 1e9), at);
   const deep = Math.max(-dot(eye, away), 1);
-  return { node, body, at, c: add(eye, away, deep), s: EYE / deep, yaw: heading(at, up), pitch: REST, from: { yaw: v.yaw, pitch: v.pitch } };
+  return { node, body, at, c: add(eye, away, deep), s: EYE / deep, ...pose(at, axes), low: lowOf(body), from: { yaw: v.yaw, pitch: v.pitch } };
 }
 /** The spot of a globe under a point of the picture, m from its middle. */
 export function ballUnder(v: View, body: Node, x: number, y: number): Vec | null {
@@ -100,16 +113,47 @@ export function ballUnder(v: View, body: Node, x: number, y: number): Vec | null
   const root = b * b - dot(eye, eye) + (body.radius * 1000) ** 2;
   return root > 0 ? add(eye, way, -b - Math.sqrt(root)) : null;
 }
-/** The same picture, held by another spot of the body. */
-export function heldBy(d: Stand, node: Node | null, at: Vec): Stand {
+/** The same picture, held by another spot of the body. `along`: one has moved
+ *  there and looks at it as at the last, with the ground under one bent. */
+export function heldBy(d: Stand, node: Node | null, at: Vec, along = false): Stand {
   const c = sub(add(d.at, d.c), at);
-  const ahead = looking(d.at, d.yaw, 0)[2];
+  const look = along ? { yaw: heading(at, looking(d.at, d.yaw, 0)[2]) } : pose(at, looking(d.at, d.yaw, d.pitch, d.slip));
   const [was, now] = [unit(d.at), unit(at)];
   const turn = (Math.atan2(now[1], now[0]) - Math.atan2(was[1], was[0])) / RAD;
   const rise = (Math.asin(clamp(now[2], -1, 1)) - Math.asin(clamp(was[2], -1, 1))) / RAD;
   // The globe is turned along, so from far this spot is seen like the last.
   const from = { yaw: d.from.yaw - turn, pitch: clamp(d.from.pitch + rise, -89, 90) };
-  return { ...d, node, at, c, yaw: heading(at, ahead), from };
+  return { ...d, ...look, node, at, c, from };
+}
+/** The same picture, taken in hand: from here on `yaw` and `pitch` are how one
+ *  looks, about the ground in the middle of the picture. Halfway to a globe
+ *  they are only a part of it, and turning them moves it any which way. */
+export function inHand(d: Stand, land: Land | null): Stand {
+  const settled = lean(d) === 1;
+  if (settled && !land) return d;
+  const axes = axesAt(d);
+  const away = axes[2];
+  const spot = add(d.at, d.c);
+  const eye = add(spot, away, -EYE / d.s);
+  // What one looks at may be off the ground, as the globe's middle was.
+  let deep = 0;
+  const ground = land && groundUnder(d, land, 0, 0);
+  if (ground && Math.abs(len(footOf({ at: d.at, c: ground }, land)) - len(add(d.at, ground))) < (0.01 * EYE) / d.s) deep = dot(sub(add(d.at, ground), eye), away);
+  else if (-dot(away, unit(spot)) > 0.35) {
+    const b = dot(eye, away);
+    const root = b * b - dot(eye, eye) + len(footOf(d, land)) ** 2;
+    if (root > 0) deep = -b - Math.sqrt(root);
+  }
+  // Over the next hill lies another country.
+  const near = (deep * d.s) / EYE;
+  let to = d;
+  if (near > 0.2 && near < 5) {
+    const p = add(eye, away, deep);
+    to = { ...(d.node ? d : heldBy(d, null, p)), s: EYE / deep };
+    to = { ...to, c: sub(p, to.at) };
+  }
+  if (settled) return to;
+  return { ...to, ...pose(to.at, axes), low: Math.max(lowOf(d.body), EYE / to.s) };
 }
 /** And handed back, as far as it looks like a globe does. */
 export function risen(d: Stand): View {
@@ -176,14 +220,10 @@ export function nearer(d: Stand, s: number, aim: Vec | null): Stand {
   const [right, up, away] = axesAt(next);
   return { ...next, c: add(add(add(aim, right, -q.x * k), up, -q.y * k), away, -deep) };
 }
-/** Turned by dragging (px). From far that turns the globe, but never so that
- *  the place is at its edge. */
+/** Turned by dragging (px) what one has in hand, about what one looks at. A
+ *  slant is gone after a while. */
 export function turnedBy(d: Stand, dx: number, dy: number, least: number): Stand {
-  const u = 1 - lean(d);
-  const globe = { yaw: d.from.yaw + dx * 0.3 * u, pitch: clamp(d.from.pitch + dy * 0.25 * u, -89, 90) };
-  const away = axesOf(globe)[2];
-  const sees = u < 0.01 || -dot(away, unit(d.at)) > 0.5;
-  return { ...d, yaw: d.yaw + dx * 0.3 * (1 - (sees ? u : 0)), pitch: clamp(d.pitch + dy * 0.25, least, 89), from: sees ? globe : d.from };
+  return { ...d, yaw: d.yaw + dx * 0.3, pitch: clamp(d.pitch + dy * 0.25, least, Math.max(89, d.pitch)), slip: d.slip * Math.max(0, 1 - Math.hypot(dx, dy) / 300) };
 }
 /** Moved over the ground by pixels, up hill and down. */
 export function movedBy(d: Stand, dx: number, dy: number, land: Land | null): Stand {
@@ -208,8 +248,20 @@ export function footOf({ at, c }: Pick<Stand, "at" | "c">, land: Land | null, hi
 }
 
 /** Which way one looks at a place that opens by itself, degrees down. */
-const REST = 28;
-/** Least tilt from which no hill is between the eye and what it looks at. */
+export const REST = 28;
+/** With the eye above the ground, whatever was moved or read anew. */
+export function above(d: Stand, land: Land | null): Stand {
+  if (!land || lean(d) < 1) return d;
+  const eye = add(d.at, eyeOf(d, axesAt(d)[2]));
+  const least = len(footOf({ at: eye, c: [0, 0, 0] }, land, 0)) + (EYE / d.s) * 0.02;
+  const under = least - len(eye);
+  return under > 0 ? { ...d, c: add(d.c, unit(eye), under) } : d;
+}
+/** So many steps of 5 degrees one looks for hills to each side. */
+const WIDE = 7;
+/** Least tilt from which no hill is between the eye and what it looks at.
+ *  Hills to the sides count too, the less the farther beside: turning, one
+ *  rises over them slowly and not at once. */
 export function leastPitch(d: Stand, land: Land | null): number {
   if (!land) return 10;
   const away = looking(d.at, d.yaw, 0)[2];
@@ -217,12 +269,18 @@ export function leastPitch(d: Stand, land: Land | null): number {
   const c = into(land, d.at, d.c);
   const far = Math.min(EYE / d.s, land.reach / 4);
   const long = Math.hypot(back[0], back[1]) || 1;
+  const [bx, by] = [-back[0] / long, -back[1] / long];
+  const from = Math.max(c[2], groundAt(land, c[0], c[1])[2]);
   let least = 4;
-  for (let i = 1; i <= 24; i++) {
-    const at = far * (i / 24) ** 2;
-    const [x, y] = [c[0] - (back[0] / long) * at, c[1] - (back[1] / long) * at];
-    const over = groundAt(land, x, y)[2] - Math.max(c[2], groundAt(land, c[0], c[1])[2]);
-    least = Math.max(least, Math.atan2(over, at) / RAD + 3);
+  for (let j = -WIDE; j <= WIDE; j++) {
+    const [cs, sn] = [Math.cos(j * 5 * RAD), Math.sin(j * 5 * RAD)];
+    const [x, y] = [bx * cs - by * sn, bx * sn + by * cs];
+    // A bump right at what one looks at hides nothing of the rest.
+    for (let i = 8; i <= 24; i++) {
+      const at = far * (i / 24) ** 2;
+      const over = groundAt(land, c[0] + x * at, c[1] + y * at)[2] - from;
+      least = Math.max(least, (Math.atan2(over, at) / RAD + 3) * (1 - Math.abs(j) / (WIDE + 1)));
+    }
   }
   return Math.min(least, 60);
 }
@@ -234,7 +292,7 @@ export function standAs(d: Stand, place: Frame, o: Orbit, h: number, keep: boole
   const [east, north] = compass(d.at);
   const eye = onBody(place, [Math.cos(o.yaw * RAD), Math.sin(o.yaw * RAD), 0]);
   const yaw = keep ? d.yaw : Math.atan2(-dot(eye, east), -dot(eye, north)) / RAD;
-  return { ...d, c, s: scale(o, h), yaw, pitch: keep ? REST : o.pitch };
+  return { ...d, c, s: scale(o, h), yaw, pitch: keep ? REST : o.pitch, slip: 0 };
 }
 /** Between two of the same place, `u` from 0 to 1. */
 export function onTheWay(a: Stand, b: Stand, u: number): Stand {
@@ -244,5 +302,5 @@ export function onTheWay(a: Stand, b: Stand, u: number): Stand {
   const s = a.s * r ** e;
   const k = Math.abs(r - 1) < 1e-3 ? 1 - e : (b.s / s - 1) / (r - 1);
   const turn = ((((b.yaw - a.yaw) % 360) + 540) % 360) - 180;
-  return { ...b, s, c: add(b.c, sub(a.c, b.c), k), yaw: a.yaw + turn * e, pitch: lerp(a.pitch, b.pitch, e) };
+  return { ...b, s, c: add(b.c, sub(a.c, b.c), k), yaw: a.yaw + turn * e, pitch: lerp(a.pitch, b.pitch, e), slip: lerp(a.slip, b.slip, e) };
 }
