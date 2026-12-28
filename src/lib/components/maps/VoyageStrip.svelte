@@ -1,19 +1,29 @@
 <script lang="ts">
-  // Under the map: where your ship is, or how long its jump still takes, and
-  // how far its quantum fuel goes. The game shows neither of the last two.
+  // Under the map: where your ship is and what is nearest to do, or how long
+  // its jump still takes; and how far its quantum fuel goes.
   import type { Atlas, Node } from "$lib/maps/star/atlas";
   import { gm, shortName } from "$lib/maps/star/atlas";
   import { clock } from "$lib/maps/star/flight";
   import { roleOf } from "$lib/maps/star/panel";
   import type { Voyage } from "$lib/maps/star/voyage";
+  import { hueOf, offText, under, type NextStop } from "$lib/maps/star/yours";
 
   let {
     atlas,
     voyage,
+    next,
+    loading,
+    sel,
     onshow,
   }: {
     atlas: Atlas;
     voyage: Voyage | null;
+    /** The nearest places with something to do. */
+    next: NextStop[];
+    /** The plans are still being worked out. */
+    loading: boolean;
+    /** The place one looks at. */
+    sel: string;
     /** Look at a place. */
     onshow: (n: Node) => void;
   } = $props();
@@ -40,16 +50,28 @@
       {#if node}<button type="button" onclick={() => onshow(node)}>{shortName(node)}</button>{:else}<b>{voyage ? "Open space" : "Not known"}</b>{/if}
     {/if}
   </div>
+  {#if !jump}
+    <div class="next">
+      {#each next as s (s.first.id)}
+        <button type="button" class:on={s.show.id === sel} style="--hue: var({hueOf(s.first)})" onclick={() => onshow(s.show)}>
+          <b>{s.first.name}</b>
+          <small>{under(s.first)}</small>
+          <em><span>{offText(s.off)}</span>{#if s.first.value}<span>{s.first.value}</span>{/if}{#if s.more}<span>{s.more} more there</span>{/if}</em>
+        </button>
+      {:else}
+        {#if !loading}<p>No contract or plan names a place</p>{/if}
+      {/each}
+    </div>
+  {:else}
   <div class="way">
-    {#if jump}
       <div class="line"></div>
       <div class="line done" style="right: {(100 - done).toFixed(2)}%"></div>
       <span class="left" style="left: {((done + 100) / 2).toFixed(2)}%">{gm(jump.left)}</span>
       <button type="button" class="stop past" style="left: 0" disabled={!jump.from} onclick={() => jump.from && onshow(jump.from)}><i>{name(jump.from, "Start")}</i></button>
       <button type="button" class="stop" style="left: 100%" disabled={!jump.to} onclick={() => jump.to && onshow(jump.to)}><i>{name(jump.to, "Not named")}</i></button>
       <svg class="ship" viewBox="-13 -13 26 26" style="left: {done.toFixed(2)}%" aria-hidden="true"><path d="M11 0-8 8-4 0-8-8Z" /></svg>
-    {/if}
   </div>
+  {/if}
   <div class="cell range">
     <span>Range<span>{fuel === null ? "" : `${Math.round(fuel * 100)}%`}</span></span>
     <b>{range === null ? "–" : far(range)}</b>
@@ -136,6 +158,77 @@
   .gauge .now {
     border: 0;
     background: color-mix(in srgb, var(--hue-apricot) 40%, var(--bg-sunk));
+  }
+
+  .next {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+    padding: 9px;
+  }
+  .next p {
+    grid-column: 1 / -1;
+    margin: auto;
+    font-size: 0.86rem;
+    color: var(--text-dim);
+  }
+  .next button {
+    all: unset;
+    position: relative;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 9px 13px 9px 17px;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+  .next button:hover {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .next button.on {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+  .next button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .next button::before {
+    content: "";
+    position: absolute;
+    inset: 13px auto 13px 6px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--hue);
+  }
+  .next b,
+  .next small,
+  .next em {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .next b {
+    font-size: 0.95rem;
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  .next small {
+    margin-top: 1px;
+    font-size: 0.84rem;
+    color: var(--text-dim);
+  }
+  .next em {
+    margin-top: 5px;
+    font-size: 0.88rem;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .next em > span + span {
+    margin-left: 14px;
+    color: var(--text-dim);
   }
 
   .way {

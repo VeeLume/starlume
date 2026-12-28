@@ -59,6 +59,7 @@ function session(timeline: Entry[], changes: WalletChange[] = [], over: Partial<
     timeline,
     timeline_dropped: 0,
     areas: [],
+    marks: [],
     wallet: {
       opening: { at: T0, balance: 125_000 },
       latest: { at: T0, balance: last },
@@ -384,15 +385,15 @@ describe("readSession", () => {
 
   const missionEntries = [
     entry(1, T0 + MIN, { type: "mission_accepted", mission_id: MISSION, title: "Escort the Hauler" }),
-    entry(2, T0 + MIN, { type: "objective", change: "New", mission_id: MISSION, text: "Meet the hauler" }),
+    entry(2, T0 + MIN, { type: "objective", change: "New", mission_id: MISSION, objective_id: null, text: "Meet the hauler" }),
     entry(3, T0 + 5 * MIN, {
       type: "objective",
       change: "Completed",
-      mission_id: MISSION,
+      mission_id: MISSION, objective_id: null,
       text: "Meet the hauler",
     }),
-    entry(4, T0 + 5 * MIN, { type: "objective", change: "New", mission_id: MISSION, text: "Fly along" }),
-    entry(5, T0 + 9 * MIN, { type: "objective", change: "New", mission_id: MISSION, text: "Land" }),
+    entry(4, T0 + 5 * MIN, { type: "objective", change: "New", mission_id: MISSION, objective_id: null, text: "Fly along" }),
+    entry(5, T0 + 9 * MIN, { type: "objective", change: "New", mission_id: MISSION, objective_id: null, text: "Land" }),
   ];
 
   it("makes a running mission one row with its objectives", () => {

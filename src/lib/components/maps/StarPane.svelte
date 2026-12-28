@@ -4,12 +4,13 @@
   // and what there is to go to.
   import { untrack } from "svelte";
   import type { OutpostKind, Service } from "$lib/bindings";
-  import type { Atlas, Node } from "$lib/maps/star/atlas";
+  import { type Atlas, type Node } from "$lib/maps/star/atlas";
   import { OUTPOST } from "$lib/maps/star/glyphs";
   import { LAYER, type Stop } from "$lib/maps/star/layers";
   import { TRIP, beside, type At } from "$lib/maps/star/nav";
   import { FEW, detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
   import type { Offer } from "$lib/maps/star/services";
+  import { hueOf, offText, under, type Errand, type Off } from "$lib/maps/star/yours";
   import Glyph from "./Glyph.svelte";
   import LayerTag from "./LayerTag.svelte";
   import MapPane from "./MapPane.svelte";
@@ -18,6 +19,8 @@
   let {
     atlas,
     panel,
+    yours,
+    away,
     stops,
     sel,
     here,
@@ -36,6 +39,9 @@
   }: {
     atlas: Atlas;
     panel: Panel;
+    /** What is there for you around here, in order. */
+    yours: Errand[];
+    away: (n: Node) => Off;
     /** The trip's, where the panel shows it. */
     stops: Stop[];
     sel: string;
@@ -60,7 +66,7 @@
   } = $props();
 
   const next = $derived(panel.body && beside(atlas.systems.get(panel.body.system)!, panel.body));
-  const about = $derived(panel.body ? facts(panel.body) : []);
+  const about = $derived(panel.body ? facts(panel.body).filter((f) => !yours.length || !(["contract", "plan", "items"] as string[]).includes(f.layer)) : []);
   const opened = (r: { node: Node | null }) => (r.node && r.node.id === sel && r.node !== panel.body ? r.node : null);
 
   // A list keeps what was unfolded and where it was scrolled to.
@@ -138,6 +144,18 @@
   top={kinds}
   {foot}
 >
+  {#if yours.length}
+    {@const all = unfolded.has(`${panel.key}|you`)}
+    <section>
+      <h3>For you</h3>
+      {#each all ? yours : yours.slice(0, FEW) as e (e.id)}
+        <button type="button" class="errand" style="--hue: var({hueOf(e)})" onclick={() => seek(e.node)}>
+          <i></i><span class="what">{e.name}<small>{under(e)}</small></span><span class="value">{e.value}<small>{offText(away(e.node))}</small></span>
+        </button>
+      {/each}
+      {#if !all && yours.length > FEW}<button type="button" class="all" onclick={() => unfold("you")}>Show all {yours.length}</button>{/if}
+    </section>
+  {/if}
   {#if panel.found.length}
     <section>
       <h3>On the map</h3>
@@ -161,7 +179,7 @@
   {#if about.length}
     <section>
       <h3>Here</h3>
-      {#each about as f (f.layer)}
+      {#each about as f, i (i)}
         <div class="fact" style="--hue: var({LAYER[f.layer].hue})"><i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span></div>
       {/each}
     </section>
@@ -309,6 +327,28 @@
     font-size: 0.75rem;
     color: var(--text-dim);
   }
+  .errand {
+    all: unset;
+    box-sizing: border-box;
+    width: 100%;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+  .errand:hover {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .errand:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .errand .what {
+    color: var(--text-strong);
+  }
+  .errand .value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .errand,
   .fact {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -318,6 +358,7 @@
     padding: 5px 8px;
     font-size: 0.84rem;
   }
+  .errand i,
   .fact i {
     width: 8px;
     height: 8px;

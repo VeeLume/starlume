@@ -3377,7 +3377,7 @@ export type EntryKind =
 /**
  * "Entered … Jurisdiction"; recorded when it differs from the last.
  */
-{ type: "jurisdiction"; jurisdiction: string } | { type: "mission_accepted"; mission_id: string | null; title: string } | { type: "objective"; change: ObjectiveChange; mission_id: string | null; text: string } | 
+{ type: "jurisdiction"; jurisdiction: string } | { type: "mission_accepted"; mission_id: string | null; title: string } | { type: "objective"; change: ObjectiveChange; mission_id: string | null; objective_id?: string | null; text: string } | 
 /**
  * A mission is over. Recorded once per mission, from the HUD
  * notification, the engine's end line, or both.
@@ -4209,7 +4209,7 @@ export type LogEventKind =
  * A mission marker was created: the one line that ties a mission id to
  * its contract (`contract`, `contract_definition_id`) and generator.
  */
-{ type: "MissionMarkerCreated"; mission_id: string; generator: string; contract: string; contract_definition_id: string; objective_id: string } | 
+{ type: "MissionMarkerCreated"; mission_id: string; generator: string; contract: string; contract_definition_id: string; objective_id: string; position: [number, number, number] | null } | 
 /**
  * A player left a mission: the server's push when you abandon one.
  * Usually beside an `Abandon` [`LogEventKind::MissionEnded`], but
@@ -4315,6 +4315,15 @@ group: string; system: string;
  * Where in the system, or which places share this layout.
  */
 near: string }
+/**
+ * Where an objective is.
+ */
+export type Mark = { mission_id: string; objective_id: string; 
+/**
+ * In metres: seen from the star, or in the turning frame of a planet or
+ * moon. The log does not say which; the size tells.
+ */
+at: [number, number, number] }
 /**
  * UEX's marketplace average for an item, one side, one quality tier.
  */
@@ -6253,7 +6262,11 @@ timeline_dropped: number;
  * Every area one came into, in order. The map's trail; not on the
  * timeline, where a flight alone would add five rows.
  */
-areas: AreaVisit[]; wallet: Wallet; 
+areas: AreaVisit[]; 
+/**
+ * Where the objectives of the missions still open are.
+ */
+marks: Mark[]; wallet: Wallet; 
 /**
  * The next [`Entry::seq`].
  */
