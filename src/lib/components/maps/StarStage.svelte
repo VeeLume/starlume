@@ -94,7 +94,7 @@
     /** What a place looks like, once that is read, and its marks. */
     outside: (id: string) => Outside | null;
     /** It could not be read. */
-    trouble: boolean;
+    trouble: (id: string) => boolean;
     spots: (id: string) => OutsideMark[];
     /** The place on the ground the page is at. */
     inside: Node | null;
@@ -135,7 +135,8 @@
   let view = $state.raw<View | null>(null);
   /** Down on the ground of a globe, or on the way there. */
   let stand = $state.raw<Stand | null>(null);
-  /** The place whose buildings stand there: the one one is at, or was. */
+  /** The place whose buildings stand there: the one one is at, else the
+   *  nearest one in the picture. */
   let near = $state.raw<Node | null>(null);
   /** What is free between the legend and the panel. */
   const size = $derived({ w: Math.max(200, w - covered - corner[0]), h });
@@ -666,9 +667,10 @@
   /** One is close by and it is in the picture. */
   function inPicture(id: string): boolean {
     const n = stand && system.nodes.get(id);
-    if (!n?.off || n.up !== stand!.body.id || !sees(n)) return false;
+    if (!n?.off || n.up !== stand!.body.id) return false;
     const q = seenIn(stand!, sub(n.off.map((x) => x * 1e9) as Vec, stand!.at));
-    return !!q && Math.abs(q.x) < size.w * 0.6 && Math.abs(q.y) < h * 0.6;
+    // Close by one may be lower than the ball: that hides nothing here.
+    return !!q && (q.far < 20_000 || sees(n)) && Math.abs(q.x) < size.w * 0.6 && Math.abs(q.y) < h * 0.6;
   }
   /** What there is of the place, m from the spot one is at in the body's
    *  frame; before it is read as much as an outpost usually is. */
@@ -718,6 +720,40 @@
     near = n;
     onplace(n.id);
   }
+  // A place that comes into the picture is read by itself, before it is large
+  // enough to be drawn, and stands there without having been picked.
+  const LOADS = 15;
+  const usual = 250;
+  const bodyAt = $derived(stand?.body.id ?? "");
+  const placesAt = $derived(bodyAt ? [...system.nodes.values()].filter((n) => n.up === bodyAt && n.off && !n.group && grounded(n)) : []);
+  const comes = $derived.by(() => {
+    if (!stand) return null;
+    if (stand.node) return stand.node;
+    if (inside && inPicture(inside.id)) return inside;
+    const to = add(stand.at, stand.c);
+    let best: { n: Node; far: number } | null = null;
+    for (const n of placesAt) {
+      const spot = spotOf(n);
+      const q = seenIn(stand, sub(spot, stand.at));
+      if (!q || (usual * EYE) / q.far < LOADS || !inPicture(n.id)) continue;
+      // The one that stands there stays until another is clearly closer.
+      const far = len(sub(spot, to)) * (n === near ? 0.7 : 1);
+      if (!best || far < best.far) best = { n, far };
+    }
+    return best?.n ?? near;
+  });
+  $effect(() => {
+    const n = comes;
+    if (!n || n === untrack(() => near)) return;
+    // Not for one that only passes by.
+    const t = setTimeout(() => {
+      if (!stand) return;
+      near = n;
+      onplace(n.id);
+    }, 200);
+    return () => clearTimeout(t);
+  });
+
   /** Moving over the ground, the spot one is at comes along; far enough from
    *  a place one is no longer there. */
   function follow(d: Stand, along = false): Stand {
@@ -792,7 +828,14 @@
     fly(goal(atlas, at, view, size));
     // `fly` ends by itself; the rest goes on from there.
     const wait = () => {
-      if (stand || inside?.id !== n.id) return;
+      if (inside?.id !== n.id) return;
+      // One has zoomed down on the way there: at it, or beside it.
+      if (stand) {
+        if (stand.node?.id === n.id) return;
+        if (inPicture(n.id)) return reach(n);
+        away = true;
+        return onaway();
+      }
       if (sees(n) && Math.abs(view!.s / goal(atlas, at, view, size).s - 1) < 0.02) down();
       else later = requestAnimationFrame(wait);
     };
@@ -894,6 +937,12 @@
     // A place the cursor is at, seen from the ground beside it.
     const on = k > 1 && !drag && aim?.on && aim.on !== "middle" ? aim.on : null;
     if (on && on.id !== stand!.node?.id && !inside && on.up === stand!.body.id && !on.group && grounded(on)) reach(on);
+    // Or its buildings, which have no label any more.
+    else if (k > 1 && !drag && !inside && !stand!.node && near && built && shown > 0.5) {
+      const p = groundUnder(stand!, landAt, ...(cursor ?? [0, 0]));
+      const { stands, middle, radius } = built;
+      if (p && len(sub(p, outOf(stands, stand!.at, middle))) < radius) reach(near);
+    }
     let d = stand!;
     bound = false;
     const rest = restScale(d);
@@ -1064,8 +1113,8 @@
   // It is said where it will be, over the picture: nothing moves.
   const waits = $derived.by(() => {
     if (!stand) return globe && focus && relief(focus.body.id) === undefined ? { what: `Loading the surface of ${focus.body.name}`, x: middle[0], y: h - 64 } : null;
-    const what = !landAt ? "Loading the ground" : stand.node && !outside(stand.node.id) && !trouble ? "Loading the buildings" : "";
-    const q = what && seenIn(stand, stand.node ? [0, 0, 0] : stand.c);
+    const what = !landAt ? "Loading the ground" : near && !outside(near.id) && !trouble(near.id) && inPicture(near.id) ? "Loading the buildings" : "";
+    const q = what && seenIn(stand, near && landAt ? sub(spotOf(near), stand.at) : stand.node ? [0, 0, 0] : stand.c);
     if (!q) return null;
     return { what, x: clamp(middle[0] + q.x, corner[0] + 110, w - covered - 110), y: clamp(middle[1] - q.y, 60, h - 110) + 30 };
   });

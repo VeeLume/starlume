@@ -69,8 +69,8 @@
     <OutsideStage bind:this={stage} {outside} {marks} {sel} {over} covered={344} {onleave} {onopen} onpick={show} />
   {:else}
     <div class="empty">
-      {#if mapStore.outsideError}
-        <p class="error">{mapStore.outsideError}</p>
+      {#if mapStore.outsideError(node.id)}
+        <p class="error">{mapStore.outsideError(node.id)}</p>
         <button type="button" class="btn" onclick={() => loadOutside(channel, node.id)}>Try again</button>
       {:else}
         <Loading label="Reading {shortName(node)}" detail="It is made from your game files once per patch, in about ten seconds." />

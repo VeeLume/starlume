@@ -26,11 +26,12 @@ let _error = $state<{ id: string; message: string } | null>(null);
 let _from = "";
 let _req = 0;
 
-/** The place last looked at from outside; megabytes, so only that one. */
-let _outside = $state.raw<{ id: string; from: string; outside: Outside } | null>(null);
-let _outsideError = $state("");
-let _outsideReq = 0;
-let _outsideAsked: { id: string; from: string; mine: number } | null = null;
+/** The places last looked at from outside, the newest at the end: some
+ *  megabytes each, and one goes back and forth between neighbours. */
+let _outsides = $state.raw<{ id: string; from: string; outside: Outside }[]>([]);
+const OUTSIDES = 3;
+let _outsideErrors = $state.raw<Record<string, string>>({});
+const _outsideAsked = new Set<string>();
 
 /** The ground of the bodies looked at last, by body; `null`: it has none. */
 let _reliefs = $state.raw<[string, Relief | null][]>([]);
@@ -82,16 +83,15 @@ export const mapStore = {
   place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,
   /** What there is at a place, by UEX; null where UEX has nothing. */
   about: (n: Node): StarServicesView | null => _about.get(n.id) ?? null,
-  outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
+  outside: (id: string): Outside | null => _outsides.find((o) => o.id === id)?.outside ?? null,
   /** A body's ground; `undefined` until it is read, `null` without any. */
   relief: (id: string): Relief | null | undefined => _reliefs.find(([k]) => k === id)?.[1],
   /** The ground close by, of a body; `undefined` until it is read, `null`
    *  for one without any. */
   land: (body: string): Land | null | undefined => (_land?.body === body ? _land.land : undefined),
   floats: (place: string): boolean => _floats.has(place),
-  get outsideError() {
-    return _outsideError;
-  },
+  /** Why a place could not be read from outside; empty without a reason. */
+  outsideError: (id: string): string => _outsideErrors[id] ?? "",
   /** The place being read right now. */
   get loading() {
     return _loading;
@@ -192,25 +192,30 @@ export async function loadMap(channel: string, id: string): Promise<void> {
  *  time in a build this takes some seconds, like a floor plan. */
 export async function loadOutside(channel: string, id: string): Promise<void> {
   const from = buildOf(channel);
-  const mine = ++_outsideReq;
-  _outsideError = "";
-  if (_outside?.id === id && _outside.from === from) return;
-  // It may be on its way already, asked for when the place was picked.
-  if (_outsideAsked?.id === id && _outsideAsked.from === from) return void (_outsideAsked.mine = mine);
-  const asked = (_outsideAsked = { id, from, mine });
-  _outside = null;
+  const asked = `${from}|${id}`;
+  if (_outsideErrors[id]) _outsideErrors = { ..._outsideErrors, [id]: "" };
+  if (_outsides.some((o) => o.from !== from)) _outsides = _outsides.filter((o) => o.from === from);
+  const held = _outsides.find((o) => o.id === id);
+  if (held) {
+    if (_outsides.at(-1) !== held) _outsides = [..._outsides.filter((o) => o !== held), held];
+    return;
+  }
+  if (_outsideAsked.has(asked)) return;
+  _outsideAsked.add(asked);
   // What lies where first: it is what reads the game files, once.
   const view = await commands.mapOutside(channel, id);
-  if (asked.mine !== _outsideReq) return;
   const data = view.status === "ok" ? await commands.mapOutsideData(channel, id) : view;
-  if (asked.mine !== _outsideReq) return;
-  _outsideAsked = null;
+  _outsideAsked.delete(asked);
+  // Another build's is of no use.
+  if (from !== buildOf(channel)) return;
   if (view.status === "error" || data.status === "error") {
-    _outsideError = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
+    const message = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
+    _outsideErrors = { ..._outsideErrors, [id]: message };
     return;
   }
   // Raw bytes, whatever the generated type says (`RawBytes`).
-  _outside = { id, from, outside: outsideOf(view.data, data.data as unknown as ArrayBuffer) };
+  const outside = outsideOf(view.data, data.data as unknown as ArrayBuffer);
+  _outsides = [..._outsides, { id, from, outside }].slice(-OUTSIDES);
   if (!view.data.stands) _floats = new Set([..._floats, id]);
 }
 
