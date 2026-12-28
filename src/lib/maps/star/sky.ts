@@ -46,10 +46,13 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
   ctx.setLineDash([]);
   stroke(ctx, scene.lifts.map(([x, y]): Line => [x - 4, y, x + 4, y]), inks.clear(26 * scene.far), 1);
 
+  if (!scene.globe) for (const g of scene.glows) glow(ctx, g, inks);
   for (const q of scene.dots) if (isBody(q.node)) {
     if (q.r <= GLOBE) body(ctx, scene, q, inks);
     else globe(ctx, scene, q, inks, dpr, q.node === scene.globe ? land : null, near);
   }
+  // Over a globe, under what is on it.
+  if (scene.globe) for (const g of scene.glows) glow(ctx, g, inks);
   stroke(ctx, scene.drops, inks.clear(45, "--text-strong"), 1.1);
   ctx.fillStyle = inks.clear(45, "--text-strong");
   for (const [x, y] of scene.drops) disc(ctx, x, y, 2);
@@ -63,6 +66,15 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
   }
 }
 
+function glow(ctx: Ctx, { x, y, r, hue, strong }: Scene["glows"][number], inks: Inks): void {
+  const k = strong ? 1 : 0.45;
+  const ink = ctx.createRadialGradient(x, y, 0, x, y, r);
+  ink.addColorStop(0, inks.clear(55 * k, hue));
+  ink.addColorStop(0.35, inks.clear(23 * k, hue));
+  ink.addColorStop(1, inks.clear(0, hue));
+  ctx.fillStyle = ink;
+  disc(ctx, x, y, r);
+}
 function disc(ctx: Ctx, x: number, y: number, r: number): void {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);

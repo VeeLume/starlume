@@ -35,7 +35,7 @@
     {#each figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
   </div>
 {/if}
-{#each facts as f (f.layer)}
+{#each facts as f, i (i)}
   <div class="fact" style="--hue: var({LAYER[f.layer].hue})">
     <i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span>
   </div>

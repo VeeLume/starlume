@@ -33,8 +33,8 @@ use std::collections::{HashMap, HashSet};
 use svc_log::{ContractChange, LogEvent, LogEventKind, MoneyChange, TradeSide};
 
 use crate::model::{
-    AreaVisit, AttachedItem, Entry, EntryKind, MAX_AREAS, MAX_TIMELINE, MissionOutcome,
-    RequestOutcome, Session, ShardStay, Source,
+    AreaVisit, AttachedItem, Entry, EntryKind, MAX_AREAS, MAX_MARKS, MAX_TIMELINE, Mark,
+    MissionOutcome, RequestOutcome, Session, ShardStay, Source,
 };
 use crate::time::{Millis, parse_ts, session_id};
 use crate::wallet::{Ledger, TERMINAL_REACH};
@@ -264,6 +264,11 @@ fn seated_in(session: &Session) -> Option<Vehicle> {
             _ => None,
         })
         .flatten()
+}
+
+/// Not in a hangar's or a wreck's own little zone, where a place says nothing.
+fn far_out([x, y, z]: [f64; 3]) -> bool {
+    (x * x + y * y + z * z).sqrt() > 100_000.0
 }
 
 fn finish(session: &mut Session, ended_at: Millis) -> Session {
@@ -597,8 +602,8 @@ impl Reducer {
             E::Objective {
                 change,
                 mission_id,
+                objective_id,
                 text,
-                ..
             } => {
                 log(
                     session,
@@ -606,6 +611,7 @@ impl Reducer {
                     EntryKind::Objective {
                         change: *change,
                         mission_id: mission_id.clone(),
+                        objective_id: objective_id.clone(),
                         text: text.clone(),
                     },
                 );
@@ -616,10 +622,25 @@ impl Reducer {
             E::MissionMarkerCreated {
                 mission_id,
                 contract,
+                objective_id,
+                position,
                 ..
             } => {
                 self.mission(mission_id).contract = Some(contract.clone());
-                return false;
+                let Some(at) = position.filter(|p| far_out(*p)) else {
+                    return false;
+                };
+                let mark = Mark {
+                    mission_id: mission_id.clone(),
+                    objective_id: objective_id.clone(),
+                    at,
+                };
+                if session.marks.contains(&mark) {
+                    return false;
+                }
+                session.marks.push(mark);
+                let over = session.marks.len().saturating_sub(MAX_MARKS);
+                session.marks.drain(..over);
             }
             // You left: the mission is over for you, abandoned. A party
             // member leaving a shared mission is not your end.
@@ -1051,6 +1072,9 @@ impl Reducer {
         outcome: MissionOutcome,
         locale: bool,
     ) -> bool {
+        session
+            .marks
+            .retain(|m| Some(m.mission_id.as_str()) != mission_id);
         let known = mission_id.and_then(|id| self.missions.get(id));
         if let Some(seq) = known.and_then(|m| m.ended) {
             let Some(entry) = session.timeline.iter_mut().rev().find(|e| e.seq == seq) else {
@@ -1518,6 +1542,7 @@ mod tests {
                 &EntryKind::Objective {
                     change: ObjectiveChange::New,
                     mission_id: Some(MISSION.into()),
+                    objective_id: Some("obj-1".into()),
                     text: "Collect the package".into(),
                 },
                 &EntryKind::MissionEnded {
@@ -1839,6 +1864,39 @@ mod tests {
     }
 
     #[test]
+    fn where_an_objective_is_lasts_as_long_as_its_mission() {
+        let mark = |mission: &str, at: [f64; 3]| {
+            ev(
+                "2026-11-13T16:30:05.000Z",
+                LogEventKind::MissionMarkerCreated {
+                    mission_id: mission.into(),
+                    generator: "Covalex_Delivery".into(),
+                    contract: "Covalex_LocalDelivery_Small".into(),
+                    contract_definition_id: "9f8e7d6c-0000-4111-8222-333344445555".into(),
+                    objective_id: "obj-1".into(),
+                    position: Some(at),
+                },
+            )
+        };
+        let mut events = header();
+        events.extend([
+            mark(MISSION, [295_000.0, 0.0, 0.0]),
+            // The game says it again, and once inside a hangar.
+            mark(MISSION, [295_000.0, 0.0, 0.0]),
+            mark(MISSION, [40.0, 0.0, 2.0]),
+            mark("another", [0.0, 1.9e10, 0.0]),
+        ]);
+        let marks = |events: &[LogEvent]| -> Vec<f64> {
+            let r = started(events, false);
+            let s = r.current().unwrap();
+            s.marks.iter().map(|m| m.at[0] + m.at[1]).collect()
+        };
+        assert_eq!(marks(&events), [295_000.0, 1.9e10]);
+        events.push(engine_end("2026-11-13T16:45:00.000Z", "Complete"));
+        assert_eq!(marks(&events), [1.9e10]);
+    }
+
+    #[test]
     fn a_mission_ends_without_english_hud_text() {
         // A translated game: only engine lines fire.
         let mut events = header();
@@ -1851,6 +1909,7 @@ mod tests {
                     contract: "Covalex_LocalDelivery_Small".into(),
                     contract_definition_id: "9f8e7d6c-0000-4111-8222-333344445555".into(),
                     objective_id: "obj-1".into(),
+                    position: None,
                 },
             ),
             engine_end("2026-11-13T16:45:00.000Z", "Abandon"),

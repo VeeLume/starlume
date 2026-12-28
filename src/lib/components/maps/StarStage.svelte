@@ -66,6 +66,7 @@
     onup,
     flying,
     onground,
+    glows,
     voyage,
     left,
     follows,
@@ -128,6 +129,8 @@
     /** A right click on the ground: that spot (m from the body's middle), or
      *  the place there, and where in the picture. */
     onground: (body: Node, spot: Vec, place: Node | null, x: number, y: number) => void;
+    /** Where something is there for you. */
+    glows: { id: string; hue: string; strong: boolean }[];
     /** Your ship among the planets. */
     voyage: Voyage | null;
     /** What is left of its jump by now, Gm. */
@@ -678,7 +681,7 @@
   const course = $derived(from && to && voyage?.system === at.system ? ([from, to].map((p) => p.split(",").map(Number)) as [Vec, Vec]) : null);
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, course, ship: voyage?.node, went, blocked, edge, sides, corners, down: near3d })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, glows, course, ship: voyage?.node, went, blocked, edge, sides, corners, down: near3d })
       : null,
   );
   // The globe's real ground. It fades in over the made-up one when it comes
@@ -1255,6 +1258,7 @@
       class="node w{l.weight} {l.side ?? 'r'}"
       class:quiet={!l.side}
       class:away={l.away}
+      class:lit={l.lit}
       class:hidden={l.half >= 60}
       class:on={l.id === at.sel}
       data-id={l.id}
@@ -1445,6 +1449,10 @@
   }
   .w2 .name {
     color: var(--text);
+  }
+  .lit .name {
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
   }
   .w4 .name {
     font-family: var(--font-mono);

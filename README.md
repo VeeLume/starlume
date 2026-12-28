@@ -97,7 +97,9 @@ what you can do there, from a clinic to ship parts, and which shop sells it.
 Stations open in 3D, with their hangars, landing pads and docking ports, and
 contested zones and some other places have floor plans. With the game's
 telemetry on, the map follows your ship, counts down a quantum jump and shows
-how far your quantum fuel still goes. The maps are made from
+how far your quantum fuel still goes. Places where a contract, a plan or your
+stored items wait for you glow, and the nearest of them are listed as next
+stops. The maps are made from
 your game install; services and shops are player-reported through
 [UEX](https://uexcorp.space).
 

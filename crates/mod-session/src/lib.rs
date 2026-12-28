@@ -42,9 +42,9 @@ pub mod wallet;
 
 pub use digest::{ContractTally, DIGEST_REV, Digest, MoneyCause, MoneyFlow, ShipTime};
 pub use model::{
-    AreaVisit, BalanceSample, Cause, ContractRun, Entry, EntryKind, MAX_AREAS, MAX_TIMELINE,
-    MAX_WALLET_CHANGES, MissionOutcome, RequestOutcome, Session, SessionSummary, ShardStay, Source,
-    Sources, Wallet, WalletChange,
+    AreaVisit, BalanceSample, Cause, ContractRun, Entry, EntryKind, MAX_AREAS, MAX_MARKS,
+    MAX_TIMELINE, MAX_WALLET_CHANGES, Mark, MissionOutcome, RequestOutcome, Session,
+    SessionSummary, ShardStay, Source, Sources, Wallet, WalletChange,
 };
 pub use reducer::{Outcome, Reducer, TelemetryEvent, TelemetrySample, Vehicle};
 pub use time::{Millis, is_session_id, parse_ts, session_id};

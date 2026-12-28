@@ -4,7 +4,7 @@
 
 import { way, type Atlas, type Node } from "./atlas";
 
-export type LayerId = "trip" | "items" | "service" | "ore" | "trail" | "floors" | "loot";
+export type LayerId = "you" | "trip" | "contract" | "plan" | "items" | "service" | "ore" | "trail" | "floors" | "loot";
 
 export interface Mark {
   layer: LayerId;
@@ -20,11 +20,15 @@ export interface Mark {
 
 /** A layer's mark. Icons are lucide's, 24-unit strokes. */
 export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
+  /** Contracts, plans and stored items in one: these places glow. */
+  you: { hue: "--accent", icon: "M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z" },
+  contract: { hue: "--accent", icon: "M9 2h6v4H9zM15 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6" },
+  plan: { hue: "--hue-apricot", icon: "m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8" },
   trip: {
     hue: "--accent",
     icon: "M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M6 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
   },
-  items: { hue: "--hue-sand", icon: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" },
+  items: { hue: "--hue-teal", icon: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" },
   /** Its marks show what the service is (`services`). */
   service: {
     hue: "--hue-apricot",

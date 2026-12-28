@@ -597,7 +597,15 @@ fn mission_marker(body: &str) -> Option<LogEventKind> {
         contract: owned(bracket(body, ", contract [")?)?,
         contract_definition_id: owned(bracket(body, "contractDefinitionId[")?)?,
         objective_id: owned(bracket(body, "objectiveId [")?)?,
+        position: bracket(body, "position [").and_then(xyz),
     })
+}
+/// `x: 1.5, y: -2, z: 3`.
+fn xyz(text: &str) -> Option<[f64; 3]> {
+    let mut parts = text
+        .split(',')
+        .map(|p| p.split_once(':')?.1.trim().parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
 }
 
 /// ```text
@@ -1182,6 +1190,7 @@ mod tests {
                 contract: "Intersec_3Way_Nyx_VeryHard_Van".into(),
                 contract_definition_id: "79741482-555e-4e17-b6cf-c08268cd89d7".into(),
                 objective_id: "fb517a56-add8-9741-ac83-855782ca88dd".into(),
+                position: Some([30527.994473, -19228.953341, -38144.475943]),
             })
         );
     }

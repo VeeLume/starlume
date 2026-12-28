@@ -6,6 +6,7 @@ import type { FinderView, PlaceNodeView, Service, Track } from "$lib/bindings";
 import { flown, type Stop } from "$lib/maps/star/layers";
 import type { Node } from "$lib/maps/star/atlas";
 import { SERVICES } from "$lib/maps/star/services";
+import { fromContracts, fromPlans, fromStored, goalsOf, namesIn, type Errand } from "$lib/maps/star/yours";
 import { namesOf, oreName } from "$lib/modules/mining/format";
 import { trackLabel } from "$lib/modules/plans/model";
 import { dataStore } from "./data.svelte";
@@ -13,6 +14,7 @@ import { itemsStore, loadFinder } from "./items.svelte";
 import { locate, mapStore } from "./maps.svelte";
 import { loadMiningAreas, loadMiningCatalog, miningStore } from "./mining.svelte";
 import { loadBoard, plansStore } from "./plans.svelte";
+import { sessionStore } from "./session.svelte";
 import { settingsStore } from "./settings.svelte";
 
 export interface Trip {
@@ -86,6 +88,18 @@ const held = $derived.by(() => {
   return out;
 });
 
+// ── What is there for you ───────────────────────────────────────────────────
+const board = $derived(on("plans") ? plansStore.board(dataStore.channel) : null);
+const names = $derived(mapStore.atlas ? namesIn(mapStore.atlas) : []);
+/** Contracts end with the game run that has them: only of a live one. */
+const goals = $derived(on("session") && sessionStore.current?.live ? goalsOf(sessionStore.current.timeline) : []);
+const yours = $derived.by<Errand[]>(() => {
+  const atlas = mapStore.atlas;
+  if (!atlas) return [];
+  const plans = new Map(board?.plans.map((p) => [p.id, p.name || p.title]));
+  return [...fromContracts(atlas, names, goals, sessionStore.current?.marks ?? []), ...fromPlans(board?.steps ?? [], plans, mapStore.place), ...fromStored(atlas, held)];
+});
+
 // ── Ores ────────────────────────────────────────────────────────────────────
 interface Ore {
   id: string;
@@ -150,9 +164,9 @@ export const layerStore = {
   get trip() {
     return trip;
   },
-  /** What of yours is where, by the place's id. */
-  get held() {
-    return held;
+  /** Your contracts, plans and stored items, at the places they are about. */
+  get yours() {
+    return yours;
   },
   /** Everything a rock can hold, by name. */
   get ores() {
@@ -168,6 +182,6 @@ export const layerStore = {
 export function locateLayers(): void {
   const channel = dataStore.channel;
   if (!channel || !mapStore.atlas) return;
-  const keys = [...(track?.trip.stops.map((s) => s.site) ?? []), ...heldKeys.keys(), ...spawns.map((n) => n.id)];
+  const keys = [...(track?.trip.stops.map((s) => s.site) ?? []), ...(board?.steps.flatMap((s) => s.at?.site ?? []) ?? []), ...heldKeys.keys(), ...spawns.map((n) => n.id)];
   void locate(channel, keys);
 }

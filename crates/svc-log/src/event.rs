@@ -192,6 +192,10 @@ pub enum LogEventKind {
         contract: String,
         contract_definition_id: String,
         objective_id: String,
+        /// Where it is, in metres: seen from the star, or in the turning
+        /// frame of a planet or moon, or in a small zone of its own. The
+        /// line does not say which; the size tells.
+        position: Option<[f64; 3]>,
     },
     /// A player left a mission: the server's push when you abandon one.
     /// Usually beside an `Abandon` [`LogEventKind::MissionEnded`], but
