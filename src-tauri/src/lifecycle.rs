@@ -172,6 +172,7 @@ pub fn run() {
             crate::telemetry::sync(app.handle());
             crate::nav_display::sync(app.handle());
             crate::pull_up::sync(app.handle());
+            crate::no_air::sync(app.handle());
 
             // Watch installs for settled build changes (30s stat-only poll)
             // → InstallChanged on the bus → cache invalidation + re-warm.

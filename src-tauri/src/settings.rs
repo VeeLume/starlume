@@ -165,11 +165,14 @@ pub struct AppSettings {
     /// The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
     /// not with the overlay.
     pub pull_up: crate::pull_up::PullUpSettings,
+    /// The spoken "No air" (`no_air.rs`), likewise. Its sign is the
+    /// overlay's layer `"air"`.
+    pub no_air: crate::no_air::NoAirSettings,
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
     /// The overlay's layers that are on, by id (`"mining"`, `"nav"`,
-    /// `"needs"`).
+    /// `"needs"`, `"air"`).
     /// Default: mining.
     #[serde(default = "default_overlay_layers")]
     pub overlay_layers: Vec<String>,
@@ -278,6 +281,7 @@ impl Default for AppSettings {
             overlay_nav: crate::overlay_nav::OverlayNavSettings::default(),
             overlay_needs: crate::overlay_needs::OverlayNeedsSettings::default(),
             pull_up: crate::pull_up::PullUpSettings::default(),
+            no_air: crate::no_air::NoAirSettings::default(),
             overlay_debug: crate::overlay::OverlayDebug::default(),
             overlay_layers: default_overlay_layers(),
         }
@@ -453,6 +457,7 @@ pub(crate) fn update_settings(
     crate::telemetry::sync(&app);
     crate::nav_display::sync(&app);
     crate::pull_up::sync(&app);
+    crate::no_air::sync(&app);
     // Start or stop the Game.log watcher with its opt-in.
     crate::gamelog::sync(&app);
     // After both: the session log lets go of what it holds when its module

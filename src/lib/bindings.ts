@@ -888,6 +888,23 @@ async pullUpTest(volume: number) : Promise<Result<null, AppError>> {
 }
 },
 /**
+ * The sign as it is now (catch-up for the overlay page).
+ */
+async noAirState() : Promise<NoAirView | null> {
+    return await TAURI_INVOKE("no_air_state");
+},
+/**
+ * Hear it once.
+ */
+async noAirTest(volume: number) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("no_air_test", { volume }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -2328,13 +2345,18 @@ overlay_needs: OverlayNeedsSettings;
  */
 pull_up: PullUpSettings; 
 /**
+ * The spoken "No air" (`no_air.rs`), likewise. Its sign is the
+ * overlay's layer `"air"`.
+ */
+no_air: NoAirSettings; 
+/**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
  */
 overlay_debug: OverlayDebug; 
 /**
  * The overlay's layers that are on, by id (`"mining"`, `"nav"`,
- * `"needs"`).
+ * `"needs"`, `"air"`).
  * Default: mining.
  */
 overlay_layers?: string[] }
@@ -4481,6 +4503,26 @@ gain: number | null;
  * The reminder: minutes until the game shows it in red, about.
  */
 soon: number | null }
+/**
+ * The spoken warning ([`AppSettings::no_air`](crate::settings::AppSettings::no_air)).
+ */
+export type NoAirSettings = { 
+/**
+ * Default OFF.
+ */
+on: boolean; 
+/**
+ * Per cent.
+ */
+volume: number }
+/**
+ * The sign while it is up.
+ */
+export type NoAirView = { 
+/**
+ * Percent.
+ */
+health: number }
 /**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */

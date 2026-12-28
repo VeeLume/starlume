@@ -2,14 +2,15 @@
   // The overlay window's page (overlay.rs, decision 01a20c94): transparent,
   // click-through, over the game. The root layout renders it bare — no
   // shell, no startup hydration. Layers draw here: the mining layer's two
-  // plates, the navigation layer's and the thirst and hunger chips, as the
-  // Overlay page sets them (followed live). A dev build's
+  // plates, the navigation layer's, the thirst and hunger chips and the "No
+  // air" sign, as the Overlay page sets them (followed live). A dev build's
   // debug mode adds a stand-in card.
   import { onMount } from "svelte";
   import OverlayHud from "$lib/modules/mining/OverlayHud.svelte";
   import NavHud from "$lib/maps/way/NavHud.svelte";
   import NeedsHud from "$lib/overlay/NeedsHud.svelte";
-  import { followMining, followNav, followNeeds, overlayStore } from "$lib/state/overlay.svelte";
+  import NoAirHud from "$lib/overlay/NoAirHud.svelte";
+  import { followAir, followMining, followNav, followNeeds, overlayStore } from "$lib/state/overlay.svelte";
   import { followSettings, settingsStore, loadSettings } from "$lib/state/settings.svelte";
 
   onMount(() => {
@@ -18,11 +19,13 @@
     const stop = followMining();
     const stopNav = followNav();
     const stopNeeds = followNeeds();
+    const stopAir = followAir();
     const stopSettings = followSettings();
     return () => {
       void stop.then((f) => f());
       void stopNav.then((f) => f());
       void stopNeeds.then((f) => f());
+      void stopAir.then((f) => f());
       void stopSettings.then((f) => f());
     };
   });
@@ -48,6 +51,10 @@
 
 {#if overlayStore.needs}
   <NeedsHud view={overlayStore.needs} />
+{/if}
+
+{#if overlayStore.air}
+  <NoAirHud view={overlayStore.air} />
 {/if}
 
 {#if debug && debug.mode !== "off"}

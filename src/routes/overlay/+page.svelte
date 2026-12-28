@@ -4,17 +4,18 @@
   // Discord. Its switch and how it behaves beside other windows; a tab per
   // layer, each with a preview of the game and its parts: the mining layer's
   // two plates, each on or off, with the facts the player picks, the
-  // navigation layer's one, and the thirst and hunger chips. Everything
+  // navigation layer's one, the thirst and hunger chips, and the "No air" sign. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
   import { goto } from "$app/navigation";
-  import { commands, type OverlayDebugMode, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
+  import { commands, type OverlayDebugMode, type NoAirSettings, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
   import NavPreview from "$lib/maps/way/NavPreview.svelte";
   import NeedsPreview from "$lib/overlay/NeedsPreview.svelte";
+  import NoAirPreview from "$lib/overlay/NoAirPreview.svelte";
   import { NEEDS_PARTS } from "$lib/overlay/needs";
   import { NAV_FACTS } from "$lib/maps/way/plate";
   import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
@@ -27,7 +28,7 @@
   let error = $state("");
   let exeInput = $state("");
 
-  type LayerId = "mining" | "nav" | "needs" | "qt";
+  type LayerId = "mining" | "nav" | "needs" | "air" | "qt";
   // Page-local UI state (frontend rule 1): the open layer and the zoom.
   let layer = $state<LayerId>("mining");
   let zoom = $state<"whole" | "close">("whole");
@@ -73,11 +74,13 @@
   const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
   const navOn = $derived(!!settings?.overlay_layers?.includes("nav"));
   const needsOn = $derived(!!settings?.overlay_layers?.includes("needs"));
+  const airOn = $derived(!!settings?.overlay_layers?.includes("air"));
   /** The layers that draw something. */
   const shown = $derived({
     mining: !!settings?.overlay_enabled && miningOn,
     nav: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && navOn,
     needs: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && needsOn,
+    air: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && airOn,
     qt: false,
   });
   const nav = $derived(settings?.overlay_nav);
@@ -97,13 +100,20 @@
     if (pullUp) void apply({ pull_up: { ...pullUp, ...patch } });
   }
   let playing = $state(false);
-  async function hearPullUp() {
+  async function hear(test: (volume: number) => ReturnType<typeof commands.pullUpTest>, volume: number) {
     playing = true;
     error = "";
-    const res = await commands.pullUpTest(pullUp?.volume ?? 70);
+    const res = await test(volume);
     playing = false;
     if (res.status === "error") error = res.error.message;
   }
+  const hearPullUp = () => void hear(commands.pullUpTest, pullUp?.volume ?? 70);
+
+  const noAir = $derived(settings?.no_air);
+  function applyNoAir(patch: Partial<NoAirSettings>) {
+    if (noAir) void apply({ no_air: { ...noAir, ...patch } });
+  }
+  const hearNoAir = () => void hear(commands.noAirTest, noAir?.volume ?? 70);
 
   const BESIDE = [
     { value: "keep", label: "Keep it up" },
@@ -122,9 +132,19 @@
     { id: "mining", label: "Mining", later: false },
     { id: "nav", label: "Navigation", later: false },
     { id: "needs", label: "Thirst and hunger", later: false },
+    { id: "air", label: "No air", later: false },
     { id: "qt", label: "Quantum exits", later: true },
   ];
 </script>
+
+{#snippet volume(value: number, set: (volume: number) => void, test: () => void)}
+  <label class="volume">
+    <span>Volume</span>
+    <input type="range" min="10" max="100" step="5" {value} onchange={(e) => set(e.currentTarget.valueAsNumber)} />
+    <output>{value} %</output>
+  </label>
+  <button class="btn" disabled={playing} onclick={test}>Hear it</button>
+{/snippet}
 
 <div class="ov-page">
   <header class="ov-head">
@@ -313,19 +333,7 @@
             </div>
             {#if settings.telemetry_enabled}
               <div class="part-head">
-                <label class="volume">
-                  <span>Volume</span>
-                  <input
-                    type="range"
-                    min="10"
-                    max="100"
-                    step="5"
-                    value={pullUp.volume}
-                    onchange={(e) => applyPullUp({ volume: e.currentTarget.valueAsNumber })}
-                  />
-                  <output>{pullUp.volume} %</output>
-                </label>
-                <button class="btn" disabled={playing} onclick={hearPullUp}>Hear it</button>
+                {@render volume(pullUp.volume, (v) => applyPullUp({ volume: v }), hearPullUp)}
               </div>
             {/if}
           </section>
@@ -378,6 +386,47 @@
             {#if !settings.telemetry_enabled}
               <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
             {/if}
+          </div>
+        </section>
+      </div>
+    {:else if layer === "air" && noAir}
+      <div class="layer-head">
+        <span class="txt">
+          <b>No air</b>
+          <span>A sign in front of you while there is nothing to breathe, most often with the helmet off, and your health with it.</span>
+        </span>
+        <Switch label="No air layer" checked={airOn} onchange={(v) => toggleLayer("air", v)} />
+      </div>
+      <NoAirPreview on={shown.air} />
+      <div class="parts">
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>Say it</b>
+              <span>
+                {#if settings.telemetry_enabled}
+                  Spoken until you can breathe again, also while the overlay is off. Without air you often hear nothing of the game.
+                {:else}
+                  Needs the game's telemetry, which is off.
+                {/if}
+              </span>
+            </span>
+            {#if settings.telemetry_enabled}
+              <Switch label="Say no air" checked={noAir.on} onchange={(v) => applyNoAir({ on: v })} />
+            {:else}
+              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+            {/if}
+          </div>
+          {#if settings.telemetry_enabled}
+            <div class="part-head">{@render volume(noAir.volume, (v) => applyNoAir({ volume: v }), hearNoAir)}</div>
+          {/if}
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>How it knows</b>
+              <span>The game says what you breathe. With the helmet on that stays full, without air it is gone within a second. Not checked in poisonous air.</span>
+            </span>
           </div>
         </section>
       </div>
@@ -509,11 +558,16 @@
   }
   .volume {
     flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 10px;
     font-size: var(--text-small);
     color: var(--text-dim);
+  }
+  .part-head .btn {
+    flex: none;
+    white-space: nowrap;
   }
   .volume input {
     flex: 1;

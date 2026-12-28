@@ -213,6 +213,7 @@ async fn run(app: AppHandle, generation: u64) {
                     crate::nav::on_stream_ended();
                     crate::overlay_nav::stop(&app);
                     crate::overlay_needs::stop(&app);
+                    crate::no_air::stop(&app);
                     with_live(generation, |live| {
                         live.reducer.as_mut().map(Reducer::disconnected)
                     });
@@ -249,6 +250,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
             // Quiet (menus, loading): let a held change out.
             Err(_) => {
                 crate::overlay_needs::on_quiet(app);
+                crate::no_air::stop(app);
                 throttle.flush(Instant::now())
             }
             Ok(Ok(Some(frame))) => {
@@ -257,6 +259,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                 crate::capture::on_frame(app, now.timestamp_millis(), &frame);
                 crate::nav::on_frame(app, now.timestamp_millis(), &frame);
                 crate::overlay_needs::on_frame(app, now.timestamp_millis(), &frame);
+                crate::no_air::on_frame(app, now.timestamp_millis(), &frame);
                 let (change, sample) = with_live(generation, |live| {
                     live.reducer.as_mut().map(|r| {
                         let change = r.apply(&frame, now.timestamp());

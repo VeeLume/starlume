@@ -4,6 +4,7 @@
 
 import {
   commands,
+  type NoAirView,
   type OverlayMiningArc,
   type OverlayMiningLive,
   type OverlayMiningPhase,
@@ -21,6 +22,7 @@ let _live = $state<OverlayMiningLive | null>(null);
 let _phase = $state<OverlayMiningPhase | null>(null);
 let _nav = $state.raw<OverlayNavView | null>(null);
 let _needs = $state.raw<OverlayNeedsView | null>(null);
+let _air = $state.raw<NoAirView | null>(null);
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -46,6 +48,10 @@ export const overlayStore = {
   /** Thirst and hunger; `null` while there is nothing to say. */
   get needs() {
     return _needs;
+  },
+  /** The sign that there is nothing to breathe; `null` while there is. */
+  get air() {
+    return _air;
   },
 };
 
@@ -119,5 +125,14 @@ export async function followNeeds(): Promise<UnlistenFn> {
     _needs = e.payload;
   });
   _needs = await commands.overlayNeedsState();
+  return stop;
+}
+
+/** Catch up and follow the "No air" sign. */
+export async function followAir(): Promise<UnlistenFn> {
+  const stop = await listen<NoAirView | null>("overlay:air", (e) => {
+    _air = e.payload;
+  });
+  _air = await commands.noAirState();
   return stop;
 }
