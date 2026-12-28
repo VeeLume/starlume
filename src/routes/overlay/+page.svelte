@@ -9,7 +9,7 @@
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
   import { goto } from "$app/navigation";
-  import type { OverlayDebugMode, OverlayMiningSettings } from "$lib/bindings";
+  import { commands, type OverlayDebugMode, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
@@ -79,6 +79,19 @@
   function toggleNavFact(id: string) {
     const now = nav?.facts ?? [];
     void apply({ overlay_nav: { facts: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
+  }
+
+  const pullUp = $derived(settings?.pull_up);
+  function applyPullUp(patch: Partial<PullUpSettings>) {
+    if (pullUp) void apply({ pull_up: { ...pullUp, ...patch } });
+  }
+  let playing = $state(false);
+  async function hearPullUp() {
+    playing = true;
+    error = "";
+    const res = await commands.pullUpTest(pullUp?.volume ?? 70);
+    playing = false;
+    if (res.status === "error") error = res.error.message;
   }
 
   const BESIDE = [
@@ -267,6 +280,44 @@
             </div>
           {/if}
         </section>
+        {#if pullUp}
+          <section class="part">
+            <div class="part-head">
+              <span class="txt">
+                <b>Pull up</b>
+                <span>
+                  {#if settings.telemetry_enabled}
+                    Spoken when you are about to hit the ground hard, with or without a target, also while the overlay is off.
+                  {:else}
+                    Needs the game's telemetry, which is off.
+                  {/if}
+                </span>
+              </span>
+              {#if settings.telemetry_enabled}
+                <Switch label="Say pull up" checked={pullUp.on} onchange={(v) => applyPullUp({ on: v })} />
+              {:else}
+                <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              {/if}
+            </div>
+            {#if settings.telemetry_enabled}
+              <div class="part-head">
+                <label class="volume">
+                  <span>Volume</span>
+                  <input
+                    type="range"
+                    min="10"
+                    max="100"
+                    step="5"
+                    value={pullUp.volume}
+                    onchange={(e) => applyPullUp({ volume: e.currentTarget.valueAsNumber })}
+                  />
+                  <output>{pullUp.volume} %</output>
+                </label>
+                <button class="btn" disabled={playing} onclick={hearPullUp}>Hear it</button>
+              </div>
+            {/if}
+          </section>
+        {/if}
         <section class="part">
           <div class="part-head">
             <span class="txt">
@@ -401,6 +452,23 @@
     padding: 14px 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
+  }
+  .volume {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--text-small);
+    color: var(--text-dim);
+  }
+  .volume input {
+    flex: 1;
+    min-width: 0;
+  }
+  .volume output {
+    min-width: 5ch;
+    text-align: right;
+    font-family: var(--font-mono);
   }
   .facts {
     display: flex;

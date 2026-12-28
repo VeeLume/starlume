@@ -871,6 +871,17 @@ async starTrail(channel: string, days: number) : Promise<Result<TrailView, AppEr
 }
 },
 /**
+ * Hear it once.
+ */
+async pullUpTest(volume: number) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("pull_up_test", { volume }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every blueprint of `channel`'s build, sorted by name.
  */
 async craftingBlueprints(channel: string) : Promise<Result<BlueprintRowView[], AppError>> {
@@ -2301,6 +2312,11 @@ overlay_mining: OverlayMiningSettings;
  * What the navigation layer's plate shows.
  */
 overlay_nav: OverlayNavSettings; 
+/**
+ * The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
+ * not with the overlay.
+ */
+pull_up: PullUpSettings; 
 /**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
@@ -5405,6 +5421,18 @@ export type ProjectGoal = {
  * In the order they are served; one entry a blueprint.
  */
 crafts: CraftGoal[] }
+/**
+ * The spoken warning ([`AppSettings::pull_up`](crate::settings::AppSettings::pull_up)).
+ */
+export type PullUpSettings = { 
+/**
+ * Default OFF.
+ */
+on: boolean; 
+/**
+ * Per cent.
+ */
+volume: number }
 /**
  * A place quantum travel can go.
  */

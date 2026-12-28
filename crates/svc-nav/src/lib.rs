@@ -27,6 +27,10 @@ use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff, stopping_dis
 use serde::{Deserialize, Serialize};
 use svc_telemetry::{Frame, QuantumState};
 
+mod pull_up;
+
+pub use pull_up::{PullUp, into_it};
+
 /// About how far around an outpost its area reaches, m.
 const AREA: f64 = 3_000.0;
 /// Who comes in over its edge is known this much better, m.

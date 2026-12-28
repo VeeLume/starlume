@@ -130,6 +130,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
     crate::nav_display::on_frame(app, ship.is_some());
     crate::overlay_nav::on_frame(app, ship);
+    crate::pull_up::on_frame(app, ms, frame);
 }
 
 /// Ask the tracker something (the overlay's navigation layer).
@@ -163,6 +164,7 @@ async fn read_spots(app: AppHandle, stream: u32) {
 /// Without the stream nothing says where the ship goes.
 pub(crate) fn on_stream_ended() {
     crate::nav_display::stop();
+    crate::pull_up::on_stream_ended();
     with(|nav| {
         nav.tracker.lose();
         nav.tracker.entered(None);

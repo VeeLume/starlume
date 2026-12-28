@@ -160,6 +160,9 @@ pub struct AppSettings {
     pub overlay_mining: crate::overlay_mining::OverlayMiningSettings,
     /// What the navigation layer's plate shows.
     pub overlay_nav: crate::overlay_nav::OverlayNavSettings,
+    /// The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
+    /// not with the overlay.
+    pub pull_up: crate::pull_up::PullUpSettings,
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
@@ -270,6 +273,7 @@ impl Default for AppSettings {
             overlay_keep_beside: true,
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
             overlay_nav: crate::overlay_nav::OverlayNavSettings::default(),
+            pull_up: crate::pull_up::PullUpSettings::default(),
             overlay_debug: crate::overlay::OverlayDebug::default(),
             overlay_layers: default_overlay_layers(),
         }
@@ -444,6 +448,7 @@ pub(crate) fn update_settings(
     // Start or stop the telemetry reader with its opt-in.
     crate::telemetry::sync(&app);
     crate::nav_display::sync(&app);
+    crate::pull_up::sync(&app);
     // Start or stop the Game.log watcher with its opt-in.
     crate::gamelog::sync(&app);
     // After both: the session log lets go of what it holds when its module
