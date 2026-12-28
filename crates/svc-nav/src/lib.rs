@@ -29,7 +29,7 @@ use svc_telemetry::{Frame, QuantumState};
 
 mod pull_up;
 
-pub use pull_up::{PullUp, into_it};
+pub use pull_up::{Call, PullUp};
 
 /// About how far around an outpost its area reaches, m.
 const AREA: f64 = 3_000.0;
@@ -91,6 +91,12 @@ const LOW_SOON: f64 = 12.0;
 const LOW_CLEAR: f64 = 10.0;
 const LOW_SURE: f64 = 100.0;
 const LOW_LANDS: f64 = 1_000.0;
+/// Up to this height the game measures the ground below the ship, m, and the
+/// map's is no further off than this, m.
+const MEASURED: f64 = 450.0;
+const MAP_OFF: f64 = 60.0;
+/// The ground's slope is taken over so far, m.
+const SLOPE: f64 = 60.0;
 
 /// A planet or moon.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,6 +134,18 @@ pub struct Here {
     /// m/s over the ground.
     pub speed: f64,
     pub landed: bool,
+}
+
+/// Where the ship flies into the ground if nobody does anything.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Impact {
+    pub at: V3,
+    /// From here to there, m.
+    pub way: f64,
+    /// m/s,
+    pub speed: f64,
+    /// and how much of it goes into the ground there.
+    pub hard: f64,
 }
 
 /// The way to the target.
@@ -712,6 +730,52 @@ impl Tracker {
         Some(out)
     }
 
+    /// Whether the position is known well enough for [`Tracker::impact`].
+    pub fn placed(&self) -> bool {
+        self.sure < LOW_SURE && self.nav.position().is_some()
+    }
+
+    /// Where the ship flies into the ground within `reach` m, straight on as
+    /// it flies now, drift included. The outer `None`: that cannot be told.
+    /// `height` has the ground's at a point of the body.
+    pub fn impact(&self, reach: f64, height: &dyn Fn(V3) -> f64) -> Option<Option<Impact>> {
+        let s = self.last.filter(|s| !s.landed && s.speed > SLOW)?;
+        let (altitude, radius) = (s.altitude?, self.ground.as_ref()?.radius);
+        let from = self.nav.position().filter(|_| self.placed())?;
+        let level = level_speed(&s);
+        let bearing = match self.nav.track() {
+            Some(track) => track,
+            None if level > SLOW => return None,
+            None => s.heading,
+        };
+        // Low over it the ship measures the ground: the map is off by so much.
+        let off = (s.radar.filter(|r| *r < MEASURED))
+            .map_or(0.0, |r| altitude - r - height(from.to_fixed()))
+            .clamp(-MAP_OFF, MAP_OFF);
+        let ground = |far: f64| {
+            let at = from.step(bearing, far / radius).to_fixed();
+            (at, height(at) + off)
+        };
+        let step = (s.speed / 10.0).clamp(10.0, 100.0);
+        let steps = (reach / step) as usize;
+        Some((1..=steps).find_map(|n| {
+            let way = step * n as f64;
+            let far = way * level / s.speed;
+            // Straight on, while the ground curves away.
+            let ship = altitude + way * s.vsi / s.speed + far * far / (2.0 * radius);
+            let (at, high) = ground(far);
+            (ship <= high).then(|| {
+                let slope = (high - ground(far - SLOPE).1) / SLOPE;
+                Impact {
+                    at,
+                    way,
+                    speed: s.speed,
+                    hard: (level * slope - s.vsi) / slope.hypot(1.0),
+                }
+            })
+        }))
+    }
+
     /// The way flown since the position is known: which track it is, and its
     /// points from the one numbered `from` on (all of another track).
     pub fn track(&self, id: u32, from: usize) -> (u32, &[V3]) {
@@ -1129,6 +1193,47 @@ mod tests {
         assert_ne!(t.stop(20.0).unwrap().brake, Brake::Now);
         // Hanging over it there is nothing to brake.
         assert_ne!(falling(2_500.0, 0.0).stop(20.0).unwrap().brake, Brake::Now);
+    }
+
+    #[test]
+    fn it_knows_where_the_ship_hits_the_ground() {
+        // East at 200 m/s, 500 m over flat ground, and a slope 3 km on.
+        let mut t = flown();
+        let high = spot("b", 0.0).at.map(|x| x * (R + 500.0) / (R + 400.0));
+        let at = |time: f64| Sample {
+            altitude: Some(500.0),
+            radar: Some(500.0),
+            ..flying(time, 200.0, 90.0)
+        };
+        t.sample(at(100.1));
+        t.here(&ground(), high);
+        t.sample(at(100.2));
+        let slope = |p: V3| (Geo::from_fixed(p).lon * R - 3_000.0).clamp(0.0, 900.0);
+        let hit = t.impact(10_000.0, &slope).unwrap().unwrap();
+        assert!((3_400.0..3_600.0).contains(&hit.way), "{hit:?}");
+        // One in one: 200 m/s along, 141 into it.
+        assert!((130.0..145.0).contains(&hit.hard), "{hit:?}");
+        assert_eq!(t.impact(2_000.0, &slope), Some(None));
+        assert_eq!(t.impact(10_000.0, &|_| 0.0), Some(None));
+        // Sinking at 20 m/s: 5 km, and half a one more as the ground curves.
+        t.sample(Sample {
+            vsi: -20.0,
+            ..at(100.3)
+        });
+        let soft = t.impact(12_000.0, &|_| 0.0).unwrap().unwrap();
+        assert!(
+            (5_400.0..5_700.0).contains(&soft.way) && soft.hard < 21.0,
+            "{soft:?}"
+        );
+        // At 5 m/s the ground curves away faster than the ship sinks.
+        t.sample(Sample {
+            vsi: -5.0,
+            ..at(100.4)
+        });
+        assert_eq!(t.impact(90_000.0, &|_| 0.0), Some(None));
+        // Not where the position is a guess.
+        t.sure = 500.0;
+        assert_eq!(t.impact(10_000.0, &slope), None);
     }
 
     /// Flat, but for a ridge north to south so far east.

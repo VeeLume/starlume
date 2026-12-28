@@ -1,28 +1,37 @@
 //! "Pull up", spoken, when the ship is about to hit the ground hard
-//! (`svc_nav::PullUp`), with or without a target.
+//! (`svc_nav::PullUp`), with or without a target. Fast in navigation mode it
+//! is "S C M" first: leaving that mode brakes hardest.
 //!
 //! **Gate.** Its own opt-in (`pull_up`) and the telemetry's: that has the
 //! ship's height and speed. The voice is Windows' own, on this computer; no
 //! network.
 //!
 //! **Cost.** A few sums per telemetry frame. The sound, some 100 kB, is made
-//! when the switch goes on and let go with it. The ground ahead counts too
-//! while the overlay's navigation layer has it read (`overlay_nav.rs`).
+//! when the switch goes on and let go with it. Where the ship would hit the
+//! ground is looked up every [`EVERY`] while its position is known off the
+//! game's display (`nav_display.rs`). For that the planet's ground (some
+//! hundred MB, shared with the map and the overlay) is held while one flies
+//! near it.
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use svc_nav::PullUp;
+use svc_maps::Terrain;
+use svc_nav::{Call, PullUp};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
-use crate::data::{cooked_for, release_if_hidden};
+use crate::data::{cooked_for, install_for, release_if_hidden};
 use crate::error::AppError;
 
-const WORDS: &str = "Pull up!";
-/// What the ground ahead said counts for so long.
+/// A frame's word counts for so long.
 const FRESH: Duration = Duration::from_millis(600);
+/// The way ahead is looked at this often.
+const EVERY: Duration = Duration::from_millis(200);
+/// Lower than this the ground is wanted, m, and higher than this let go.
+const NEAR: f32 = 60_000.0;
+const FAR: f32 = 80_000.0;
 
 /// The spoken warning ([`AppSettings::pull_up`](crate::settings::AppSettings::pull_up)).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -51,12 +60,15 @@ struct State {
     /// The ship and how hard it brakes, m/s².
     ship: Option<(String, Option<f64>)>,
     reading: bool,
-    /// The ground ahead said so.
-    ahead: Option<Instant>,
-    /// When the last frame said so.
-    said: Option<Instant>,
+    /// The body the ship flies over and its ground; no ground: it has none.
+    ground: Option<(String, Option<Arc<Terrain>>)>,
+    ground_reading: bool,
+    looking: bool,
+    looked: Option<Instant>,
+    /// When the last frame said so, and what.
+    said: Option<(Instant, Call)>,
     speaking: bool,
-    sound: Option<Arc<Sound>>,
+    sounds: Option<Arc<Sounds>>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
@@ -89,10 +101,10 @@ pub(crate) fn sync(app: &AppHandle) {
     drop(state);
     // Ready before it is needed.
     tauri::async_runtime::spawn_blocking(|| {
-        let sound = Arc::new(Sound::make());
+        let sounds = Arc::new(Sounds::make());
         let mut state = self::state();
         if state.on {
-            state.sound = Some(sound);
+            state.sounds = Some(sounds);
         }
     });
 }
@@ -102,13 +114,79 @@ pub(crate) fn on_stream_ended() {
     let mut state = state();
     state.warning = PullUp::default();
     state.said = None;
-    state.ahead = None;
+    state.ground = None;
 }
 
-/// The overlay's navigation layer has the ground ahead: whether the ship is
-/// about to fly into it.
-pub(crate) fn ahead(into_it: bool) {
-    state().ahead = into_it.then(Instant::now);
+/// Look where the ship would hit the ground, and see to it that the ground is
+/// at hand while that can be told.
+fn look(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame, brakes: Option<f64>) {
+    let flight = frame.vehicle.as_ref().and_then(|v| v.flight.as_ref());
+    let flight = flight.filter(|f| !f.landed).map(|f| &f.instruments);
+    let altitude = flight.and_then(|i| i.altitude);
+    let body = crate::nav::read(|t| t.state().filter(|_| t.placed()).map(|h| h.body));
+    let mut state = state();
+    if !state.on {
+        return;
+    }
+    let held = state.ground.as_ref().map(|g| g.0.as_str());
+    let near = altitude.is_some_and(|a| a < if held.is_some() { FAR } else { NEAR });
+    // Landed or away: it is read again in a second or two.
+    let Some(flight) = flight.filter(|_| near) else {
+        state.ground = None;
+        return;
+    };
+    // Not known right now, it often is again at the next look.
+    let Some(body) = body else {
+        return;
+    };
+    if held != Some(body.as_str()) {
+        state.ground = None;
+        if !state.ground_reading {
+            state.ground_reading = true;
+            tauri::async_runtime::spawn(read_ground(app.clone(), body));
+        }
+        return;
+    }
+    let ground = state.ground.as_ref().and_then(|g| g.1.clone());
+    let Some(ground) = ground.filter(|_| !state.looking) else {
+        return;
+    };
+    state.looking = true;
+    drop(state);
+    let reach = PullUp::reach(f64::from(flight.speed));
+    // The heights take a moment: not on the stream's task.
+    tauri::async_runtime::spawn_blocking(move || {
+        let impact = crate::nav::read(|t| t.impact(reach, &|p| ground.height(p)));
+        let mut state = self::state();
+        state.looking = false;
+        if let Some(impact) = impact {
+            state.warning.mapped(ms, impact.as_ref(), brakes);
+        }
+    });
+}
+
+async fn read_ground(app: AppHandle, body: String) {
+    let mut ground = None;
+    if let Some(channel) = crate::session_names::default_channel(&app).await
+        && let Ok(install) = install_for(&app, &channel).await
+        && let Ok(cooked) = cooked_for(&app, &channel).await
+    {
+        let data = app.state::<AppState>().data.clone();
+        let id = body.clone();
+        ground = tauri::async_runtime::spawn_blocking(move || {
+            (data.terrain_aside(&install, cooked.star_body(&id)?))
+                .inspect_err(|e| tracing::warn!("pull up: no ground ahead: {e:#}"))
+                .ok()?
+        })
+        .await
+        .unwrap_or_default();
+        release_if_hidden(&app);
+    }
+    let mut state = state();
+    state.ground_reading = false;
+    if state.on {
+        state.ground = Some((body, ground));
+    }
 }
 
 /// A frame of the stream, received at `ms`.
@@ -124,34 +202,39 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
         state.reading = true;
         tauri::async_runtime::spawn(read(app.clone(), ship.to_owned()));
     }
-    let below = state.warning.frame(ms, frame, brakes);
-    let ahead = ship.is_some() && state.ahead.is_some_and(|a| a.elapsed() < FRESH);
-    if !(below || ahead) {
+    if state.looked.is_none_or(|l| l.elapsed() >= EVERY) {
+        state.looked = Some(Instant::now());
+        drop(state);
+        look(app, ms, frame, brakes);
+        state = self::state();
+    }
+    if !state.warning.frame(ms, frame, brakes) {
         state.said = None;
         return;
     }
-    state.said = Some(Instant::now());
+    state.said = Some((Instant::now(), Call::first(frame)));
     if !state.speaking
-        && let Some(sound) = state.sound.clone()
+        && let Some(sounds) = state.sounds.clone()
     {
         state.speaking = true;
         drop(state);
-        std::thread::spawn(move || speak(&sound));
+        std::thread::spawn(move || speak(&sounds));
     }
 }
 
 /// Again and again until it is over, the words to their end.
-fn speak(sound: &Sound) {
+fn speak(sounds: &Sounds) {
     loop {
-        let volume = {
+        let (call, volume) = {
             let mut state = state();
-            if !state.on || state.said.is_none_or(|s| s.elapsed() > FRESH) {
+            let said = state.said.filter(|s| s.0.elapsed() <= FRESH);
+            let Some((_, call)) = said.filter(|_| state.on) else {
                 state.speaking = false;
                 return;
-            }
-            state.volume
+            };
+            (call, state.volume)
         };
-        if !sound.play(volume) {
+        if !sounds.of(call).play(volume) {
             // No way to play it: not tried again at every frame's pace.
             std::thread::sleep(Duration::from_secs(1));
         }
@@ -170,13 +253,14 @@ async fn read(app: AppHandle, ship: String) {
     state.ship = Some((ship, brakes));
 }
 
-/// Hear it once.
+/// Hear both once, as in a dive.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn pull_up_test(volume: u8) -> Result<(), AppError> {
-    let held = state().sound.clone();
+    let held = state().sounds.clone();
     let played = tauri::async_runtime::spawn_blocking(move || {
-        held.unwrap_or_else(|| Arc::new(Sound::make())).play(volume)
+        let sounds = held.unwrap_or_else(|| Arc::new(Sounds::make()));
+        [Call::Combat, Call::PullUp].map(|call| sounds.of(call).play(volume)) == [true; 2]
     })
     .await
     .unwrap_or_default();
@@ -187,6 +271,28 @@ pub(crate) async fn pull_up_test(volume: u8) -> Result<(), AppError> {
 
 // ── The sound ───────────────────────────────────────────────────────────────
 
+struct Sounds {
+    combat: Sound,
+    pull_up: Sound,
+}
+
+impl Sounds {
+    fn make() -> Self {
+        Self {
+            // Letter by letter.
+            combat: Sound::make("S C M!"),
+            pull_up: Sound::make("Pull up!"),
+        }
+    }
+
+    fn of(&self, call: Call) -> &Sound {
+        match call {
+            Call::Combat => &self.combat,
+            Call::PullUp => &self.pull_up,
+        }
+    }
+}
+
 /// 16 bit, one channel.
 struct Sound {
     rate: u32,
@@ -196,8 +302,8 @@ struct Sound {
 impl Sound {
     /// Two rising tones and the words; the tones alone where Windows has no
     /// English voice.
-    fn make() -> Self {
-        let words = spoken().unwrap_or_else(|e| {
+    fn make(words: &str) -> Self {
+        let words = spoken(words).unwrap_or_else(|e| {
             tracing::info!("pull up: tones only, no voice: {e}");
             None
         });
@@ -303,7 +409,7 @@ fn loud(samples: &[i16]) -> impl Iterator<Item = i16> + '_ {
 }
 
 /// The words in Windows' own English voice; `None` without one.
-fn spoken() -> windows::core::Result<Option<Sound>> {
+fn spoken(words: &str) -> windows::core::Result<Option<Sound>> {
     use windows::Media::SpeechSynthesis::SpeechSynthesizer;
     use windows::Storage::Streams::DataReader;
     use windows::core::HSTRING;
@@ -319,7 +425,7 @@ fn spoken() -> windows::core::Result<Option<Sound>> {
     };
     let speaker = SpeechSynthesizer::new()?;
     speaker.SetVoice(&voice)?;
-    let stream = (speaker.SynthesizeTextToStreamAsync(&HSTRING::from(WORDS))?).get()?;
+    let stream = (speaker.SynthesizeTextToStreamAsync(&HSTRING::from(words))?).get()?;
     let size = stream.Size()? as u32;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     reader.LoadAsync(size)?.get()?;
@@ -363,9 +469,16 @@ mod tests {
     #[test]
     #[ignore = "needs a voice of Windows and STARLUME_SOUND"]
     fn windows_says_it() {
-        let words = spoken().unwrap().expect("an English voice");
-        assert!(trimmed(&words.samples).len() > words.rate as usize / 4);
-        let all = Sound::make();
+        for words in ["S C M!", "Pull up!"] {
+            let words = spoken(words).unwrap().expect("an English voice");
+            assert!(trimmed(&words.samples).len() > words.rate as usize / 4);
+        }
+        let Sounds { combat, pull_up } = Sounds::make();
+        assert_eq!(combat.rate, pull_up.rate);
+        let all = Sound {
+            rate: combat.rate,
+            samples: [combat.samples, pull_up.samples].concat(),
+        };
         println!(
             "{} Hz, {:.2} s",
             all.rate,

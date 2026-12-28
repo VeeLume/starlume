@@ -3,15 +3,17 @@
 //!
 //! It needs neither a position nor a target, only the height the ship
 //! measures below it. That is the ground itself up to about 500 m; higher the
-//! game repeats the height over sea level. Who comes down to land brakes
-//! before this speaks.
+//! game repeats the height over sea level. Where the position is known and
+//! the body's ground is at hand, the point where the ship would hit it
+//! ([`Tracker::impact`](crate::Tracker::impact)) counts too, a mountain ahead
+//! included. Who comes down to land brakes before this speaks.
 
 use std::collections::VecDeque;
 
 use sc_nav_geo::stopping_distance;
-use svc_telemetry::{Frame, QuantumState};
+use svc_telemetry::{FlightMode, Frame, QuantumState};
 
-use crate::{Ahead, G, LANDING};
+use crate::{G, Impact};
 
 /// Ground coming slower than this is no crash, m/s.
 const HARD: f64 = 25.0;
@@ -44,8 +46,33 @@ const HOLD: f64 = 0.5;
 const OVER: f64 = 1.05;
 /// m/s², for a ship whose brakes are not known.
 const BRAKES: f64 = 15.0;
-/// The ground ahead counts where the position is known this well, m.
-const KNOWN: f64 = 100.0;
+/// What the map said counts for so long, s,
+const MAP: f64 = 0.8;
+/// and it has to say it twice in a row.
+const TWICE: u32 = 2;
+/// The ship is looked ahead of for so long, s, and at least so far, m.
+const REACH_S: f64 = 15.0;
+const REACH: f64 = 2_000.0;
+
+/// What to do first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    /// Leave navigation mode: nothing slows the ship down as hard.
+    Combat,
+    PullUp,
+}
+
+impl Call {
+    /// What the ship in this frame needs first, once it is in danger.
+    pub fn first(frame: &Frame) -> Self {
+        let fast = frame.vehicle.as_ref().is_some_and(|v| {
+            let nav = (v.master_mode.as_ref()).is_some_and(|m| m.mode == FlightMode::Navigation);
+            let speed = v.flight.as_ref().map_or(0.0, |f| f.instruments.speed);
+            nav && f64::from(speed) > COMBAT
+        });
+        if fast { Self::Combat } else { Self::PullUp }
+    }
+}
 
 /// The warning over a flight.
 #[derive(Debug, Default)]
@@ -55,6 +82,8 @@ pub struct PullUp {
     /// Too near since.
     near: Option<f64>,
     until: Option<f64>,
+    /// When the map was last asked, and how often in a row it said yes.
+    map: Option<(f64, u32)>,
 }
 
 impl PullUp {
@@ -79,6 +108,21 @@ impl PullUp {
             f64::from(i.atmospheric_density),
             brakes.unwrap_or(BRAKES),
         )
+    }
+
+    /// How far ahead to look for the ground at so many m/s, m.
+    pub fn reach(speed: f64) -> f64 {
+        (speed * REACH_S).max(REACH)
+    }
+
+    /// The map at `ms`: where the ship would hit the ground, `None` where it
+    /// does not within [`PullUp::reach`].
+    pub fn mapped(&mut self, ms: i64, impact: Option<&Impact>, brakes: Option<f64>) {
+        let near = impact.is_some_and(|i| {
+            i.hard > HARD && !stops(i.way, i.speed, 0.0, brakes.unwrap_or(BRAKES))
+        });
+        let before = self.map.map_or(0, |m| m.1);
+        self.map = Some((ms as f64 / 1000.0, if near { before + 1 } else { 0 }));
     }
 
     fn height(
@@ -107,12 +151,17 @@ impl PullUp {
         self.heights.push_back((t, high));
         // Rising ground comes faster than the ship sinks.
         let coming = self.coming().unwrap_or(0.0).max(-vsi);
+        let map = (self.map).filter(|m| (0.0..MAP).contains(&(t - m.0)));
         let ground = if high > SEA && coming > FAST {
             PEAKS
         } else {
             0.0
         };
-        let near = coming > HARD && speed > HARD && !stops(high - ground, coming, air, brakes);
+        // So high the map knows better where the ground is.
+        let near = !(map.is_some() && high > SEA)
+            && coming > HARD
+            && speed > HARD
+            && !stops(high - ground, coming, air, brakes);
         if near {
             let since = *self.near.get_or_insert(t);
             if t - since >= SURE {
@@ -120,6 +169,9 @@ impl PullUp {
             }
         } else {
             self.near = None;
+        }
+        if map.is_some_and(|m| m.1 >= TWICE) {
+            self.until = Some(t + HOLD);
         }
         self.until.is_some_and(|u| t < u)
     }
@@ -165,14 +217,6 @@ fn stops(high: f64, sink: f64, air: f64, brakes: f64) -> bool {
         t += step;
     }
     false
-}
-
-/// The ground ahead, where it is known: whether the ship at `speed` m/s flies
-/// into it about as soon as it could stop.
-pub fn into_it(ahead: &Ahead, speed: f64, sure: f64, brakes: Option<f64>) -> bool {
-    let brakes = brakes.unwrap_or(BRAKES);
-    let way = stopping_distance(speed, brakes, REACT);
-    speed > LANDING && sure < KNOWN && ahead.hits.is_some_and(|far| far <= way)
 }
 
 #[cfg(test)]
@@ -273,17 +317,59 @@ mod tests {
     }
 
     #[test]
-    fn a_slope_ahead_counts_where_the_position_is_known() {
-        let ahead = Ahead {
-            step: 100.0,
-            ground: Vec::new(),
-            peaks: Vec::new(),
-            ship: Vec::new(),
-            hits: Some(500.0),
+    fn out_of_navigation_mode_comes_first_while_it_helps() {
+        let mut frame: Frame = serde_json::from_str(include_str!("../tests/frame.json")).unwrap();
+        let mut call = |mode: FlightMode, speed: f32| {
+            let vehicle = frame.vehicle.as_mut().unwrap();
+            vehicle.master_mode.as_mut().unwrap().mode = mode;
+            vehicle.flight.as_mut().unwrap().instruments.speed = speed;
+            Call::first(&frame)
         };
-        // 120 m/s: 360 m to stop and 180 m to react.
-        assert!(into_it(&ahead, 120.0, 30.0, Some(20.0)));
-        assert!(!into_it(&ahead, 120.0, 800.0, Some(20.0)));
-        assert!(!into_it(&ahead, 100.0, 30.0, Some(20.0)));
+        assert_eq!(call(FlightMode::Navigation, 900.0), Call::Combat);
+        // Already leaving it, or too slow for it to help.
+        assert_eq!(call(FlightMode::Scm, 900.0), Call::PullUp);
+        assert_eq!(call(FlightMode::Navigation, 200.0), Call::PullUp);
+    }
+
+    #[test]
+    fn a_mountain_ahead_counts_where_the_map_has_it() {
+        // Level at 200 m/s, and 200 m below the ship.
+        let hit = |way: f64, hard: f64| Impact {
+            at: [0.0; 3],
+            way,
+            speed: 200.0,
+            hard,
+        };
+        // 300 m to react, 1.96 km to stop.
+        let says = |i: Option<Impact>| {
+            let mut p = PullUp::default();
+            (0..30).any(|n: i32| {
+                if n % 3 == 0 {
+                    p.mapped(i64::from(n) * 67, i.as_ref(), Some(20.0));
+                }
+                p.height(f64::from(n) * 0.067, Some(200.0), 0.0, 200.0, 1.0, 20.0)
+            })
+        };
+        assert!(says(Some(hit(2_000.0, 90.0))));
+        assert!(!says(Some(hit(2_400.0, 90.0))));
+        // Skimming the ground is no crash.
+        assert!(!says(Some(hit(2_000.0, 10.0))));
+        assert!(!says(None));
+    }
+
+    #[test]
+    fn high_up_the_map_knows_better() {
+        // Down at 100 m/s, 640 m over sea level, over a deep valley.
+        let says = |map: bool| {
+            let mut p = PullUp::default();
+            (0..18).any(|n: i32| {
+                let t = f64::from(n) * 0.067;
+                if map {
+                    p.mapped(i64::from(n) * 67, None, Some(20.0));
+                }
+                p.height(t, Some(640.0 - 100.0 * t), -100.0, 100.0, 0.0, 20.0)
+            })
+        };
+        assert!(says(false) && !says(true));
     }
 }

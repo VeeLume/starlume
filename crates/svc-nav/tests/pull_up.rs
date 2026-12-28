@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader};
 
-use svc_nav::PullUp;
+use svc_nav::{Call, PullUp};
 
 #[test]
 #[ignore = "needs STARLUME_CAPTURE"]
@@ -14,7 +14,7 @@ fn recorded_flights_hear_it() {
     let brakes = (std::env::var("STARLUME_BRAKES").ok()).and_then(|b| b.parse().ok());
     for (n, file) in files.split(';').enumerate() {
         let file = std::fs::File::open(file).expect("open the capture");
-        let (mut p, mut on, mut frames) = (PullUp::default(), false, 0);
+        let (mut p, mut on, mut frames) = (PullUp::default(), None, 0);
         let mut lines = BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines();
         // Cut off where a running app still writes.
         while let Some(Ok(line)) = lines.next() {
@@ -31,13 +31,16 @@ fn recorded_flights_hear_it() {
                 continue;
             };
             frames += 1;
-            let now = p.frame(ms, &frame, brakes);
+            let now = p.frame(ms, &frame, brakes).then(|| Call::first(&frame));
             if now != on {
                 on = now;
                 let i =
                     (frame.vehicle.as_ref()).and_then(|v| Some(&v.flight.as_ref()?.instruments));
                 let i = i.map(|i| (i.speed.round(), i.vertical_speed.round(), i.radar_altitude));
-                println!("{n} {ms} {} {i:?}", if on { "PULL UP" } else { "  quiet" });
+                println!(
+                    "{n} {ms} {} {i:?}",
+                    on.map_or("quiet".into(), |c| format!("{c:?}"))
+                );
             }
         }
         println!("{n}: {frames} frames");

@@ -10,7 +10,7 @@ use std::io::Read;
 
 use sc_nav_geo::Geo;
 use svc_data::{DataService, InstallRef};
-use svc_nav::{Ground, Tracker};
+use svc_nav::{Call, Ground, PullUp, Tracker};
 
 #[test]
 #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE, STARLUME_CAPTURE, STARLUME_SEEN and STARLUME_BODY"]
@@ -51,6 +51,8 @@ fn against_positions_seen() {
         .read_to_end(&mut text)
         .ok();
     let mut set = Tracker::default();
+    let (mut warning, mut said) = (PullUp::default(), false);
+    let (mut last_look, mut looks, mut took) = (0, 0, 0.0);
     let (mut last_seen, mut last_warn) = (0, 0);
     for line in String::from_utf8_lossy(&text).lines() {
         let Ok(mut line) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -84,6 +86,34 @@ fn against_positions_seen() {
             println!("    taken: {}", set.seen(&ground, at));
             last_seen = ms;
         }
+        if ms >= last_look + 200 {
+            last_look = ms;
+            let start = std::time::Instant::now();
+            let impact = set.impact(PullUp::reach(f64::from(i.speed)), &|p| terrain.height(p));
+            if let Some(impact) = impact {
+                took += start.elapsed().as_secs_f64();
+                looks += 1;
+                if let Some(i) = impact.filter(|i| i.hard > 15.0) {
+                    println!(
+                        "    {ms} hits the ground in {:.0} m at {:.0} m/s, {:.0} into it",
+                        i.way, i.speed, i.hard
+                    );
+                }
+                warning.mapped(ms, impact.as_ref(), Some(20.0));
+            }
+        }
+        let now = warning.frame(ms, &frame, Some(20.0));
+        if now != said {
+            said = now;
+            println!(
+                "{ms} {:?} at {:.0} m/s, {:.0} up, {:.0} over the ground, position off by {:.0} at most",
+                now.then(|| Call::first(&frame)),
+                i.speed,
+                i.vertical_speed,
+                i.radar_altitude.unwrap_or(0.0),
+                set.state().map_or(0.0, |h| h.sure),
+            );
+        }
         if ms > last_warn + 1000
             && let Some(a) = set.ahead(&|p| terrain.height(p))
         {
@@ -99,4 +129,8 @@ fn against_positions_seen() {
             );
         }
     }
+    println!(
+        "{looks} looks ahead, {:.2} ms each",
+        took * 1000.0 / f64::from(looks)
+    );
 }

@@ -287,7 +287,7 @@
                 <b>Pull up</b>
                 <span>
                   {#if settings.telemetry_enabled}
-                    Spoken when you are about to hit the ground hard, with or without a target, also while the overlay is off.
+                    Spoken when you are about to hit the ground hard, with or without a target, also while the overlay is off. Too fast in nav mode, it says SCM first: that brakes hardest. A mountain ahead counts too while your position is read off the screen.
                   {:else}
                     Needs the game's telemetry, which is off.
                   {/if}

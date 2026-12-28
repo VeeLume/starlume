@@ -163,11 +163,7 @@ pub(crate) fn on_frame(app: &AppHandle, ship: Option<&str>) {
     let app = app.clone();
     // The ground's heights take some milliseconds: not on the stream's task.
     tauri::async_runtime::spawn_blocking(move || {
-        let (view, here) = crate::nav::read(|t| (view_of(t, brakes, ground.as_deref()), t.state()));
-        let ahead = view.as_ref().and_then(|v| v.ahead.as_ref());
-        crate::pull_up::ahead(
-            (ahead.zip(here)).is_some_and(|(a, h)| svc_nav::into_it(a, h.speed, h.sure, brakes)),
-        );
+        let view = crate::nav::read(|t| view_of(t, brakes, ground.as_deref()));
         let on = {
             let mut state = state();
             state.looking = false;

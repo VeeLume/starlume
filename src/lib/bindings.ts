@@ -871,7 +871,7 @@ async starTrail(channel: string, days: number) : Promise<Result<TrailView, AppEr
 }
 },
 /**
- * Hear it once.
+ * Hear both once, as in a dive.
  */
 async pullUpTest(volume: number) : Promise<Result<null, AppError>> {
     try {
