@@ -50,6 +50,7 @@ pub mod catalog;
 pub mod cooked;
 pub mod craft;
 pub mod crafting;
+pub mod display;
 pub mod hud;
 pub mod lands;
 pub mod legality;

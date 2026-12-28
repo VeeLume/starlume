@@ -3,7 +3,9 @@
 //!
 //! **Gate.** The telemetry's own opt-in (`telemetry_enabled`); without it
 //! nothing arrives here and nothing is held. The trail ([`star_trail`]) is
-//! the Session Log's, with that module's gates.
+//! the Session Log's, with that module's gates. The game's own position
+//! display is read off the screen only with its own opt-in on top
+//! (`nav_display.rs`).
 //!
 //! **Cost.** A few sums per telemetry frame. The page asks for the state
 //! while the map is open ([`nav_state`]); nothing is announced per frame.
@@ -126,6 +128,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
         tauri::async_runtime::spawn(read_spots(app.clone(), stream));
     }
     let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
+    crate::nav_display::on_frame(app, ship.is_some());
     crate::overlay_nav::on_frame(app, ship);
 }
 
@@ -159,6 +162,7 @@ async fn read_spots(app: AppHandle, stream: u32) {
 
 /// Without the stream nothing says where the ship goes.
 pub(crate) fn on_stream_ended() {
+    crate::nav_display::stop();
     with(|nav| {
         nav.tracker.lose();
         nav.tracker.entered(None);

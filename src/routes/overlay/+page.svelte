@@ -247,7 +247,7 @@
               <b>Your ship's position</b>
               <span>
                 {#if settings.telemetry_enabled}
-                  Worked out from the game's telemetry: it is known after a jump to an outpost or on flying into one, and gets less sure on the way. Strafing is not in it.
+                  Worked out from the game's telemetry: it is known after a jump to an outpost or on flying into one, and gets less sure on the way.
                 {:else}
                   Needs the game's telemetry, which is off.
                 {/if}
@@ -257,6 +257,15 @@
               <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
             {/if}
           </div>
+          {#if settings.telemetry_enabled}
+            <div class="part-head">
+              <span class="txt">
+                <b>Read it off the screen</b>
+                <span>Exact, for the Map too, while <code>r_DisplayInfo 1</code> is on in the game's console. Starlume looks at the top right corner of the game about once a second and keeps no picture of it.</span>
+              </span>
+              <Switch label="Read the position off the screen" checked={settings.nav_display} onchange={(v) => void apply({ nav_display: v })} />
+            </div>
+          {/if}
         </section>
         <section class="part">
           <div class="part-head">

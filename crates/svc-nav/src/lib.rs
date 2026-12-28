@@ -10,11 +10,12 @@
 //!   known point on, the way since then gives the position (`sc-nav-geo`'s
 //!   navigator).
 //!
-//! And the player can say it, on the map ([`Tracker::here`]).
+//! And the player can say it, on the map ([`Tracker::here`]), or the game
+//! itself does, on its `r_DisplayInfo` overlay ([`Tracker::seen`]).
 //!
 //! Every position comes with how far off it may be ([`Here::sure`]): it grows
 //! on the way and shrinks at the next known point. Strafing is not in the
-//! telemetry, so it is not in the position either.
+//! telemetry, so it is in the position only while the display tells it.
 //!
 //! No I/O, no clock, no Tauri: the shell feeds it and keeps it. Points are
 //! metres from the body's middle in the body's own frame, as `svc-maps` and
@@ -36,6 +37,12 @@ const EDGE: f64 = 2_000.0;
 const FURTHER: f64 = 4_000.0;
 /// How far off the end of a jump is known, m.
 const ARRIVED: f64 = 1_500.0;
+/// How far off what the game's own display says may be, m: it is the
+/// camera's position, and it is read a moment later.
+const SEEN: f64 = 30.0;
+/// It must be as high as the telemetry says the ship is, give or take this,
+/// m, and a second's climb.
+const SEEN_HIGH: f64 = 150.0;
 /// How far off a metre of flight makes the position, m.
 const DRIFT: f64 = 0.03;
 /// A pause in the telemetry is flown through straight on for so long, s.
@@ -67,6 +74,13 @@ const LOOK_POINTS: usize = 49;
 const LANDING: f64 = 60.0;
 /// Closer over the ground than this counts as into it, m.
 const CLEAR: f64 = 30.0;
+/// Slower than [`LANDING`], ground this soon ahead counts, s, and nearer to
+/// the way than this, m: but only where the position is known this well, m,
+/// and not this near the target, m, where one lands.
+const LOW_SOON: f64 = 12.0;
+const LOW_CLEAR: f64 = 10.0;
+const LOW_SURE: f64 = 100.0;
+const LOW_LANDS: f64 = 1_000.0;
 
 /// A planet or moon.
 #[derive(Debug, Clone, PartialEq)]
@@ -254,6 +268,7 @@ impl Tracker {
             at.r = spot.ground.radius + self.last.and_then(|s| s.altitude).unwrap_or(0.0);
         }
         self.fix(&spot.ground, at.to_fixed(), sure);
+        self.leave_track(true);
     }
 
     /// One telemetry frame, received at `ms` (Unix milliseconds).
@@ -362,6 +377,7 @@ impl Tracker {
         }
         at.r = high;
         self.fix(&spot.ground, at.to_fixed(), ARRIVED);
+        self.leave_track(true);
     }
 
     fn sample(&mut self, s: Sample) {
@@ -402,6 +418,25 @@ impl Tracker {
     /// The player says so.
     pub fn here(&mut self, ground: &Ground, at: V3) {
         self.fix(ground, at, 30.0);
+        self.leave_track(true);
+    }
+
+    /// The game's display says so, about every second. `false`: it is not
+    /// where the ship can be (another height, or on a quantum jump).
+    pub fn seen(&mut self, ground: &Ground, at: V3) -> bool {
+        let high = Geo::from_fixed(at).r - ground.radius;
+        let fits = (self.last)
+            .and_then(|s| Some((high - s.altitude?).abs() < SEEN_HIGH + s.vsi.abs()))
+            .unwrap_or(false);
+        if !fits || self.left.is_some() {
+            return false;
+        }
+        // From one reading to the next it has nothing to tell.
+        let kept = self.miss.filter(|_| self.sure < SEEN * 4.0);
+        self.fix(ground, at, SEEN);
+        self.miss = kept.or(self.miss);
+        self.leave_track(false);
+        true
     }
 
     fn fix(&mut self, ground: &Ground, at: V3, sure: f64) {
@@ -433,7 +468,6 @@ impl Tracker {
         self.sure = sure;
         self.flown = 0.0;
         self.aim();
-        self.leave_track(true);
     }
 
     /// Where one is, is not known any more: a quantum jump, or out in space.
@@ -585,6 +619,15 @@ impl Tracker {
             reach = reach.min(way.distance * 1.1).max(LOOK_LEAST / 2.0);
         }
         let step = reach / (LOOK_POINTS - 1) as f64;
+        // Ground counts so far ahead, and so near the way.
+        let lands = way.is_some_and(|w| w.distance < LOW_LANDS);
+        let (within, clear) = if level > LANDING {
+            (f64::INFINITY, CLEAR)
+        } else if flies && self.sure < LOW_SURE && !lands {
+            (level * LOW_SOON, LOW_CLEAR)
+        } else {
+            (0.0, 0.0)
+        };
         let climb = if flies { s.vsi / level } else { 0.0 };
         let mut out = Ahead {
             step,
@@ -608,7 +651,7 @@ impl Tracker {
                 .fold(ground, f64::max);
             let ship = altitude + climb * far;
             // Below it the ship measures the ground itself: it is not in it.
-            if n > 0 && out.hits.is_none() && level > LANDING && ship < peak + CLEAR {
+            if n > 0 && far <= within && out.hits.is_none() && ship < peak + clear {
                 out.hits = Some(far);
             }
             out.ground.push(ground);
@@ -730,6 +773,37 @@ mod tests {
         assert!(track.len() > 60 && track.len() < 90, "{}", track.len());
         assert_eq!(t.track(id, track.len()).1.len(), 0);
         assert_eq!(t.track(id + 1, 5).1.len(), track.len());
+    }
+
+    #[test]
+    fn what_the_display_says_sets_it_right() {
+        let mut t = flown();
+        // It slid: a kilometre north of where it seems to be, and drifting on.
+        let at = |north: f64| {
+            let (lat, lon, r) = (north / R, 20_000.0 / R, R + 100.0);
+            [
+                r * lat.cos() * lon.cos(),
+                r * lat.cos() * lon.sin(),
+                r * lat.sin(),
+            ]
+        };
+        assert!(t.seen(&ground(), at(1_000.0)));
+        let here = t.state().unwrap();
+        assert!(gap(here.at, at(1_000.0)) < 1.0 && here.sure == SEEN);
+        let miss = t.miss().unwrap();
+        assert!((miss.off - 1_000.0).abs() < 40.0, "{}", miss.off);
+        let points = t.track(0, 0).1.len();
+        // A second on it is due north, though the nose points east.
+        t.sample(flying(101.0, 200.0, 90.0));
+        assert!(t.seen(&ground(), at(1_200.0)));
+        assert_eq!(t.miss(), Some(miss));
+        assert_eq!(t.track(0, 0).1.len(), points);
+        assert!(angle_diff(t.nav.track().unwrap(), 0.0).abs() < 1.0);
+        // As high as the ship is not.
+        let up = at(1_200.0).map(|x| x * 1.01);
+        assert!(!t.seen(&ground(), up));
+        assert_eq!(t.state().unwrap().at, t.position().unwrap());
+        assert!(gap(t.state().unwrap().at, at(1_200.0)) < 1.0);
     }
 
     #[test]
@@ -997,6 +1071,24 @@ mod tests {
             ..flying(100.1, 200.0, 90.0)
         });
         assert_eq!(t.ahead(&ridge(25_000.0, 500.0)).unwrap().hits, None);
+    }
+
+    #[test]
+    fn low_and_slow_only_what_is_near_counts() {
+        // 40 m/s: 12 s are 480 m, and the ridge begins 200 m short of it.
+        let hits = |to: f64, ridge_at: f64, seen: bool| {
+            let mut t = bound(to);
+            t.sample(flying(100.1, 40.0, 90.0));
+            if seen {
+                assert!(t.seen(&ground(), t.position().unwrap()));
+            }
+            t.ahead(&ridge(ridge_at, 500.0)).unwrap().hits
+        };
+        assert!(hits(60_000.0, 20_500.0, true).is_some());
+        assert_eq!(hits(60_000.0, 21_500.0, true), None);
+        // Not where the position is unsure, nor where one is to land.
+        assert_eq!(hits(60_000.0, 20_500.0, false), None);
+        assert_eq!(hits(20_800.0, 20_500.0, true), None);
     }
 
     #[test]

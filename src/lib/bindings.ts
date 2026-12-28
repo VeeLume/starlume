@@ -2239,6 +2239,13 @@ ship_holo?: boolean;
  */
 telemetry_enabled: boolean; 
 /**
+ * Read the ship's position off the game's own display (`r_DisplayInfo`
+ * in its console) while one flies: the window's top right corner, about
+ * once a second (`nav_display.rs`). Goes with `telemetry_enabled`.
+ * Default OFF. Nothing of the picture is kept or sent.
+ */
+nav_display: boolean; 
+/**
  * Follow the game's `Game.log` for what happens in a session (shard,
  * location, missions, purchases, refinery orders). Default OFF, opt-in
  * (as Hearth's log sensor was). A local file read, not a network call:

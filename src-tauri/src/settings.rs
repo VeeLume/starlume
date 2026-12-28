@@ -118,6 +118,11 @@ pub struct AppSettings {
     /// `launcher_open` start the launcher with the variable the game needs;
     /// the permanent variable install is its own explicit action.
     pub telemetry_enabled: bool,
+    /// Read the ship's position off the game's own display (`r_DisplayInfo`
+    /// in its console) while one flies: the window's top right corner, about
+    /// once a second (`nav_display.rs`). Goes with `telemetry_enabled`.
+    /// Default OFF. Nothing of the picture is kept or sent.
+    pub nav_display: bool,
     /// Follow the game's `Game.log` for what happens in a session (shard,
     /// location, missions, purchases, refinery orders). Default OFF, opt-in
     /// (as Hearth's log sensor was). A local file read, not a network call:
@@ -254,6 +259,7 @@ impl Default for AppSettings {
             guide_seen: None,
             ship_holo: true,
             telemetry_enabled: false,
+            nav_display: false,
             gamelog_enabled: false,
             session_capture: false,
             session_capture_budget_mb: default_capture_budget(),
@@ -437,6 +443,7 @@ pub(crate) fn update_settings(
     crate::scfriends::nudge();
     // Start or stop the telemetry reader with its opt-in.
     crate::telemetry::sync(&app);
+    crate::nav_display::sync(&app);
     // Start or stop the Game.log watcher with its opt-in.
     crate::gamelog::sync(&app);
     // After both: the session log lets go of what it holds when its module
