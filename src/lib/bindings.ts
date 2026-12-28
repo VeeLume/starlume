@@ -3843,6 +3843,26 @@ gunDps: number | null;
  * The share of their power the guns get, 0 to 1.
  */
 gunPower: number | null }
+/**
+ * Where the ship is in its system.
+ */
+export type InSpace = { system: string | null; 
+/**
+ * The star map entry of the place one is at, or was last.
+ */
+place: string | null; 
+/**
+ * Gm from the star.
+ */
+at: [number, number, number] | null; jump: Jump | null; 
+/**
+ * What is in the quantum tank, 0 to 1.
+ */
+fuel: number | null; 
+/**
+ * How far that goes, Gm.
+ */
+range: number | null }
 export type IngredientView = { 
 /**
  * `resource` | `item` | `other`.
@@ -3920,6 +3940,26 @@ class_name: string }
 export type ItemRewardView = { entity_guid: string; name: string | null; amount: number }
 export type ItemRowView = { guid: string; name: string; item_type: string; item_sub_type: string; size: number; grade: number }
 export type ItemTypeFacetView = { item_type: string; count: number }
+/**
+ * A quantum jump.
+ */
+export type Jump = { 
+/**
+ * Star map entries; `None` where nobody knows.
+ */
+from: string | null; to: string | null; 
+/**
+ * Gm from the star.
+ */
+start: [number, number, number] | null; end: [number, number, number] | null; 
+/**
+ * How long it is, and what is left of it, Gm.
+ */
+all: number; left: number; 
+/**
+ * Until it is over, s.
+ */
+arrival: number | null }
 /**
  * At this throttle, how far one big and one usual wave lift the charge
  * (shares of the bar).
@@ -4531,7 +4571,11 @@ points: ([number, number, number])[];
 /**
  * How far off the position was when a point was last known for certain, m.
  */
-missed: number | null }
+missed: number | null; 
+/**
+ * Where it is among the planets, its jump and its range.
+ */
+space: InSpace }
 /**
  * Thirst or hunger, as its chip shows it.
  */

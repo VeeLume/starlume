@@ -111,6 +111,10 @@ export interface Wish {
   keep: Set<string> | null;
   marks: Map<string, Mark[]>;
   legs: [Node, Node][];
+  /** The jump the ship is on, from where to where: names keep off it. */
+  course?: [Vec, Vec] | null;
+  /** The place the ship is at: it is drawn below, and no name is there. */
+  ship?: Node | null;
   /** The ways one went before: lines without a direction. */
   went?: [Node, Node][];
   /** Panels names keep clear of. */
@@ -427,7 +431,8 @@ export function sceneOf(o: Wish): Scene {
     if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
   const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, trail };
-  const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
+  const course = (o.course && !globe ? [o.course.map((p) => project(p))] : []).map(([a, b]): Line => [a.x, a.y, b.x, b.y]);
+  const labels = labelsOf(o, dots, marks, [...legs, ...course], far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
 }
 
@@ -532,6 +537,19 @@ function stripsOf(o: Wish, order: Dot[], marked: Map<string, Mark[]>, symbols: {
   return strips;
 }
 
+/** What stands for a node in the picture: itself, a heap it is in, or the
+ *  body it is at. */
+export function standIn(dots: Dot[], system: System, n: Node): Dot | null {
+  for (let x: Node | null = n; x; x = (x.up && system.nodes.get(x.up)) || null) {
+    const { id } = x;
+    const dot = dots.find((d) => !d.out && (d.node.id === id || d.node.group?.some((g) => g.id === id)));
+    if (dot) return dot;
+  }
+  return null;
+}
+/** How far below a symbol the ship is that is there, px. */
+export const underneath = (q: Dot): number => (q.r ? q.r + 22 : 28);
+
 function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node })[]>, legs: Line[], sun: Spot | null): Label[] {
   const { sel, w, h } = o;
   // A name may cover a base or a bare Lagrange point that has no marks: that
@@ -553,7 +571,10 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       a.z - b.z,
   );
   const strips = stripsOf(o, order, marked, symbols, soft);
+  const at = o.ship && standIn(dots, o.system, o.ship);
+  const ship = at && at.r <= GLOBE ? [at.x, at.y + underneath(at)] : null;
   const taken: { box: Box; id: string }[] = [
+    ...(ship ? [{ box: [ship[0] - 14, ship[1] - 14, ship[0] + 14, ship[1] + 14] as Box, id: "" }] : []),
     ...symbols,
     ...[...strips].map(([id, { box }]) => ({ box, id })),
     ...dots.flatMap(({ x, y, out }) => {

@@ -2,7 +2,7 @@
 //! telemetry gives it.
 
 use svc_data::CookedData;
-use svc_data::ships::Flight;
+use svc_data::ships::{Flight, Quantum};
 
 /// How the ship flies, with its stock parts and no cargo: the telemetry tells
 /// neither. `None` for one this build has none of.
@@ -20,6 +20,20 @@ pub fn flight(cooked: &CookedData, class: &str) -> Option<Flight> {
     )
 }
 
+/// How far a full quantum tank takes the ship with the drive it is sold
+/// with, Gm. `None` for one without a drive, or not of this build.
+pub fn quantum_range(cooked: &CookedData, class: &str) -> Option<f64> {
+    let index = &cooked.ships;
+    let (_, vehicle) = index.by_record_name(class)?;
+    let quantum = Quantum::compute(
+        &vehicle.stock,
+        &index.vehicles,
+        &index.components,
+        &index.profiles,
+    )?;
+    Some(quantum.range() / 1e9).filter(|gm| gm.is_finite() && *gm > 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -27,6 +41,7 @@ mod tests {
     #[test]
     fn a_ship_nobody_knows_has_none() {
         assert_eq!(flight(&CookedData::default(), "AEGS_Nothing"), None);
+        assert_eq!(quantum_range(&CookedData::default(), "AEGS_Nothing"), None);
     }
 
     #[test]

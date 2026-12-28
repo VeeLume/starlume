@@ -2,7 +2,7 @@
 // and where you have been. The state lives Rust-side; while the map is open
 // the page asks for it a few times a second, and announces nothing itself.
 
-import { commands, type FlownView, type Here, type StayView, type Target, type TelemetryStatus, type Way } from "$lib/bindings";
+import { commands, type FlownView, type Here, type InSpace, type StayView, type Target, type TelemetryStatus, type Way } from "$lib/bindings";
 import type { Vec } from "$lib/maps/star/vec";
 import { settingsStore } from "./settings.svelte";
 import { loadTelemetry, telemetryStore } from "./telemetry.svelte";
@@ -18,6 +18,10 @@ let _track = $state.raw<Vec[]>([]);
 let _trackId = 0;
 let _trail = $state.raw<{ sessions: StayView[][]; flown: FlownView[] } | null>(null);
 let _asked = 0;
+let _space = $state.raw<InSpace | null>(null);
+/** When it was read, and how fast the jump goes, Gm a millisecond. */
+let _read = 0;
+let _pace = 0;
 /** The way flown that ended last: the trail has one more then. */
 let _ended = $state(0);
 
@@ -47,6 +51,15 @@ export const navStore = {
   get trail() {
     return _trail;
   },
+  /** Where it is among the planets, its jump, its range. */
+  get space() {
+    return _space;
+  },
+  /** What is left of the jump by now, Gm: it goes on between two readings. */
+  left(): number {
+    const left = _space?.jump?.left ?? 0;
+    return Math.max(0, left - _pace * Math.min(performance.now() - _read, 2 * FLYING));
+  },
   /** What tracking lacks, in the user's settings. */
   get lacks(): "settings" | "game" | null {
     const s = settingsStore.current;
@@ -67,6 +80,11 @@ async function read(): Promise<void> {
   if (JSON.stringify(v.target) !== JSON.stringify(_target)) _target = v.target;
   if (JSON.stringify(v.way) !== JSON.stringify(_way)) _way = v.way;
   _missed = v.missed;
+  const now = performance.now();
+  const [was, jump] = [_space?.jump, v.space.jump];
+  _pace = was && jump && was.all === jump.all && now > _read ? Math.max(0, (was.left - jump.left) / (now - _read)) : 0;
+  _read = now;
+  if (JSON.stringify(v.space) !== JSON.stringify(_space)) _space = v.space;
 }
 
 /** Keep it current while the map is open. */
@@ -75,7 +93,7 @@ export function watchNav(): () => void {
   let open = true;
   const on = async () => {
     await read().catch((e) => console.warn("no position", e));
-    if (open) timer = setTimeout(on, _here ? FLYING : RESTING);
+    if (open) timer = setTimeout(on, _here || _space?.jump ? FLYING : RESTING);
   };
   void loadTelemetry();
   void on();

@@ -12,11 +12,12 @@
   import { near as nearMark, nearest, scale, whole as wholePlace, type Outside, type OutsideMark } from "$lib/maps/outside/model";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
-  import { EYE, LEAST, around, between, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, under, type View } from "$lib/maps/star/camera";
+  import { EYE, LEAST, around, between, framing, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, towards, under, wholeSystem, type View } from "$lib/maps/star/camera";
   import { flightIn, onGround, paintFlight, type Flight } from "$lib/maps/star/flight";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import { inPlace, into as within, outOf, type Frame, type Land } from "$lib/maps/star/land";
   import type { Mark } from "$lib/maps/star/layers";
+  import { onLeg, paintVoyage, voyageIn, type Voyage } from "$lib/maps/star/voyage";
   import type { Tip } from "$lib/maps/star/panel";
   import { LEAVE, ahead, below, focusOf, goal, home, intoFrom, intoOf, next, pairOf, sideWithMost, standsOn, turnedTo, type At } from "$lib/maps/star/nav";
   import { sceneOf, type Box, type Corner, type Label, type Side } from "$lib/maps/star/scene";
@@ -65,6 +66,11 @@
     onup,
     flying,
     onground,
+    voyage,
+    left,
+    follows,
+    rides,
+    onfollow,
     resting = false,
     children,
   }: {
@@ -122,6 +128,15 @@
     /** A right click on the ground: that spot (m from the body's middle), or
      *  the place there, and where in the picture. */
     onground: (body: Node, spot: Vec, place: Node | null, x: number, y: number) => void;
+    /** Your ship among the planets. */
+    voyage: Voyage | null;
+    /** What is left of its jump by now, Gm. */
+    left: () => number;
+    /** The map stays on it; */
+    follows: boolean;
+    /** and right now the camera goes along with its jump. */
+    rides: boolean;
+    onfollow: (on: boolean) => void;
     /** Something lies over it. */
     resting?: boolean;
     children?: Snippet;
@@ -193,7 +208,7 @@
         // Only back in its history it leaves by itself.
         if (left && ours && from.at.sel === at.sel) return climb(() => {});
         if (inside && inPicture(inside.id)) return descend(inside);
-        return climb(() => (inside ? descend(inside) : fly(next(atlas, home(at.system), at, view!, size))));
+        return climb(() => (inside ? descend(inside) : rides ? undefined : fly(next(atlas, home(at.system), at, view!, size))));
       } else if (inside && inside.id !== from.inside?.id) return descend(inside);
       const there = zoomedTo?.sel === at.sel && !at.group;
       const zoomedIn = !zoomedTo?.stays;
@@ -209,9 +224,75 @@
         sides.clear();
         corners.clear();
         view = goal(atlas, at, from?.at.system === at.system ? view : null, size);
-      } else fly(next(atlas, from.at, at, view, size));
+        view = (rides && rideView()) || view;
+      } else if (!rides) fly(next(atlas, from.at, at, view, size));
+      settling = performance.now() + 1000;
     });
   });
+  // ── Along with the ship ───────────────────────────────────────────────────
+  /** Closer or farther than the camera would go by itself. */
+  let closer = 1;
+  /** Until when a flight of the camera is still under way. */
+  let settling = 0;
+  /** Ship and destination, turned as the system always is. */
+  function rideView(): View | null {
+    const jump = voyage?.jump;
+    if (!jump) return null;
+    const [ship, end] = [onLeg(jump, left()), jump.end];
+    const open = wholeSystem(system, size);
+    if (!ship || !end) return open;
+    const to = framing(open, [ship, end], size, 500);
+    return { ...to, s: to.s * closer };
+  }
+  /** Counts on while the ship is in a jump. */
+  let moment = $state(0);
+  const jumping = $derived(!!voyage?.jump && voyage.system === at.system && !resting);
+  $effect(() => {
+    if (!jumping) return;
+    const every = 50;
+    const timer = setInterval(() => (moment = performance.now()), every);
+    return () => clearInterval(timer);
+  });
+  $effect(() => {
+    if (!rides) return;
+    untrack(() => {
+      closer = 1;
+      const to = rideView();
+      if (view && !stand && to) fly(to, 1200);
+      settling = performance.now() + 1200;
+    });
+  });
+  let rode = false;
+  $effect(() => {
+    const over = rode && !rides;
+    rode = rides;
+    // Out in space there is nothing around it to look at.
+    if (over) untrack(() => void (follows && view && !at.sel && !at.group && fly(wholeSystem(system, size), 1200)));
+  });
+  $effect(() => {
+    if (!moment || !rides) return;
+    untrack(() => {
+      if (stand) settling = moment + 100;
+      const to = moment > settling && view && w && h ? rideView() : null;
+      if (to) view = matchMedia("(prefers-reduced-motion: reduce)").matches ? to : towards(view!, to, 0.12);
+    });
+  });
+  /** The ship over the ground of the globe one looks at: it comes to the
+   *  middle again before it is out of sight. */
+  export function keepShip(body: Node, spot: Vec): boolean {
+    if (performance.now() < settling || !view || scene?.globe?.id !== body.id) return false;
+    const far = stand ? seenIn(stand, sub(spot, stand.at)) : null;
+    const on = add(body.pos, spot, 1e-9);
+    const q = stand ? far : { x: seenPoint(on)[0], y: seenPoint(on)[1] };
+    const axes = seenFrom(view);
+    const ball = axes(body.pos);
+    const sight = !!stand || inSight(ball, sub(axes(on), ball));
+    if (!q || !sight || Math.hypot(q.x, q.y) > Math.min(size.w, h) * 0.3) {
+      lookAt(body, spot);
+      settling = performance.now() + 900;
+    }
+    return true;
+  }
   $effect(() => () => {
     cancelAnimationFrame(flight);
     still();
@@ -225,6 +306,10 @@
   /** All of where one is; keeps how a system is turned. */
   export function whole() {
     if (!view) return;
+    if (rides) {
+      onfollow(false);
+      return fly(wholeSystem(system, size));
+    }
     if (stand?.node) return glideTo(restOf(stand, true));
     if (stand) return climb(() => fly(goal(atlas, at, view!, size)));
     const to = goal(atlas, at, view, size);
@@ -236,6 +321,7 @@
   }
   const flat = $derived(stand ? inHand(stand, null).pitch > 80 : !!view && view.pitch > 80);
   function fromAbove() {
+    if (rides) onfollow(false);
     if (stand) {
       stand = inHand(stand, landAt);
       glideTo({ ...stand, pitch: flat ? REST : 89, slip: 0 }, 400);
@@ -257,8 +343,9 @@
    *  rests, or moves a little about the place it is at. */
   let aim: { x: number; y: number; on: Node | "middle" | null } | null = null;
   /** Where a node is, from the middle, y up. */
-  function seenAt(n: Node): [number, number] {
-    const q = scene!.project(n.pos);
+  const seenAt = (n: Node) => seenPoint(n.pos);
+  function seenPoint(p: Vec): [number, number] {
+    const q = scene!.project(p);
     return [q.x - middle[0], middle[1] - q.y];
   }
   function aimed(e: MouseEvent): Node | "middle" | null {
@@ -296,6 +383,7 @@
    *  system also where that is nothing. */
   function zoom(k: number, e?: MouseEvent) {
     if (!view) return;
+    if (rides) return void (closer = clamp(closer * k, 0.1, 10));
     const now = performance.now();
     if (now < landing) {
       if (e && arrived && k < 1) landing = Math.max(landing, now + 350);
@@ -470,6 +558,7 @@
     if (!moved && Math.hypot(dx, dy) < 5) return;
     if (!moved) {
       el?.setPointerCapture(e.pointerId);
+      if (rides || (follows && flights?.here)) onfollow(false);
       if (drag.at && stand) drag.at = inHand(stand, landAt);
     }
     moved = true;
@@ -554,11 +643,13 @@
 
   // ── The picture ───────────────────────────────────────────────────────────
   const keep = $derived(at.group?.nodes[0]?.kind === "rock" ? new Set(at.group.nodes.map((n) => n.id)) : null);
+  /** The width of the button that is there only with a ship, px. */
+  const followed = $derived(voyage ? 68 : 0);
   const blocked = $derived<Box[]>([
     [w - covered, 0, w, h],
     [0, 0, ...corner],
     [0, h - 48, globe ? 250 : 560, h],
-    [w - covered - 230, h - 52, w - covered, h],
+    [w - covered - 230 - followed, h - 52, w - covered, h],
   ]);
   const edge = $derived<Box>([corner[0] + 26, 34, w - covered - 84, h - 88]);
   /** Where the names and the tags were in the last picture. */
@@ -581,9 +672,13 @@
   const wide = $derived(stand && built ? sizeOf(stand, built) : 0);
   const shown = $derived(built && landAt ? ramp(wide, 60, 130) : 0);
   const near3d = $derived(stand ? { id: standsAt, body: stand.body, own: built ? 1 - ramp(wide, 24, 70) : 1, others: stand.node ? ramp(EYE / stand.s, 15_000, 40_000) : 1 } : null);
+  const from = $derived(voyage?.jump?.start?.join() ?? "");
+  const to = $derived(voyage?.jump?.end?.join() ?? "");
+  // Not the ship's: names stay where they are while it flies.
+  const course = $derived(from && to && voyage?.system === at.system ? ([from, to].map((p) => p.split(",").map(Number)) as [Vec, Vec]) : null);
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, went, blocked, edge, sides, corners, down: near3d })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, course, ship: voyage?.node, went, blocked, edge, sides, corners, down: near3d })
       : null,
   );
   // The globe's real ground. It fades in over the made-up one when it comes
@@ -1098,6 +1193,10 @@
     if (sheet.height !== ch) sheet.height = ch;
     inks ??= inksOf(el);
     paintFlight(ctx, flights && scene?.globe ? flightIn(scene.view, scene.project, scene.globe, flights) : null, inks, dpr);
+    // Known over the ground it is drawn there already.
+    if (!scene || !voyage || stand || flights?.here) return;
+    void moment;
+    paintVoyage(ctx, voyageIn(scene, voyage, voyage.jump ? onLeg(voyage.jump, left()) : voyage.pos), inks, dpr);
   });
   const spotAt = $derived.by(() => {
     const [d, o] = [stand, built];
@@ -1191,7 +1290,7 @@
     <StarTip {lit} tip={tip(hovered.node, hovered.title, hovered.of)} around={over.around} room={[8, 8, w - covered - 8, h - 8]} />
   {/if}
 
-  <StageFoot left={12} right={covered + 216} length={bar >= 0.99 ? gm(bar) : bar < 1e-6 ? `${Math.round(bar * 1e9)} m` : km(bar * 1e6)} width={view ? bar * view.s : 0}>
+  <StageFoot left={12} right={covered + 216 + followed} length={bar >= 0.99 ? gm(bar) : bar < 1e-6 ? `${Math.round(bar * 1e9)} m` : km(bar * 1e6)} width={view ? bar * view.s : 0}>
     {#if inside && stand}
       {#if hasSpot("hangar")}<span><SpotMark kind="hangar" key />Hangar</span>{/if}
       {#if hasSpot("pad")}<span><SpotMark kind="pad" key />Landing pad</span>{/if}
@@ -1205,6 +1304,7 @@
     >
   </StageFoot>
   <StageControls right={covered} whole="Show everything. Drag to turn, right drag or Shift and drag to move" onwhole={whole} onzoom={(k) => zoom(k)}>
+    {#if voyage}<button type="button" aria-pressed={follows} title="Keep the map on your ship" onclick={() => onfollow(!follows)}>Follow</button>{/if}
     <button type="button" aria-pressed={flat} onclick={fromAbove}>From above</button>
   </StageControls>
   {@render children?.()}
