@@ -1,6 +1,6 @@
 //! The overlay's navigation layer: the way to the point picked on the Map,
 //! while one flies there. Turn, distance and arrival, the height that gets one
-//! there the soonest, when to brake, and the ground ahead. Without a target it
+//! there the soonest, when to brake, the ground ahead, and the way down. Without a target it
 //! is the height over the thick air, while one travels lower than that.
 //!
 //! **Gate.** The overlay's switch, this layer's, and the telemetry's own
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use svc_data::ships::AirDensity;
 use svc_maps::Terrain;
-use svc_nav::{Ahead, Height, Stop, Tracker, Way};
+use svc_nav::{Ahead, Approach, Height, Stop, Tracker, Way};
 use svc_telemetry::{FlightMode, Frame, QuantumState};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -41,7 +41,7 @@ const THERE: f64 = 3_000.0;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct OverlayNavSettings {
-    /// `arrival`, `height`, `brake`, `ground`. Default: none, so that a part
+    /// `arrival`, `height`, `approach`, `brake`, `ground`. Default: none, so that a part
     /// that comes later is there.
     pub hidden: Vec<String>,
 }
@@ -60,6 +60,9 @@ pub struct OverlayNavView {
     pub ahead: Option<Ahead>,
     /// The height to travel at; `None` where the air slows nothing.
     pub height: Option<Height>,
+    /// The way down to the target; `None` too until the ground is read, and
+    /// flying elsewhere.
+    pub approach: Option<Approach>,
     /// How far off the position may be, m.
     pub sure: Option<f64>,
     /// The ship is on another planet or moon.
@@ -224,6 +227,7 @@ fn cruise(
         stop: None,
         ahead: None,
         height: Some(height),
+        approach: None,
         sure: None,
         elsewhere: false,
     })
@@ -234,16 +238,21 @@ fn view_of(
     brakes: Option<&svc_nav::Ship>,
     over: &Body,
 ) -> Option<OverlayNavView> {
+    let ground = over.ground.as_deref();
+    if let Some(ground) = ground {
+        tracker.settle(&|p| ground.height(p));
+    }
     let target = tracker.target()?.clone();
     let here = tracker.state();
     let way = tracker.way();
     let near = |w: &Way| w.distance < THERE;
-    let ground = over.ground.as_deref();
     let air = over.air.map(|a| move |high: f64| a.at(high));
     let air = air.as_ref().map(|f| f as &dyn Fn(f64) -> f64);
     if here.as_ref().is_some_and(|h| h.landed) && way.as_ref().is_some_and(near) {
         return None;
     }
+    let approach =
+        (ground.zip(brakes)).and_then(|(g, b)| tracker.approach(b, air, &|p| g.height(p)));
     let high = ground.map(|g| move |p| g.height(p));
     let high = high.as_ref().map(|f| f as &dyn Fn([f64; 3]) -> f64);
     Some(OverlayNavView {
@@ -252,6 +261,7 @@ fn view_of(
         stop: brakes.and_then(|b| tracker.stop(b, air)),
         ahead: (ground.filter(|_| way.is_some())).and_then(|g| tracker.ahead(&|p| g.height(p))),
         height: brakes.and_then(|b| tracker.travel(b, air, high)),
+        approach,
         sure: here.as_ref().map(|h| h.sure),
         elsewhere: here.is_some_and(|h| h.body != target.body),
     })
@@ -439,6 +449,142 @@ mod tests {
             said += usize::from(view.is_some());
             println!("{now} min at {at:?}: {:?}", view.map(|v| v.height));
         }
+        assert!(said > 0);
+    }
+
+    /// So far on (radians) from a point of a body that way (degrees).
+    fn stepped(at: [f64; 3], bearing: f64, far: f64) -> [f64; 3] {
+        let r = at.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let [x, y, z] = at.map(|x| x / r);
+        let flat = x.hypot(y);
+        let (east, north) = (
+            [-y / flat, x / flat, 0.0],
+            [-z * x / flat, -z * y / flat, flat],
+        );
+        let (sin, cos) = bearing.to_radians().sin_cos();
+        let up = [x, y, z];
+        std::array::from_fn(|i| {
+            r * (up[i] * far.cos() + (north[i] * cos + east[i] * sin) * far.sin())
+        })
+    }
+
+    /// The way down along a recorded flight that ends on the ground
+    /// (`STARLUME_CAPTURE`). The recording has no position: the way is laid
+    /// back from the landing, by speed and heading, over the body's real
+    /// ground, to a spot as high as the one landed on.
+    #[test]
+    #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE and STARLUME_CAPTURE"]
+    fn a_recorded_flight_is_led_down() {
+        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let install = svc_data::InstallRef {
+            channel_key: "live".into(),
+            p4k_path: env("STARLUME_REAL_P4K").into(),
+            build_id: "None".into(),
+            version: env("STARLUME_REAL_VERSION"),
+        };
+        let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
+        let cooked = service.load(&install, |_| {}).expect("read the game data");
+        let names = crate::nav::names_of(&cooked);
+        let file = env("STARLUME_CAPTURE");
+        let frames = svc_telemetry::capture::read(std::path::Path::new(&file)).unwrap();
+        let flight = |f: &Frame| f.vehicle.as_ref().and_then(|v| v.flight.clone());
+        let landed = |f: &Frame| flight(f).is_some_and(|f| f.landed);
+        let end = (1..frames.len())
+            .rfind(|n| landed(&frames[*n].1) && !landed(&frames[*n - 1].1))
+            .expect("a landing");
+        let id = names.body(&frames[end].1).expect("over a body");
+        let body = cooked.star_body(&id).unwrap();
+        let radius = (cooked.star_map().map.systems.iter())
+            .flat_map(|s| &s.bodies)
+            .find(|b| b.id == id)
+            .map(|b| b.radius * 1000.0)
+            .unwrap();
+        let ground = service.terrain_aside(&install, body).unwrap().unwrap();
+        let high = f64::from(
+            flight(&frames[end].1)
+                .unwrap()
+                .instruments
+                .altitude
+                .unwrap(),
+        );
+        let spot = (0..200_000)
+            .map(|n| {
+                let (lat, lon) = (0.4 * f64::from(n % 401) / 401.0, f64::from(n) * 3e-5);
+                [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()].map(|x| x * radius)
+            })
+            .find(|p| (ground.height(*p) - high + 8.0).abs() < 2.0)
+            .expect("ground as high");
+        // Back from there, as far as the recording has the height.
+        let mut way = Vec::new();
+        let mut at = spot;
+        for n in (1..=end).rev() {
+            let Some(i) = flight(&frames[n].1).map(|f| f.instruments) else {
+                break;
+            };
+            let (Some(altitude), dt) = (i.altitude, frames[n].0 - frames[n - 1].0) else {
+                break;
+            };
+            if dt > 5_000 {
+                break;
+            }
+            let altitude = f64::from(altitude);
+            way.push((n, at, altitude));
+            let level = (f64::from(i.speed).powi(2) - f64::from(i.vertical_speed).powi(2)).max(0.0);
+            let far = level.sqrt() * dt as f64 / 1000.0 / (radius + altitude);
+            at = stepped(at, f64::from(i.heading.unwrap_or(0.0)) + 180.0, far);
+        }
+        let mut t = Tracker::default();
+        t.fly_to(Some(Target {
+            at: spot,
+            ..target(&id)
+        }));
+        let over = Body {
+            ground: Some(ground),
+            air: cooked.star_air(&id),
+        };
+        let class = &frames[end].1.vehicle.as_ref().unwrap().class_name;
+        let ship = crate::nav::ship(&cooked, class).unwrap();
+        println!(
+            "{class} {ship:?}, down to {high:.0} m on {}",
+            body.short_id()
+        );
+        let of = Ground { id, radius };
+        let (mut last, mut said, mut longest) = (i64::MIN, 0, Duration::ZERO);
+        for (n, at, altitude) in way.iter().rev() {
+            let (ms, frame) = &frames[*n];
+            t.frame(*ms, frame);
+            let up = (radius + altitude) / radius;
+            t.here(&of, at.map(|x| x * up));
+            if last != i64::MIN && ms - last < 200 {
+                continue;
+            }
+            last = *ms;
+            let start = Instant::now();
+            let view = view_of(&mut t, Some(&ship), &over);
+            longest = longest.max(start.elapsed());
+            let Some(view) = view else { continue };
+            said += 1;
+            if said % 25 != 1 {
+                continue;
+            }
+            let far = view.way.as_ref().map(|w| w.distance / 1000.0);
+            let left = (frames[end].0 - ms) / 1000;
+            let height = view.height.map(|h| (h.high, h.go));
+            println!(
+                "-{left} s, {altitude:.0} m up, {far:.1?} km: {height:?}, {:?}",
+                {
+                    view.approach.map(|a| {
+                        let whole = |x: Option<f64>| x.map(f64::round);
+                        let rounded = [a.in_s, a.angle, a.flown, a.speed].map(whole);
+                        format!(
+                            "{:?} in/angle/flown/speed {rounded:?} fast {} over {:.0}",
+                            a.phase, a.fast, a.over
+                        )
+                    })
+                }
+            );
+        }
+        println!("{said} looks, the longest {longest:?}");
         assert!(said > 0);
     }
 

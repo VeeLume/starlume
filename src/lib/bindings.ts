@@ -2360,6 +2360,47 @@ overlay_debug: OverlayDebug;
  * Default: mining.
  */
 overlay_layers?: string[] }
+/**
+ * The way down. Heights are m over the body's radius.
+ */
+export type Approach = { phase: Phase; 
+/**
+ * Until it is time to go down, s.
+ */
+inS: number | null; 
+/**
+ * How steep to fly, degrees down; `None` where the target
+ * is behind, or nearer than the position is sure.
+ */
+angle: number | null; 
+/**
+ * How steep the ship flies; `None` while it hovers.
+ */
+flown: number | null; 
+/**
+ * Faster than this it does not stop in time, m/s. `None`: it does.
+ */
+speed: number | null; 
+/**
+ * It flies faster than that.
+ */
+fast: boolean; 
+/**
+ * How high the ship is over the ground, m.
+ */
+over: number; 
+/**
+ * The picture, every so many m from the ship towards the target.
+ */
+step: number; ground: number[]; 
+/**
+ * Ends at the target.
+ */
+path: number[]; 
+/**
+ * Empty while the ship does not fly there.
+ */
+ship: number[] }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -3566,7 +3607,11 @@ export type Go = "up" |
 /**
  * Where the ship is, it is as fast.
  */
-"stay" | "down"
+"stay" | "down" | 
+/**
+ * To the target: `high` is where that is.
+ */
+"land"
 /**
  * What a plan is for. New kinds (an armour set, a blueprint collection) are
  * new variants. A file written by a newer build still loads: a goal of a
@@ -4832,7 +4877,7 @@ error: string | null }
  */
 export type OverlayNavSettings = { 
 /**
- * `arrival`, `height`, `brake`, `ground`. Default: none, so that a part
+ * `arrival`, `height`, `approach`, `brake`, `ground`. Default: none, so that a part
  * that comes later is there.
  */
 hidden: string[] }
@@ -4860,6 +4905,11 @@ ahead: Ahead | null;
  * The height to travel at; `None` where the air slows nothing.
  */
 height: Height | null; 
+/**
+ * The way down to the target; `None` too until the ground is read, and
+ * flying elsewhere.
+ */
+approach: Approach | null; 
 /**
  * How far off the position may be, m.
  */
@@ -5071,6 +5121,18 @@ uses_replace_ops: boolean; options: PatcherOptionView[];
  */
 values: Partial<{ [key in string]: string }> }
 export type PatcherOptionView = { id: string; label: string; description: string; default: string; kind: OptionKindView }
+/**
+ * Where on the way down one is.
+ */
+export type Phase = 
+/**
+ * Not time to go down yet.
+ */
+"ahead" | "down" | 
+/**
+ * The last stretch, flat.
+ */
+"in"
 /**
  * Which rolled rock to hand out.
  */

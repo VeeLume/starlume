@@ -29,10 +29,12 @@ use svc_telemetry::{Frame, QuantumState};
 
 use braking::Air;
 
+mod approach;
 mod braking;
 mod pull_up;
 mod travel;
 
+pub use approach::{Approach, Phase};
 pub use braking::{ByHeight, Ship};
 pub use pull_up::{Call, PullUp};
 pub use travel::{Go, Height, cruise};
@@ -296,6 +298,8 @@ pub struct Tracker {
     braking: bool,
     /// The last height to travel at, and when that was worked out, s.
     travel: Option<(f64, Option<Height>)>,
+    /// Where on the way down to the target it said one is.
+    phase: Option<Phase>,
 }
 
 impl Tracker {
@@ -562,8 +566,27 @@ impl Tracker {
 
     pub fn fly_to(&mut self, target: Option<Target>) {
         self.target = target;
+        self.phase = None;
         self.travel = None;
         self.aim();
+    }
+
+    /// A spot picked on a globe seen from afar lies on the body's radius: put
+    /// it on the ground. Places know how high they are. `height` has the
+    /// ground's at a point of the body the target is on.
+    pub fn settle(&mut self, height: &dyn Fn(V3) -> f64) {
+        let (Some(ground), Some(target)) = (&self.ground, &mut self.target) else {
+            return;
+        };
+        if target.place.is_some() || target.body != ground.id {
+            return;
+        }
+        let from = Geo::from_fixed(target.at).r;
+        let to = ground.radius + height(target.at);
+        if from > 0.0 && (to - from).abs() > 1.0 {
+            target.at = target.at.map(|x| x * to / from);
+            self.aim();
+        }
     }
 
     /// The navigator's target, while that is on the body one is at.
@@ -762,6 +785,60 @@ impl Tracker {
             radius,
         };
         travel::best(ship, &Air::new(altitude, self.air, body), &trip, before)
+    }
+
+    /// The way down to the target. `height` has the ground's at a point of
+    /// the body.
+    pub fn approach(
+        &mut self,
+        ship: &Ship,
+        body: ByHeight,
+        height: &dyn Fn(V3) -> f64,
+    ) -> Option<Approach> {
+        let said = self.approach_from(ship, body, height);
+        self.phase = said.as_ref().map(|a| a.phase);
+        said
+    }
+
+    fn approach_from(
+        &self,
+        ship: &Ship,
+        body: ByHeight,
+        height: &dyn Fn(V3) -> f64,
+    ) -> Option<Approach> {
+        let s = self.last.filter(|s| !s.landed)?;
+        let (altitude, radius) = (s.altitude?, self.ground.as_ref()?.radius);
+        let way = self.way()?;
+        let from = self.nav.position()?;
+        let flying = approach::Flying {
+            altitude,
+            radar: s.radar.filter(|r| *r < MEASURED),
+            level: level_speed(&s),
+            vsi: s.vsi,
+            closing: self.closing(way.bearing),
+            to: Geo::from_fixed(self.target.as_ref()?.at).r - radius,
+            distance: way.distance,
+            sure: self.sure,
+        };
+        // As far beside the way as the ship may be.
+        let sides: &[f64] = if self.sure < LOW_SURE {
+            &[0.0]
+        } else {
+            &[-1.0, 0.0, 1.0]
+        };
+        let ground = |far: f64| {
+            let at = from.step(way.bearing, far / radius);
+            let along = if far > 0.0 {
+                at.bearing_to(&from) + 180.0
+            } else {
+                way.bearing
+            };
+            (sides.iter())
+                .map(|side| height(at.step(along + 90.0, side * self.sure / radius).to_fixed()))
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let air = Air::new(altitude, self.air, body);
+        approach::approach(ship, &air, &flying, self.phase, ground)
     }
 
     /// The ground along the way the ship flies, or to the target while it
@@ -1304,6 +1381,34 @@ mod tests {
                 .brake,
             Brake::Now
         );
+    }
+
+    #[test]
+    fn a_picked_spot_is_put_on_the_ground() {
+        let mut t = flown();
+        let far = |t: &Tracker| t.way().unwrap().distance;
+        let high = |t: &Tracker| Geo::from_fixed(t.target().unwrap().at).r - R;
+        let pick = |place: Option<&str>, body: &str| Target {
+            body: body.into(),
+            at: spot("b", 40_000.0).at.map(|x| x * R / (R + 400.0)),
+            place: place.map(Into::into),
+            name: "Spot".into(),
+        };
+        t.fly_to(Some(pick(None, "moon")));
+        let before = far(&t);
+        assert!(high(&t).abs() < 1.0);
+        t.settle(&|_| 2_500.0);
+        assert!((high(&t) - 2_500.0).abs() < 1.0);
+        assert!((far(&t) - before).abs() < 1.0);
+        // Again and again: it stays there.
+        t.settle(&|_| 2_500.0);
+        assert!((high(&t) - 2_500.0).abs() < 1.0);
+        // A place knows better, and this is not the other body's ground.
+        for to in [pick(Some("b"), "moon"), pick(None, "other")] {
+            t.fly_to(Some(to));
+            t.settle(&|_| 2_500.0);
+            assert!(high(&t).abs() < 1.0);
+        }
     }
 
     #[test]
