@@ -8,7 +8,8 @@
 //! full while the game loads, with no air and the helmet off. Where the air
 //! runs out slowly it falls in steps with the pressure: the health held at
 //! 0.13 and went from 0.10 on, whatever the stream said of the air being
-//! breathable ([`LITTLE`]).
+//! breathable. So thin air may hold for good and cost nothing: between
+//! [`HURTS`] and [`LITTLE`] it only warns while the health falls.
 //!
 //! **Gate.** The sign is a layer of the overlay, the voice a switch of its
 //! own that needs no overlay; both take the telemetry's opt-in. Local reads
@@ -31,9 +32,14 @@ use crate::spoken::Sound;
 pub(crate) const LAYER: &str = "air";
 const EVENT: &str = "overlay:air";
 
-/// Less than this part of a full breath is too little: in a ship whose air
-/// ran out (2026-12-28) that was 26 s before it cost health.
+/// Less than this part of a full breath costs health: 0.103 did, 0.131 did not.
+const HURTS: f32 = 0.11;
+/// Less than this may: the health tells. With more it falls for another
+/// reason, a shot or a wound.
 const LITTLE: f32 = 0.2;
+/// The health falls for so long after a loss, ms. Without air they came 1 to
+/// 1.6 s apart.
+const FALLS: i64 = 3000;
 /// The sign is up for so long at least, ms: a gap in the air may take a
 /// second only, and it has to be read.
 const LEAST: i64 = 3000;
@@ -69,24 +75,39 @@ pub struct NoAirView {
     pub health: u8,
 }
 
-/// Whether one breathes nothing, or too little, and lives.
-fn chokes(actor: &Actor) -> bool {
-    let (now, full) = (actor.oxygen.current, actor.oxygen.max);
-    full > 0.0 && actor.health.current > 0.0 && now < full * LITTLE
-}
-
 #[derive(Default)]
 struct Watch {
+    /// The health in the last frame, and when it last fell, ms.
+    health: Option<f32>,
+    fell: Option<i64>,
+    /// Whether one chokes in the last frame.
+    chokes: bool,
     /// Since when it is so, and when it last was, ms.
     times: Option<(i64, i64)>,
 }
 
 impl Watch {
+    /// Whether one breathes nothing, or too little, and lives.
+    fn too_little(&mut self, ms: i64, actor: &Actor) -> bool {
+        let health = actor.health.current;
+        if self.health.replace(health).is_some_and(|was| health < was) {
+            self.fell = Some(ms);
+        }
+        let full = actor.oxygen.max;
+        if full <= 0.0 || health <= 0.0 {
+            return false;
+        }
+        let breath = actor.oxygen.current / full;
+        let falls = (self.fell).is_some_and(|at| (0..FALLS).contains(&(ms - at)));
+        breath < HURTS || (breath < LITTLE && falls)
+    }
+
     fn frame(&mut self, ms: i64, actor: &Actor) -> Option<NoAirView> {
         // Over, or the clock was set back.
         (self.times)
             .take_if(|(since, last)| ms < *last || (ms - *since >= LEAST && ms - *last >= STAYS));
-        if chokes(actor) {
+        self.chokes = self.too_little(ms, actor);
+        if self.chokes {
             let since = self.times.map_or(ms, |(since, _)| since);
             self.times = Some((since, ms));
         }
@@ -191,7 +212,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &Frame) {
         return;
     }
     let view = state.watch.frame(ms, actor).filter(|_| state.signs);
-    state.said = (state.speaks && chokes(actor)).then(Instant::now);
+    state.said = (state.speaks && state.watch.chokes).then(Instant::now);
     if state.said.is_some()
         && !state.speaking
         && let Some(sound) = state.sound.clone()
@@ -287,19 +308,65 @@ mod tests {
     }
 
     #[test]
-    fn a_ship_that_loses_its_air_warns_before_it_hurts() {
-        // As recorded, over 75 s; no longer breathable from 0.534 on.
-        for breath in [0.885, 0.666, 0.534, 0.427, 0.403, 0.3, 0.234] {
-            assert!(!chokes(&actor(breath, 98.69, breath > 0.6)), "{breath}");
-        }
-        // The health went from 0.103 on.
-        for breath in [0.186, 0.141, 0.131, 0.103, 0.08] {
-            assert!(chokes(&actor(breath, 98.69, false)), "{breath}");
+    fn a_ship_that_loses_its_air_warns_once_it_hurts() {
+        // As recorded: when the breath fell to what, s. The health went from
+        // 0.103 on.
+        let steps = [
+            (0.0, 1.0),
+            (121.6, 0.885),
+            (140.3, 0.666),
+            (148.8, 0.534),
+            (157.8, 0.427),
+            (172.0, 0.3),
+            (182.1, 0.234),
+            (191.0, 0.186),
+            (204.7, 0.141),
+            (207.7, 0.131),
+            (217.2, 0.103),
+            (227.2, 0.08),
+        ];
+        let mut w = Watch::default();
+        for ms in (0..236_000).step_by(50) {
+            let s = ms as f32 / 1000.0;
+            let breath = steps.iter().rev().find(|(at, _)| *at <= s).unwrap().1;
+            let health = 98.69 - ((s - 216.2).max(0.0)).floor() * 0.45;
+            let up = w.frame(ms, &actor(breath, health, false)).is_some();
+            assert_eq!(up, s >= 217.2, "{s} s, {breath}");
         }
     }
 
     #[test]
+    fn thin_air_says_nothing_until_the_health_falls() {
+        let mut w = Watch::default();
+        w.frame(0, &actor(1.0, 100.0, true));
+        // Out of a room into air at 0.15 that does no harm.
+        for ms in (1000..600_000).step_by(50) {
+            assert_eq!(w.frame(ms, &actor(0.15, 100.0, false)), None, "{ms}");
+        }
+        // Air as thin that does: up with the first loss, and without a gap.
+        for ms in (600_000..620_000).step_by(50) {
+            let health = 99.0 - ((ms - 600_000) / 1500) as f32;
+            let up = w.frame(ms, &actor(0.15, health, false));
+            assert!(up.is_some(), "{ms}");
+        }
+        // It stops hurting there.
+        let still = actor(0.15, 80.0, false);
+        w.frame(620_000, &still);
+        assert_eq!(w.frame(624_000, &still), None);
+        // Healing is no loss.
+        assert_eq!(w.frame(625_000, &actor(0.15, 90.0, false)), None);
+    }
+
+    #[test]
+    fn a_shot_where_one_can_breathe_is_not_the_air() {
+        let mut w = Watch::default();
+        w.frame(0, &actor(0.608, 100.0, true));
+        assert_eq!(w.frame(50, &actor(0.608, 60.0, true)), None);
+    }
+
+    #[test]
     fn no_word_with_the_helmet_on_or_in_thin_air() {
+        let chokes = |a: &Actor| Watch::default().too_little(0, a);
         // A vacuum with the helmet on, and the loading screen.
         assert!(!chokes(&actor(1.0, 99.0, false)));
         // Thin air one can breathe.
