@@ -24,6 +24,7 @@ members = [
     "crates/svc-uex",
     "crates/svc-log",
     "crates/svc-maps",
+    "crates/svc-nav",
     "crates/svc-spectrum",
     "crates/svc-sync",
     "crates/svc-telemetry",
@@ -53,7 +54,7 @@ scraper = "0.20"
 # The SC data backbone — ONE pin for the whole app (the whole point of the
 # consolidation). Base features here; svc-data adds `foundations` on the same
 # pin (Cargo unions features across the workspace).
-sc-holotable = { git = "https://github.com/VeeLume/sc-holotable.git", tag = "sc-holotable/v0.72.1", features = ["installs"] }
+sc-holotable = { git = "https://github.com/VeeLume/sc-holotable.git", tag = "sc-holotable/v0.73.0", features = ["installs"] }
 # The gRPC lab's shipped client: game services, Spectrum, patch notes,
 # comm-links. ONE
 # pin for every service that uses it. `telemetry` adds the game's local
@@ -96,8 +97,8 @@ mod-mining = { path = "crates/mod-mining" }
 mod-plans = { path = "crates/mod-plans" }
 mod-session = { path = "crates/mod-session" }
 mod-ships = { path = "crates/mod-ships" }
-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.2" }
-tauri-plugin-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.8.2" }
+sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.9.0" }
+tauri-plugin-sc-render = { git = "https://github.com/VeeLume/sc-render", tag = "v0.9.0" }
 svc-discovery = { path = "crates/svc-discovery" }
 svc-data = { path = "crates/svc-data" }
 svc-capture = { path = "crates/svc-capture" }
@@ -105,6 +106,7 @@ svc-capture = { path = "crates/svc-capture" }
 # matching, the vision tools (features, NCC, rotation, bands), the game's HUD
 # fonts and the window capture. One rev for all, so there is one Gray type;
 # pinned by commit until sc-nav has a stable v0.1.0 (Valerie, 2026-11-16).
+sc-nav-geo = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
 sc-nav-glyph = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
 sc-nav-vision = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
 sc-nav-font = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0222000a4bb6a50e45c75d9c3e3c4b" }
@@ -113,7 +115,7 @@ sc-nav-capture = { git = "https://github.com/VeeLume/sc-nav", rev = "1d17f5894a0
 # located, read and voted over frames. Pinned by commit until it tags a
 # release; built on the same sc-holotable tag as the root pin, so the two
 # share one sc-holotable.
-sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "51f76db" }
+sc-screenscan = { git = "https://github.com/VeeLume/sc-screenscan", rev = "9b0c061" }
 svc-commlinks = { path = "crates/svc-commlinks" }
 svc-dossier = { path = "crates/svc-dossier" }
 svc-patchnotes = { path = "crates/svc-patchnotes" }
@@ -122,6 +124,7 @@ svc-shipstore = { path = "crates/svc-shipstore" }
 svc-uex = { path = "crates/svc-uex" }
 svc-log = { path = "crates/svc-log" }
 svc-maps = { path = "crates/svc-maps" }
+svc-nav = { path = "crates/svc-nav" }
 svc-spectrum = { path = "crates/svc-spectrum" }
 svc-sync = { path = "crates/svc-sync" }
 svc-telemetry = { path = "crates/svc-telemetry" }

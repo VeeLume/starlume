@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { atlasOf, gap, gm, nearTo, nearestMarker, restName, shortName, way } from "./atlas";
-import { LEAST, around, aroundBody, between, hold, homed, onto, settled, shift, under, wholeSystem } from "./camera";
+import { EYE, LEAST, NEAR, around, aroundBody, between, hold, homed, inSight, onto, rimOf, settled, shift, under, wholeSystem } from "./camera";
 import { MAP, atlas, node } from "./fixture";
 import { flown, legsIn, type Mark, type Stop } from "./layers";
 import { GROUP, LEAVE, SYSTEM, TRIP, ahead, below, beside, choose, focusOf, goal, groupOf, home, intoFrom, intoOf, listOf, next, pairOf, pickOnMap, upFrom } from "./nav";
 import type { Service } from "$lib/bindings";
 import { detailOf, offersOf, panelOf, search, tipOf, type Find } from "./panel";
+import { gainOf, reliefOf } from "./relief";
 import { inShort, offerOf, padsOf } from "./services";
 import { sceneOf, tagsOf, type Wish } from "./scene";
 
@@ -433,5 +434,56 @@ describe("the panel", () => {
     expect(search(atlas, "ro").map((n) => n.id)).toEqual(["Rock", "Near", "Stop"]);
     expect(search(atlas, "long name").map((n) => n.id)).toEqual(["Stop"]);
     expect(search(atlas, "r")).toEqual([]);
+  });
+});
+
+describe("a globe's ground", () => {
+  it("is read out of the bytes Rust packs", () => {
+    const [wide, high] = [8, 4];
+    const bytes = new ArrayBuffer(36 + wide * high * 2 + 4 * 2 * 4);
+    new Uint32Array(bytes, 0, 4).set([wide, high, 4, 1]);
+    new Float32Array(bytes, 16, 5).set([1000, -50, 150, -40, 100]);
+    const heights = new Uint16Array(bytes, 36);
+    new Uint8Array(bytes, 36 + wide * high * 2).set([50, 50, 50, 0]);
+    heights[5] = 65535;
+    const relief = reliefOf(bytes)!;
+    expect(relief).toMatchObject({ wide, high, radius: 1000, floor: -50, ceiling: 150, usual: [-40, 100] });
+    expect([relief.heights.length, relief.heights[5]]).toEqual([32, 65535]);
+    expect([relief.tinted, relief.frozen, relief.tints.length, relief.tints[1]]).toEqual([4, true, 32, 50]);
+    // Dark ground is shown brighter, up to a point.
+    expect(relief.gain).toBeCloseTo(127.5 / 50);
+    expect(gainOf(new Uint8Array([9, 9, 9, 0]))).toBe(2.6);
+    expect(gainOf(new Uint8Array(0))).toBe(1);
+    expect(reliefOf(new ArrayBuffer(0))).toBeNull();
+  });
+  it("counts how steep a body is by its own size", () => {
+    const packed = (radius: number) => {
+      const bytes = new ArrayBuffer(36 + 64 * 32 * 2);
+      new Uint32Array(bytes, 0, 2).set([64, 32]);
+      new Float32Array(bytes, 16, 5).set([radius, 0, 65535, 0, 1]);
+      // Ten metres down with every row.
+      new Uint16Array(bytes, 36).forEach((_, i, all) => (all[i] = 1000 - 10 * Math.floor(i / 64)));
+      return reliefOf(bytes)!.steep;
+    };
+    expect(packed(1000)).toBeCloseTo(10 / ((Math.PI / 32) * 1000));
+    expect(packed(2000)).toBeCloseTo(packed(1000) / 2);
+  });
+  it("ends where the line of sight grazes it", () => {
+    const [ball, r]: [[number, number, number], number] = [[300, -200, 100], 900];
+    const e = rimOf(ball, r);
+    // The rim's lowest spot: just inside it the ball is hit, outside it is not.
+    const hit = (x: number, y: number) => {
+      const [a, b] = [x * x + y * y + EYE * EYE, (x - ball[0]) * x + (y - ball[1]) * y - ball[2] * EYE];
+      return b * b - a * ((x - ball[0]) ** 2 + (y - ball[1]) ** 2 + ball[2] ** 2 - r * r) > 0;
+    };
+    expect([hit(e.x, e.y), hit(e.x + e.r * 0.98, e.y), hit(e.x + e.r * 1.03, e.y)]).toEqual([true, true, false]);
+  });
+  it("shows less than half of itself, and still its front past the eye", () => {
+    const side = (r: number, deg: number) => inSight([0, 0, 0], [r * Math.cos((deg * Math.PI) / 180), 0, -r * Math.sin((deg * Math.PI) / 180)]);
+    // The horizon of a ball half as big as the eye is far lies 30 degrees in.
+    expect([side(EYE / 2, 29), side(EYE / 2, 31)]).toEqual([false, true]);
+    expect(side(EYE * 1.4, 90)).toBe(true);
+    expect(side(EYE * 1.4, -90)).toBe(false);
+    expect(NEAR).toBeLessThan(EYE);
   });
 });

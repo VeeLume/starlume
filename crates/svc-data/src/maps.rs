@@ -50,7 +50,14 @@ pub(crate) fn drop_all(dir: &Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let ours = name.starts_with(PREFIX) || name.starts_with(crate::outsides::PREFIX);
+        let ours = [
+            PREFIX,
+            crate::outsides::PREFIX,
+            crate::reliefs::PREFIX,
+            crate::outsides::PLACED,
+        ]
+        .iter()
+        .any(|p| name.starts_with(p));
         if ours && name.ends_with(".cook") {
             let _ = std::fs::remove_file(entry.path());
         }

@@ -6,20 +6,27 @@
   import { storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
+  import { marksOf } from "$lib/maps/outside/model";
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { glyphOf } from "$lib/maps/star/glyphs";
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
-  import { choose, focusOf, groupOf, home, intoOf, listOf, pickOnMap, upFrom, type At } from "$lib/maps/star/nav";
+  import { choose, focusOf, groupOf, home, intoOf, listOf, pickOnMap, standsOn, upFrom, type At } from "$lib/maps/star/nav";
   import { panelOf, search, tipOf, whereabouts, type Fact, type Find } from "$lib/maps/star/panel";
   import { SERVICES, offerOf, service } from "$lib/maps/star/services";
   import type { MapUrl } from "$lib/maps/url";
+  import { trailOf, type Flight } from "$lib/maps/star/flight";
+  import type { Vec } from "$lib/maps/star/vec";
+  import { flyTo, loadTrail, navStore, shipIsAt, watchNav } from "$lib/state/nav.svelte";
   import { layerStore, loadLayers, locateLayers, oreAt, servicesAt } from "$lib/state/mapLayers.svelte";
-  import { loadServices, mapStore, watchServices } from "$lib/state/maps.svelte";
+  import { loadLand, loadOutside, loadRelief, loadServices, mapStore, watchServices } from "$lib/state/maps.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
   import { watchPlans } from "$lib/state/plans.svelte";
+  import { settingsStore } from "$lib/state/settings.svelte";
+  import FlightCard from "./FlightCard.svelte";
   import Glyph from "./Glyph.svelte";
   import LayerLegend from "./LayerLegend.svelte";
   import OutsideView from "./OutsideView.svelte";
+  import PlacePane from "./PlacePane.svelte";
   import StarPane from "./StarPane.svelte";
   import StarStage from "./StarStage.svelte";
 
@@ -43,6 +50,7 @@
   $effect(() => void loadServices(channel));
   $effect(() => void loadLayers(channel));
   $effect(() => locateLayers());
+  onMount(watchNav);
 
   // ── Where one is ──────────────────────────────────────────────────────────
   // Each part on its own first: typing a search must not make it a new place.
@@ -58,7 +66,9 @@
     return groupOf(together.split(",").flatMap((id) => atlas.nodes.get(id) ?? []), what);
   });
   const at = $derived<At>({ system, sel, globe, list, group });
-  function go(to: At) {
+  /** `out`: right on to around the place, in the same step: the address is
+   *  the old one until it has changed, a second change would start from it. */
+  function go(to: At, out = false) {
     const same = listOf(atlas, to, !!trip) === listOf(atlas, at, !!trip);
     url.setMany({
       q: "",
@@ -69,7 +79,7 @@
       group: to.group?.nodes.map((n) => n.id).join(",") ?? "",
       for: to.group?.what ?? "",
       kind: same ? kind : "",
-      out: "",
+      out: out ? "1" : "",
       sel: "",
     });
   }
@@ -78,18 +88,42 @@
     const n = v.out ? atlas.nodes.get(sel) : undefined;
     return n && intoOf(n) === "outside" ? n : null;
   });
+  /** Those on the ground are looked at right on the globe, the others by
+   *  themselves. */
+  const inside = $derived(outside && standsOn(outside, mapStore.relief, mapStore.floats) ? outside : null);
+  const spots = (id: string) => {
+    const o = mapStore.outside(id);
+    return o ? marksOf(o.spots, mapStore.sites) : [];
+  };
+  const insideMarks = $derived(inside ? spots(inside.id) : []);
+  // A place picked on its globe is most likely where one goes next.
+  $effect(() => {
+    const n = globe && !outside ? atlas.nodes.get(sel) : undefined;
+    if (!n || intoOf(n) !== "outside" || !standsOn(n, mapStore.relief, mapStore.floats)) return;
+    const t = setTimeout(() => void loadOutside(channel, n.id), 400);
+    return () => clearTimeout(t);
+  });
+  let pointed = $state("");
+  /** Looked at one after the other. */
+  let turn = 0;
+  function showSpot(row: string) {
+    const of = insideMarks.filter((m) => m.row === row);
+    turn = row === v.sel ? turn + 1 : 0;
+    if (row !== v.sel) url.set("sel", row);
+    stage?.goTo(of[turn % of.length]);
+  }
   const leave = () => url.setMany({ out: "", sel: "" });
   /** Go inside a place, as far as the app knows it. */
   function into(n: Node) {
     const site = mapStore.sites.find((s) => n.maps.includes(s.id));
     if (intoOf(n) === "outside") {
-      if (n.id !== sel) go(pickOnMap(atlas, at, n, !!trip));
-      url.setMany({ out: "1", sel: "" });
+      go(n.id === sel ? at : pickOnMap(atlas, at, n, !!trip), true);
     } else if (site) onopen(site);
   }
-  /** On the map a station opens at once; other places once they are picked. */
+  /** On the map a station opens at once; other places once they are picked:
+   *  a planet has a hundred of them to look through. */
   function onmap(n: Node) {
-    if (intoOf(n) === "outside" || (n.id === sel && intoOf(n))) into(n);
+    if ((intoOf(n) === "outside" && n.kind !== "outpost") || (n.id === sel && intoOf(n))) into(n);
     else go(pickOnMap(atlas, at, n, !!trip));
   }
   const pick = (n: Node, from: string | null) => go(choose(atlas, at, n, from));
@@ -120,6 +154,7 @@
       { id: "items" as const, name: "Your items", has: layerStore.held.size > 0 },
       { id: "service" as const, name: "Services", has: services.length > 0 },
       { id: "ore" as const, name: "Ore", has: !!ore },
+      { id: "trail" as const, name: "Your trail", has: !!settingsStore.current?.gamelog_enabled && settingsStore.current.enabled_modules.includes("session") },
     ].filter((l) => l.has),
   );
   /** Picking one is asking to see it. */
@@ -140,9 +175,60 @@
     if (on("items")) for (const [id, h] of layerStore.held) add(id, { layer: "items", count: h.items + h.ships });
     for (const s of lit) for (const n of layerStore.served.get(s) ?? []) add(n.id, { layer: "service", icon: service(s).icon });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
+    for (const [id, times] of been) add(id, { layer: "trail", count: times.length });
     if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
     return out;
   });
+  // ── Where you were ────────────────────────────────────────────────────────
+  const since = storedValue<number>("starlume.map.trail", 0, (x): x is number => typeof x === "number" && x >= 0);
+  $effect(() => {
+    if (!on("trail")) return;
+    // Again once a flight has ended.
+    void navStore.ended;
+    void loadTrail(channel, since.value);
+  });
+  const trail = $derived(on("trail") && navStore.trail ? trailOf(atlas, navStore.trail.sessions) : []);
+  /** When you came to each place. */
+  const been = $derived.by(() => {
+    const out = new Map<string, number[]>();
+    for (const stay of trail.flat()) out.set(stay.node.id, [...(out.get(stay.node.id) ?? []), stay.at]);
+    return out;
+  });
+  const went = $derived(trail.flatMap((stays) => legsIn(atlas, system, stays.map((s) => s.node))));
+  const day = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  // ── Your ship ─────────────────────────────────────────────────────────────
+  function flying(body: string): Flight | null {
+    const { here, track, target } = navStore;
+    const past = on("trail") ? (navStore.trail?.flown ?? []).filter((f) => f.body === body).map((f) => f.points as Vec[]) : [];
+    const ours = here?.body === body ? { at: here.at as Vec, heading: here.landed ? null : here.heading, sure: here.sure } : null;
+    const goal = target?.body === body ? (target.at as Vec) : null;
+    return ours || goal || past.length ? { here: ours, track: ours ? track : [], target: goal, past } : null;
+  }
+  const flyThere = (n: Node) => void flyTo({ body: n.up!, at: n.off!.map((x) => x * 1e9) as Vec, place: n.id, name: n.name });
+  const spotOn = (body: string) => `Spot on ${atlas.nodes.get(body)?.name ?? "the ground"}`;
+  const targetName = $derived(navStore.target?.name ?? null);
+  /** To the ship, or to its target while there is none. */
+  function showFlight() {
+    const to = navStore.here ?? navStore.target;
+    const body = to && atlas.nodes.get(to.body);
+    if (!to || !body) return;
+    if (inside) leave();
+    if (body.system === system && focusOf(atlas, at)?.globe && focusOf(atlas, at)?.body.id === body.id) stage?.lookAt(body, to.at as Vec);
+    else go({ ...home(body.system), sel: body.id, globe: true });
+  }
+  /** What a right click asks for, where it was. */
+  let asked = $state.raw<{ body: Node; spot: Vec; place: Node | null; x: number; y: number } | null>(null);
+  function answer(e: MouseEvent, what: "fly" | "here") {
+    e.stopPropagation();
+    if (!asked) return;
+    const { body, spot, place } = asked;
+    asked = null;
+    if (what === "fly") void flyTo({ body: body.id, at: spot, place: place?.id ?? null, name: place?.name ?? spotOn(body.id) });
+    else void shipIsAt(channel, body.id, spot);
+  }
+  const focusFirst = (node: HTMLElement) => node.querySelector("button")?.focus();
+
   const legs = $derived(trip ? legsIn(atlas, system, trip.stops.map((s) => s.node)) : []);
 
   const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
@@ -159,6 +245,8 @@
     const held = layerStore.held.get(n.id);
     if (held) out.push({ layer: "items", name: `${heldText(held)} of yours`, small: "My Items", value: "" });
     const share = oreShares.get(n.id);
+    const times = been.get(n.id);
+    if (times) out.push({ layer: "trail", name: "You were here", small: day(times.at(-1)!), value: times.length > 1 ? `${times.length} times` : "" });
     if (ore && share) out.push({ layer: "ore", name: ore.name, small: "Rock finder", value: `${Math.round(share * 100)}%` });
     return out;
   }
@@ -195,6 +283,7 @@
   let looking = $state(false);
   let find = $state<HTMLDivElement>();
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && asked) return void (asked = null);
     if (e.key !== "Escape" || (e.target as HTMLElement | null)?.closest("input, [role=menu], [role=listbox]")) return;
     if (outside) leave();
     else if (at.sel || at.group) go(upFrom(atlas, at));
@@ -207,7 +296,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={(e) => (e.target as HTMLElement).closest(".ask") || (asked = null)} onwheel={() => (asked = null)} />
 
 <div class="line">
   <div class="find" bind:this={find} onfocusin={() => (looking = true)} onfocusout={(e) => (looking = !!find?.contains(e.relatedTarget as HTMLElement | null))}>
@@ -242,30 +331,66 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {went} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
-      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} />
+      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} since={since.value} onsince={(d) => (since.value = d)} />
     {/if}
-    <StarPane
-      {atlas}
-      {panel}
-      stops={trip?.stops ?? []}
-      {sel}
-      here={mapStore.here}
-      {kind}
-      {facts}
-      offer={(n) => offerOf(servicesAt(n), mapStore.about(n))}
-      {lit}
-      onpick={(n) => pick(n, panel.key)}
-      onfind={(n) => pick(n, null)}
-      ongo={go}
-      onhop={hop}
-      onkind={only}
-      oninto={into}
-      onsurface={() => panel.body && go({ system, sel: panel.body.id, globe: true, list: "", group: null })}
-    />
+    {#if navStore.here || navStore.target}
+      <FlightCard here={navStore.here} way={navStore.way} missed={navStore.missed} target={targetName} on={navStore.here ? (atlas.nodes.get(navStore.here.body)?.name ?? null) : null} lacks={navStore.lacks} onshow={showFlight} onstop={() => flyTo(null)} />
+    {/if}
+    {#if asked}
+      <div class="ask" data-panel role="menu" tabindex="-1" use:focusFirst style="left: min({asked.x}px, 100% - 550px); top: min({asked.y}px, 100% - 90px)">
+        <button type="button" role="menuitem" onclick={(e) => answer(e, "fly")}>{asked.place ? `Fly to ${asked.place.name}` : "Fly here"}</button>
+        <button type="button" role="menuitem" onclick={(e) => answer(e, "here")}>My ship is here</button>
+      </div>
+    {/if}
+    <!-- Hidden, not gone: it is still scrolled to the same row afterwards. -->
+    <div class:beneath={inside}>
+      <StarPane
+        {atlas}
+        {panel}
+        stops={trip?.stops ?? []}
+        {sel}
+        here={mapStore.here}
+        {kind}
+        {facts}
+        offer={(n) => offerOf(servicesAt(n), mapStore.about(n))}
+        {lit}
+        onpick={(n) => pick(n, panel.key)}
+        onfind={(n) => pick(n, null)}
+        ongo={go}
+        onhop={hop}
+        onkind={only}
+        oninto={into}
+        onfly={flyThere}
+        onsurface={() => panel.body && go({ system, sel: panel.body.id, globe: true, list: "", group: null })}
+      />
+    </div>
   </StarStage>
-  {#if outside}
+  {#if inside}
+    {#if mapStore.outsideError(inside.id)}
+      <div class="state">
+        <p class="error">{mapStore.outsideError(inside.id)}</p>
+        <button type="button" class="btn" onclick={() => loadOutside(channel, inside.id)}>Try again</button>
+      </div>
+    {/if}
+    {#key inside.id}
+      <PlacePane
+        {atlas}
+        node={inside}
+        marks={insideMarks}
+        about={{ facts: facts(inside), offer: offerOf(servicesAt(inside), mapStore.about(inside)), lit }}
+        here={mapStore.here}
+        sel={v.sel}
+        bind:over={pointed}
+        onshow={showSpot}
+        ongo={go}
+        onpick={(n) => pick(n, null)}
+        {onopen}
+        onfly={flyThere}
+      />
+    {/key}
+  {:else if outside}
     {#key outside.id}
       <OutsideView
         {url}
@@ -284,6 +409,51 @@
 </div>
 
 <style>
+  .ask {
+    position: absolute;
+    z-index: 9;
+    min-width: 150px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-panel);
+    cursor: auto;
+  }
+  .ask button {
+    all: unset;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    font-size: 0.84rem;
+    white-space: nowrap;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .ask button:hover,
+  .ask button:focus-visible {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .beneath {
+    visibility: hidden;
+  }
+  /* Over the picture: it takes no room, so nothing moves when it goes. */
+  .state {
+    position: absolute;
+    left: 0;
+    right: 344px;
+    top: 18px;
+    z-index: 8;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+  .state button {
+    pointer-events: auto;
+  }
   .find {
     position: relative;
     z-index: 12;

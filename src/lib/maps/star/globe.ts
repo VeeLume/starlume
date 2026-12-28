@@ -1,6 +1,7 @@
 // The low-poly ball every planet and moon is drawn as: an icosahedron, split.
 // Each facet has a fixed tone from layered noise, so a surface reads as
-// ground. The ground is made up, not the game's own maps, so it stays quiet.
+// ground. That ground is made up: it is for symbols, and for a globe until its
+// real ground is read (relief.ts), or for good where a body has none.
 
 import { clamp, hash, lerp, unit, type Vec } from "./vec";
 

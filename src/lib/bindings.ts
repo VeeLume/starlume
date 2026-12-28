@@ -60,6 +60,18 @@ async overlayCapturesReveal() : Promise<Result<null, AppError>> {
 }
 },
 /**
+ * The plate as it is now (catch-up for the overlay page).
+ */
+async overlayNavState() : Promise<OverlayNavView | null> {
+    return await TAURI_INVOKE("overlay_nav_state");
+},
+/**
+ * The chips as they are now (catch-up for the overlay page).
+ */
+async overlayNeedsState() : Promise<OverlayNeedsView | null> {
+    return await TAURI_INVOKE("overlay_needs_state");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -745,6 +757,41 @@ async mapOutsideData(channel: string, place: string) : Promise<Result<RawBytes, 
 }
 },
 /**
+ * How high the ground of a planet or moon is all around it
+ * ([`Relief::packed`](svc_maps::Relief::packed)); no bytes for one without
+ * ground. `body` is its star map entry. The first look at one in a build
+ * reads the game files for some seconds, shown as an activity.
+ */
+async mapRelief(channel: string, body: string) : Promise<Result<RawBytes, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_relief", { channel, body }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The ground around the point of a body straight above or below `at` (m from
+ * its middle, in its frame), as [`Land::packed`](svc_maps::Land::packed); no
+ * bytes for a body without ground. `body` is its star map entry. A second or
+ * two for the first point of a body, a part of one for the next: its ground
+ * is held until [`map_leave`].
+ */
+async mapLand(channel: string, body: string, at: [number, number, number]) : Promise<Result<RawBytes, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("map_land", { channel, body, at }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The map is closed: the ground it held is let go of.
+ */
+async mapLeave() : Promise<void> {
+    await TAURI_INVOKE("map_leave");
+},
+/**
  * Every body and place of every system.
  */
 async starMap(channel: string) : Promise<Result<StarMap, AppError>> {
@@ -788,6 +835,70 @@ async starServices(channel: string) : Promise<Result<StarServicesView[], AppErro
 async starHere(channel: string) : Promise<Result<string | null, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the ship is and what it flew since. The page says which way it has
+ * (`track`) and how many of its points (`have`).
+ */
+async navState(track: number, have: number) : Promise<NavView> {
+    return await TAURI_INVOKE("nav_state", { track, have });
+},
+/**
+ * Fly to a point of a planet or moon; `None`: nowhere any more.
+ */
+async navFlyTo(target: Target | null) : Promise<void> {
+    await TAURI_INVOKE("nav_fly_to", { target });
+},
+/**
+ * The player says where the ship is, m from the body's middle.
+ */
+async navHere(channel: string, body: string, at: [number, number, number]) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("nav_here", { channel, body, at }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the player has been in the last `days`; `0`: in the session being
+ * played, or the last one.
+ */
+async starTrail(channel: string, days: number) : Promise<Result<TrailView, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("star_trail", { channel, days }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Hear both once, as in a dive.
+ */
+async pullUpTest(volume: number) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("pull_up_test", { volume }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The sign as it is now (catch-up for the overlay page).
+ */
+async noAirState() : Promise<NoAirView | null> {
+    return await TAURI_INVOKE("no_air_state");
+},
+/**
+ * Hear it once.
+ */
+async noAirTest(volume: number) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("no_air_test", { volume }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1976,6 +2087,27 @@ channel: string | null; title: string; phase: ActivityPhase;
  * Epoch milliseconds as f64 (the `NotificationRecord` convention).
  */
 started: number }
+/**
+ * The ground along the way the ship flies. Heights are m over the body's
+ * radius.
+ */
+export type Ahead = { 
+/**
+ * From one point to the next, m. The first is below the ship.
+ */
+step: number; ground: number[]; 
+/**
+ * The highest the ship may meet there: it may be that far off.
+ */
+peaks: number[]; 
+/**
+ * Where the ship is, and would be at each point.
+ */
+ship: number[]; 
+/**
+ * So far ahead it flies into the ground, m.
+ */
+hits: number | null }
 export type AppError = 
 /**
  * Something the user can fix in Settings (missing server URL, …).
@@ -2141,6 +2273,13 @@ ship_holo?: boolean;
  */
 telemetry_enabled: boolean; 
 /**
+ * Read the ship's position off the game's own display (`r_DisplayInfo`
+ * in its console) while one flies: the window's top right corner, about
+ * once a second (`nav_display.rs`). Goes with `telemetry_enabled`.
+ * Default OFF. Nothing of the picture is kept or sent.
+ */
+nav_display: boolean; 
+/**
  * Follow the game's `Game.log` for what happens in a session (shard,
  * location, missions, purchases, refinery orders). Default OFF, opt-in
  * (as Hearth's log sensor was). A local file read, not a network call:
@@ -2193,12 +2332,32 @@ overlay_keep_beside: boolean;
  */
 overlay_mining: OverlayMiningSettings; 
 /**
+ * What the navigation layer's plate shows.
+ */
+overlay_nav: OverlayNavSettings; 
+/**
+ * When the thirst and hunger layer shows.
+ */
+overlay_needs: OverlayNeedsSettings; 
+/**
+ * The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
+ * not with the overlay.
+ */
+pull_up: PullUpSettings; 
+/**
+ * The spoken "No air" (`no_air.rs`), likewise. Its sign is the
+ * overlay's layer `"air"`.
+ */
+no_air: NoAirSettings; 
+/**
  * Dev builds only: show the overlay always, or over another program,
  * instead of over the game. Release builds ignore it.
  */
 overlay_debug: OverlayDebug; 
 /**
- * The overlay's layers that are on, by id (`"mining"`). Default: all.
+ * The overlay's layers that are on, by id (`"mining"`, `"nav"`,
+ * `"needs"`, `"air"`).
+ * Default: mining.
  */
 overlay_layers?: string[] }
 export type AreaRockView = { rockType: string; name: string; 
@@ -2220,6 +2379,14 @@ export type AreaView = { id: string; name: string;
  * Named after the provider's record, not a place.
  */
 fromRecord: boolean; places: SpawnPlaceView[]; rocks: AreaRockView[] }
+/**
+ * An area one came into: a station, an outpost, a clinic, a body.
+ */
+export type AreaVisit = { at: number; 
+/**
+ * The log's number of it.
+ */
+area: number }
 /**
  * The hull armour.
  */
@@ -2361,6 +2528,30 @@ export type BoostView = { regenS: number; depleteS: number | null;
 turn: number[] }
 export type BpPoolEntryView = { blueprint_record_guid: string; name: string | null; weight: number }
 export type BpPoolRewardView = { pool_name: string; chance: number; blueprints: BpPoolEntryView[] }
+/**
+ * What to do about the speed.
+ */
+export type Brake = 
+/**
+ * Not yet.
+ */
+"later" | 
+/**
+ * In less than ten seconds.
+ */
+"soon" | 
+/**
+ * Now, or it flies past.
+ */
+"now" | 
+/**
+ * The ship stands at the target.
+ */
+"there" | 
+/**
+ * One does not come closer: nothing to brake for.
+ */
+"away"
 export type BuildInfoView = { label: string; value: string }
 /**
  * A link under the activity. Discord hides buttons on your own profile.
@@ -3305,6 +3496,22 @@ levels: Level[]; walls: ((([number, number])[])[])[];
  * What stands on the floor and is lower than a wall.
  */
 things: Thing[]; stairs: Stairs[]; doors: Door[]; rooms: Room[]; places: Place[] }
+/**
+ * A way flown over the ground, as it is kept and shown.
+ */
+export type FlownView = { 
+/**
+ * The body's star map entry.
+ */
+body: string; 
+/**
+ * Unix milliseconds.
+ */
+since: number; until: number; 
+/**
+ * m from the body's middle.
+ */
+points: ([number, number, number])[] }
 export type FriendGroup = { id: string; name: string; is_owner: boolean; members: GroupMember[] }
 /**
  * Where an online friend is (`svc_dossier::friends::Place`).
@@ -3355,6 +3562,11 @@ pickShare: number | null;
  * The sample's masses as bars, lightest first.
  */
 masses: MassBucketView[] }
+export type Go = "up" | 
+/**
+ * Where the ship is, it is as fast.
+ */
+"stay" | "down"
 /**
  * What a plan is for. New kinds (an armour set, a blueprint collection) are
  * new variants. A file written by a newer build still loads: a goal of a
@@ -3463,6 +3675,38 @@ loaded: number | null;
  * DPS over a 30 s engagement from a cold, full gun.
  */
 window: number | null }
+/**
+ * The height to travel at.
+ */
+export type Height = { 
+/**
+ * Over the body's radius, m, as the ship's own altitude is.
+ */
+high: number; go: Go }
+/**
+ * Where the ship is.
+ */
+export type Here = { 
+/**
+ * The body's star map entry.
+ */
+body: string; 
+/**
+ * m from its middle.
+ */
+at: [number, number, number]; 
+/**
+ * How far off that may be, m.
+ */
+sure: number; 
+/**
+ * Where the nose points, degrees.
+ */
+heading: number | null; 
+/**
+ * m/s over the ground.
+ */
+speed: number; landed: boolean }
 export type HolderView = { geid: string; name: string; item_type: string }
 /**
  * One card's place on Home (see [`AppSettings::home_cards`]).
@@ -3825,6 +4069,13 @@ export type LogEventKind =
  * The player set a quantum destination on the star map.
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
+/**
+ * The player came into another area: a system, a body, a station, an
+ * outpost, a clinic. Logged on every change, without opening anything.
+ * The ids are a checksum of the star map entry's GUID
+ * (`svc_data::area_id`).
+ */
+{ type: "AreaChanged"; area: number; landing: number } | 
 /**
  * A route was calculated to `destination`. Logged with every
  * [`QuantumTargetSelected`](Self::QuantumTargetSelected) (and again
@@ -4215,6 +4466,63 @@ export type MoneyChange = "Awarded" | "Fined"
  * One cause's money, in whole aUEC, both sides positive.
  */
 export type MoneyFlow = { cause: MoneyCause; gained: number; spent: number }
+export type NavView = { 
+/**
+ * `None` while nothing says where the ship is.
+ */
+here: Here | null; target: Target | null; 
+/**
+ * `None` without a target, or on another body than it is on.
+ */
+way: Way | null; 
+/**
+ * Which way flown this is; another number, another way.
+ */
+track: number; 
+/**
+ * Its points from the one asked for on, all of them for another way.
+ */
+points: ([number, number, number])[]; 
+/**
+ * How far off the position was when a point was last known for certain, m.
+ */
+missed: number | null }
+/**
+ * Thirst or hunger, as its chip shows it.
+ */
+export type NeedView = { 
+/**
+ * Percent, cut off as the game does.
+ */
+level: number; 
+/**
+ * So much of it came from what one just ate or drank.
+ */
+gain: number | null; 
+/**
+ * The reminder: minutes until the game shows it in red, about.
+ */
+soon: number | null }
+/**
+ * The spoken warning ([`AppSettings::no_air`](crate::settings::AppSettings::no_air)).
+ */
+export type NoAirSettings = { 
+/**
+ * Default OFF.
+ */
+on: boolean; 
+/**
+ * Per cent.
+ */
+volume: number }
+/**
+ * The sign while it is up.
+ */
+export type NoAirView = { 
+/**
+ * Percent.
+ */
+health: number }
 /**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */
@@ -4334,7 +4642,15 @@ map: string | null; at: [number, number, number] }
  * A place from outside. The shapes themselves are bytes
  * ([`map_outside_data`]); this says what lies where in them.
  */
-export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number }
+export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle: [number, number, number]; radius: number; 
+/**
+ * Where on a planet or moon, if it stands on the ground of one.
+ */
+stands: Stands | null; 
+/**
+ * Where the ground around it is open ([`Outside::holes`]).
+ */
+holes: ([([number, number, number, number]), ([number, number, number, number]), ([number, number, number, number])])[] }
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */
@@ -4510,6 +4826,66 @@ report: MiningReportView | null;
  * Why there is no report.
  */
 error: string | null }
+/**
+ * What the plate leaves out
+ * ([`AppSettings::overlay_nav`](crate::settings::AppSettings::overlay_nav)).
+ */
+export type OverlayNavSettings = { 
+/**
+ * `arrival`, `height`, `brake`, `ground`. Default: none, so that a part
+ * that comes later is there.
+ */
+hidden: string[] }
+/**
+ * The way to the target, as the plate shows it.
+ */
+export type OverlayNavView = { 
+/**
+ * What the target is called; `None` without one.
+ */
+name: string | null; 
+/**
+ * `None` while nothing says where the ship is, or on another body.
+ */
+way: Way | null; 
+/**
+ * `None` too for a ship whose brakes are not known.
+ */
+stop: Stop | null; 
+/**
+ * `None` too until the ground is read, and over a body without.
+ */
+ahead: Ahead | null; 
+/**
+ * The height to travel at; `None` where the air slows nothing.
+ */
+height: Height | null; 
+/**
+ * How far off the position may be, m.
+ */
+sure: number | null; 
+/**
+ * The ship is on another planet or moon.
+ */
+elsewhere: boolean }
+/**
+ * When the chips show
+ * ([`AppSettings::overlay_needs`](crate::settings::AppSettings::overlay_needs)).
+ */
+export type OverlayNeedsSettings = { 
+/**
+ * Always there, not only for a moment.
+ */
+keep: boolean; 
+/**
+ * What does not bring one up: `rise` (eating and drinking), `soon` (one
+ * turns red before long). Default: none.
+ */
+hidden: string[] }
+/**
+ * The chips that are up.
+ */
+export type OverlayNeedsView = { thirst: NeedView | null; hunger: NeedView | null }
 /**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */
@@ -5155,6 +5531,18 @@ export type ProjectGoal = {
  */
 crafts: CraftGoal[] }
 /**
+ * The spoken warning ([`AppSettings::pull_up`](crate::settings::AppSettings::pull_up)).
+ */
+export type PullUpSettings = { 
+/**
+ * Default OFF.
+ */
+on: boolean; 
+/**
+ * Per cent.
+ */
+volume: number }
+/**
  * A place quantum travel can go.
  */
 export type QtPlaceView = { guid: string; name: string; 
@@ -5754,7 +6142,12 @@ timeline: Entry[];
 /**
  * Entries dropped from the front to stay within [`MAX_TIMELINE`].
  */
-timeline_dropped: number; wallet: Wallet; 
+timeline_dropped: number; 
+/**
+ * Every area one came into, in order. The map's trail; not on the
+ * timeline, where a flight alone would add five rows.
+ */
+areas: AreaVisit[]; wallet: Wallet; 
 /**
  * The next [`Entry::seq`].
  */
@@ -6193,6 +6586,18 @@ edges: ([([number, number]), ([number, number])])[];
  */
 way: [([number, number]), ([number, number])] | null }
 /**
+ * Where a place's own frame lies on its body.
+ */
+export type Stands = { 
+/**
+ * Its origin, m from the body's middle, in the body's frame.
+ */
+at: [number, number, number]; 
+/**
+ * Its axes as the columns, row by row.
+ */
+turn: [([number, number, number]), ([number, number, number]), ([number, number, number])] }
+/**
  * A planet or moon.
  */
 export type StarBody = { 
@@ -6301,6 +6706,14 @@ export type StatView = { key: string; label: string; value: number; unit: string
  * The figure as sold when crafting moved it; null otherwise.
  */
 stock: number | null }
+/**
+ * A place or a body one was at, by its star map entry.
+ */
+export type StayView = { place: string; 
+/**
+ * Unix milliseconds.
+ */
+at: number }
 export type StepKind = 
 /**
  * Fit a part you hold.
@@ -6347,6 +6760,18 @@ export type StockStackView = { name: string; quality: number;
  */
 amount: number; bulk: boolean; place: string }
 /**
+ * How to come to a stop at the target.
+ */
+export type Stop = { brake: Brake; 
+/**
+ * s until then, 0 from then on; `None` when one does not come closer.
+ */
+inS: number | null; 
+/**
+ * Stopping from this speed takes so far, m.
+ */
+way: number }
+/**
  * What the ship stores.
  */
 export type StorageView = { cargo: number; lockers: number; inventory: number | null; suitLockers: number; weaponRacks: number; rackSlots: number }
@@ -6376,6 +6801,15 @@ export type SupportRowView = { laser: string; modules: string[]; eval: EvalView 
  * What a port's contents belong to.
  */
 export type SystemView = "weapons" | "turrets" | "missiles" | "countermeasures" | "shields" | "powerPlants" | "coolers" | "quantum" | "radar" | "lifeSupport" | "fuel" | "thrusters" | "docked" | "other"
+export type Target = { body: string; at: [number, number, number]; 
+/**
+ * Its place's star map entry; `None` for a spot of bare ground.
+ */
+place: string | null; 
+/**
+ * What to call it.
+ */
+name: string }
 export type TelemetryActorView = { 
 /**
  * 0–100.
@@ -6639,6 +7073,11 @@ export type Tracks = { tracks: Track[];
  */
 next: TrackKind | null }
 export type TradeSide = "Buy" | "Sell"
+export type TrailView = { 
+/**
+ * Where one was, in order, for each session.
+ */
+sessions: StayView[][]; flown: FlownView[] }
 export type Trip = { stops: TripStop[]; 
 /**
  * Arrival at the last stop, seconds from the start: travel, arrivals
@@ -6746,6 +7185,26 @@ export type WalletChange = { at: number; from: number; to: number;
  * `to - from`.
  */
 delta: number; cause: Cause }
+/**
+ * The way to the target.
+ */
+export type Way = { 
+/**
+ * Along the ground, m.
+ */
+distance: number; 
+/**
+ * Degrees, 0 is north.
+ */
+bearing: number; 
+/**
+ * Degrees to turn, to the right where positive.
+ */
+turn: number | null; 
+/**
+ * At this speed, s. `None` when one does not come closer.
+ */
+arrival: number | null }
 export type YourSetupView = { 
 /**
  * Your lasers' range and, for a rock that is too much power, how far

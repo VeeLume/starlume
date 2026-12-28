@@ -19,6 +19,8 @@
     ontoggle,
     onore,
     onservices,
+    since,
+    onsince,
   }: {
     layers: { id: LayerId; name: string }[];
     shown: LayerId[];
@@ -32,7 +34,15 @@
     ontoggle: (id: LayerId) => void;
     onore: (id: string) => void;
     onservices: (picked: Service[]) => void;
+    /** How many days back the trail goes; 0 is the last session. */
+    since: number;
+    onsince: (days: number) => void;
   } = $props();
+  const SINCE = [
+    { value: "0", label: "Last session" },
+    { value: "7", label: "7 days" },
+    { value: "30", label: "30 days" },
+  ];
 
   let picking = $state(false);
   /** Turned on with none picked, it asks which. */
@@ -57,6 +67,8 @@
       </div>
     {:else if l.id === "ore"}
       <div class="which"><Select label="Which ore" options={ores.map((o) => ({ value: o.id, label: o.name }))} value={ore} onchange={onore} /></div>
+    {:else if l.id === "trail"}
+      <div class="which"><Select label="How far back" options={SINCE} value={String(since)} onchange={(v) => onsince(Number(v))} /></div>
     {/if}
   {/each}
 </div>

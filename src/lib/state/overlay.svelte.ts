@@ -4,12 +4,15 @@
 
 import {
   commands,
+  type NoAirView,
   type OverlayMiningArc,
   type OverlayMiningLive,
   type OverlayMiningPhase,
   type OverlayMiningReads,
   type OverlayMiningStatus,
   type OverlayMiningView,
+  type OverlayNavView,
+  type OverlayNeedsView,
 } from "$lib/bindings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -17,6 +20,9 @@ let _mining = $state<OverlayMiningView | null>(null);
 let _arc = $state<OverlayMiningArc | null>(null);
 let _live = $state<OverlayMiningLive | null>(null);
 let _phase = $state<OverlayMiningPhase | null>(null);
+let _nav = $state.raw<OverlayNavView | null>(null);
+let _needs = $state.raw<OverlayNeedsView | null>(null);
+let _air = $state.raw<NoAirView | null>(null);
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -34,6 +40,18 @@ export const overlayStore = {
   /** What the layer waits for; `null` while it is gated (no plates). */
   get phase() {
     return _phase;
+  },
+  /** The way to the target; `null` without one (no plate). */
+  get nav() {
+    return _nav;
+  },
+  /** Thirst and hunger; `null` while there is nothing to say. */
+  get needs() {
+    return _needs;
+  },
+  /** The sign that there is nothing to breathe; `null` while there is. */
+  get air() {
+    return _air;
   },
 };
 
@@ -90,4 +108,31 @@ export async function followMining(): Promise<UnlistenFn> {
   _live = hud.live;
   _phase = hud.phase;
   return () => stops.forEach((f) => f());
+}
+
+/** Catch up and follow the navigation layer's pushes. */
+export async function followNav(): Promise<UnlistenFn> {
+  const stop = await listen<OverlayNavView | null>("overlay:nav", (e) => {
+    _nav = e.payload;
+  });
+  _nav = await commands.overlayNavState();
+  return stop;
+}
+
+/** Catch up and follow the thirst and hunger layer's pushes. */
+export async function followNeeds(): Promise<UnlistenFn> {
+  const stop = await listen<OverlayNeedsView | null>("overlay:needs", (e) => {
+    _needs = e.payload;
+  });
+  _needs = await commands.overlayNeedsState();
+  return stop;
+}
+
+/** Catch up and follow the "No air" sign. */
+export async function followAir(): Promise<UnlistenFn> {
+  const stop = await listen<NoAirView | null>("overlay:air", (e) => {
+    _air = e.payload;
+  });
+  _air = await commands.noAirState();
+  return stop;
 }

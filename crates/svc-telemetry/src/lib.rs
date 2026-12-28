@@ -46,8 +46,8 @@ use std::time::Duration;
 
 pub use sc_dossier::Error as StreamError;
 pub use sc_dossier::telemetry::{
-    Actor, CrewRole, DEFAULT_ADDR, Event, Frame, Locomotion, TelemetryStream, VehicleKind,
-    passphrase,
+    Actor, CrewRole, DEFAULT_ADDR, Event, Frame, Locomotion, Mode as FlightMode, QuantumState,
+    TelemetryStream, VehicleKind, passphrase,
 };
 pub use state::{
     ActorState, Change, EVENTS_KEPT, EventRecord, Gauge, Reducer, Snapshot, VehicleState,

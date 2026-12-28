@@ -2,18 +2,23 @@
 //! beside the build's floor plans (`outside-<entry>.cook`) and, like those,
 //! read from the game files the first time one asks for it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
 use sc_holotable::asset::{AssetSource, Guid, ProcessedSnapshot};
-use svc_maps::{OUTSIDE_REV, Outside};
+use sc_holotable::locations::Bodies;
+use svc_maps::{OUTSIDE_REV, Outside, PLACED_REV, Placed};
 
 use crate::{DataService, InstallRef, cache};
 
 /// Every saved outside's name starts so.
 pub(crate) const PREFIX: &str = "outside-";
+
+/// Where all the places are, in a file of its own.
+pub(crate) const PLACED: &str = "placed";
 
 /// `(build key, star map entry)` and its outside.
 pub(crate) type Held = ((String, String), Arc<Outside>);
@@ -56,13 +61,17 @@ impl DataService {
     }
 
     /// The outside, built and saved if this build has none yet. `maps` are
-    /// the place's floor plans. Blocking for some seconds then; one place at
-    /// a time, floor plans included.
+    /// the place's floor plans, `all` every star map entry with an outside,
+    /// `bodies` what they may stand on ([`CookedData`](crate::CookedData)'s
+    /// travel data). Blocking for some seconds then; one place at a time,
+    /// floor plans included.
     pub fn build_outside(
         &self,
         install: &InstallRef,
         entry: &str,
         maps: &[String],
+        all: &[String],
+        bodies: &Bodies,
     ) -> anyhow::Result<Arc<Outside>> {
         if let Some(held) = self.outside(install, entry) {
             return Ok(held);
@@ -74,7 +83,15 @@ impl DataService {
         let start = Instant::now();
         let assets = AssetSource::open(&install.p4k_path)
             .with_context(|| format!("opening {}", install.p4k_path.display()))?;
-        let built = Arc::new(svc_maps::build_outside(&assets, entry, maps)?);
+        let mut placed = self.placed(install, &assets, all)?;
+        let place = (placed.remove(entry))
+            .with_context(|| format!("{entry} stands nowhere in this build"))?;
+        let terrain = match place.body(bodies) {
+            Some(body) => self.terrain(install, body)?,
+            None => None,
+        };
+        let built = svc_maps::build_outside(&assets, &place, maps, terrain.as_ref())?;
+        let built = Arc::new(built);
         drop(assets);
         // It is there either way; the next start only builds it again.
         let bytes = save(&self.build_dir(install), install, entry, &built)
@@ -84,6 +101,7 @@ impl DataService {
             entry,
             shapes = built.shapes.len(),
             spots = built.spots.len(),
+            ground = built.stands.is_some(),
             bytes,
             elapsed_ms = start.elapsed().as_millis(),
             "read a place from outside"
@@ -91,6 +109,31 @@ impl DataService {
         let key = (install.build_key(), entry.to_owned());
         *self.outside.lock().unwrap() = Some((key, Arc::clone(&built)));
         Ok(built)
+    }
+
+    /// Where the places are: from the file, or read and saved for all.
+    fn placed(
+        &self,
+        install: &InstallRef,
+        assets: &AssetSource,
+        all: &[String],
+    ) -> anyhow::Result<HashMap<String, Placed>> {
+        let path = self.build_dir(install).join(format!("{PLACED}.cook"));
+        if path.exists() {
+            match ProcessedSnapshot::<HashMap<String, Placed>>::load(&path, PLACED_REV) {
+                Ok(snap) if cache::same_build(&snap.meta.build_id, install) => {
+                    return Ok(snap.into_index());
+                }
+                Ok(_) => {}
+                Err(e) => tracing::info!("the saved places are unusable ({e})"),
+            }
+        }
+        let placed = svc_maps::find_places(assets, all)?;
+        let snap = ProcessedSnapshot::new(cache::meta_for(install), PLACED_REV, placed.clone());
+        if let Err(e) = snap.save(&path) {
+            tracing::warn!("writing {}: {e}", path.display());
+        }
+        Ok(placed)
     }
 }
 
@@ -126,7 +169,12 @@ mod tests {
         save(&dir, &old, ENTRY, &outside).unwrap();
 
         assert_eq!(service.outside(&old, ENTRY).as_deref(), Some(&outside));
-        assert_eq!(*service.build_outside(&old, ENTRY, &[]).unwrap(), outside);
+        assert_eq!(
+            *service
+                .build_outside(&old, ENTRY, &[], &[], &Bodies::default())
+                .unwrap(),
+            outside
+        );
         assert!(service.outside(&new, ENTRY).is_none());
         service.evict();
         assert!(service.outside(&old, ENTRY).is_some(), "back from its file");

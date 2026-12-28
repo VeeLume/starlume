@@ -33,8 +33,8 @@ use std::collections::{HashMap, HashSet};
 use svc_log::{ContractChange, LogEvent, LogEventKind, MoneyChange, TradeSide};
 
 use crate::model::{
-    AttachedItem, Entry, EntryKind, MAX_TIMELINE, MissionOutcome, RequestOutcome, Session,
-    ShardStay, Source,
+    AreaVisit, AttachedItem, Entry, EntryKind, MAX_AREAS, MAX_TIMELINE, MissionOutcome,
+    RequestOutcome, Session, ShardStay, Source,
 };
 use crate::time::{Millis, parse_ts, session_id};
 use crate::wallet::{Ledger, TERMINAL_REACH};
@@ -513,6 +513,15 @@ impl Reducer {
                         location: location.clone(),
                     },
                 );
+            }
+            E::AreaChanged { area, .. } => {
+                if *area == 0 || session.areas.last().is_some_and(|a| a.area == *area) {
+                    return false;
+                }
+                if session.areas.len() >= MAX_AREAS {
+                    session.areas.remove(0);
+                }
+                session.areas.push(AreaVisit { at, area: *area });
             }
             E::JurisdictionEntered { jurisdiction } => {
                 if self.last_jurisdiction.as_ref() == Some(jurisdiction) {
@@ -1424,6 +1433,26 @@ mod tests {
         );
         assert!(!s.timeline[0].locale_dependent);
         assert!(s.timeline[2].locale_dependent, "read from HUD text");
+    }
+
+    #[test]
+    fn every_area_is_kept_once_in_a_row_and_not_on_the_timeline() {
+        let to = |area: u32, ts: &str| ev(ts, LogEventKind::AreaChanged { area, landing: 0 });
+        let mut events = header();
+        events.extend([
+            to(11, "2026-11-13T16:20:00.000Z"),
+            // Out of every area for a moment, then the same one again.
+            to(0, "2026-11-13T16:21:00.000Z"),
+            to(11, "2026-11-13T16:22:00.000Z"),
+            to(22, "2026-11-13T16:50:00.000Z"),
+            to(11, "2026-11-13T16:51:00.000Z"),
+        ]);
+        let r = started(&events, false);
+        let s = r.current().unwrap();
+        let areas: Vec<u32> = s.areas.iter().map(|a| a.area).collect();
+        assert_eq!(areas, [11, 22, 11]);
+        assert_eq!(Some(s.areas[1].at), parse_ts("2026-11-13T16:50:00.000Z"));
+        assert!(kinds(s).is_empty());
     }
 
     const MISSION: &str = "0a1b2c3d-1111-4222-8333-444455556666";

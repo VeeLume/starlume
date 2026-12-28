@@ -54,6 +54,13 @@ impl Session {
         };
         Ok((at, Frame(g.image)))
     }
+
+    /// The top right corner of the newest frame, `w` by `h`.
+    pub fn corner(&mut self, w: u32, h: u32) -> Result<Frame, CaptureError> {
+        let (width, _) = self.0.newest_size()?;
+        let g = self.0.region(width.saturating_sub(w), 0, w, h)?;
+        Ok(Frame(g.image))
+    }
 }
 
 /// The vision tools (sc-nav-vision), with Starlume's frame type.

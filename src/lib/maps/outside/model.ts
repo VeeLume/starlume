@@ -3,7 +3,8 @@
 // is tested without a screen.
 
 import type { MapSiteView, OutsideSpot, OutsideView, SpotKind, SpotSize } from "$lib/bindings";
-import { clamp, type Vec } from "$lib/maps/star/vec";
+import { axesIn, inPlace, into, onBody, type Frame } from "$lib/maps/star/land";
+import { clamp, dot, type Vec } from "$lib/maps/star/vec";
 
 /** One shape, and where each of its parts stands (3 x 4, row by row). */
 export interface Shape {
@@ -18,7 +19,13 @@ export interface Outside {
   spots: OutsideSpot[];
   middle: Vec;
   radius: number;
+  /** Where on a planet or moon; `null`: it stands on no ground. */
+  stands: Frame | null;
+  /** Where that ground is open. */
+  holes: Hole[];
 }
+/** From a frame into a box whose sides are at -1 and 1, row by row. */
+export type Hole = OutsideView["holes"][number];
 
 /** The shapes lie in the bytes one kind after the other: triangles, places of
  *  the parts, corners (`svc_maps::Outside::data`). */
@@ -37,7 +44,15 @@ export function outsideOf(view: OutsideView, data: ArrayBuffer): Outside {
     spots: view.spots,
     middle: view.middle,
     radius: view.radius,
+    stands: view.stands && { at: view.stands.at, axes: axesIn(view.stands.turn.flat()) },
+    holes: view.holes,
   };
+}
+
+/** A place's hole as another frame on its body sees it. */
+export function holeIn(to: Frame, place: Frame, hole: Hole): Hole {
+  const from = into(place, to.at, [0, 0, 0]);
+  return hole.map(([x, y, z, w]) => [...inPlace(to, onBody(place, [x, y, z])), w + dot([x, y, z], from)]) as Hole;
 }
 
 // ── The marks ───────────────────────────────────────────────────────────────
@@ -123,7 +138,10 @@ export function whole(o: Pick<Outside, "middle" | "radius">, free: Free): Orbit 
 /** Past these one leaves it, or can come no closer. */
 export const OUT = 2.2;
 const CLOSE = 60;
-export const nearest = (o: Pick<Outside, "radius">): number => Math.max(CLOSE, o.radius * 0.02);
+/** A shelter is as wide as that, so one comes closer to it. */
+export const nearest = (o: Pick<Outside, "radius">): number => Math.max(Math.min(CLOSE, o.radius * 0.4), o.radius * 0.02);
+/** How far one can tilt it, degrees. */
+export const TILTS: [number, number] = [-89, 89];
 
 /** Unit vectors of the picture: right, up, and towards the camera. */
 export function axes({ yaw, pitch }: Pick<Orbit, "yaw" | "pitch">): [Vec, Vec, Vec] {
@@ -137,6 +155,24 @@ export function axes({ yaw, pitch }: Pick<Orbit, "yaw" | "pitch">): [Vec, Vec, V
 }
 /** px per metre at the distance of the middle. */
 export const scale = (o: Orbit, h: number): number => h / (2 * TAN * o.d);
+
+/** What the hologram's camera needs to know. */
+export interface Look {
+  /** m, in the place's frame. */
+  eye: Vec;
+  /** Unit vectors of the picture: right, up, and towards the camera. */
+  axes: [Vec, Vec, Vec];
+  /** A thing as wide as it is far away is this wide, px. */
+  focal: number;
+  /** Where on the canvas it looks at, px. */
+  middle: [number, number];
+  /** What is closer or farther (m) is not drawn. */
+  depth: [number, number];
+}
+export function lookOf(o: Orbit, h: number, middle: [number, number]): Look {
+  const [right, up, towards] = axes(o);
+  return { eye: o.c.map((x, i) => x + towards[i] * o.d) as Vec, axes: [right, up, towards], focal: h / (2 * TAN), middle, depth: [5, 200_000] };
+}
 
 /** Where a point is in the picture, from its middle in px, y down, and how
  *  far from the camera; `null` behind it. */
@@ -187,7 +223,7 @@ export function near(o: Orbit, at: Vec, place: Pick<Outside, "middle" | "radius"
   const side = flat > place.radius * 0.05;
   return {
     c: at,
-    d: Math.min(o.d, Math.max(600, place.radius * 0.5)),
+    d: Math.min(o.d, Math.max(Math.min(600, place.radius * 1.5), place.radius * 0.5)),
     yaw: side ? (Math.atan2(y, x) * 180) / Math.PI + 18 : o.yaw,
     pitch: side ? clamp((Math.atan2(z, flat) * 180) / Math.PI + 14, 8, 50) : o.pitch,
   };

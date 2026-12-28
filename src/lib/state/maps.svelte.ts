@@ -7,10 +7,15 @@ import { listen } from "@tauri-apps/api/event";
 import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
 import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
+import { landOf, type Land } from "$lib/maps/star/land";
+import type { Vec } from "$lib/maps/star/vec";
+import { reliefOf, type Relief } from "$lib/maps/star/relief";
 import { dataStore } from "./data.svelte";
 import { refreshPrices } from "./itemCatalog.svelte";
 
 const HELD = 4;
+/** Of fifty megabytes each. */
+const RELIEFS = 2;
 
 let _sites = $state.raw<MapSiteView[]>([]);
 /** By place, the last one asked for at the end. Raw: replaced, never edited. */
@@ -21,10 +26,25 @@ let _error = $state<{ id: string; message: string } | null>(null);
 let _from = "";
 let _req = 0;
 
-/** The place last looked at from outside; megabytes, so only that one. */
-let _outside = $state.raw<{ id: string; from: string; outside: Outside } | null>(null);
-let _outsideError = $state("");
-let _outsideReq = 0;
+/** The places last looked at from outside, the newest at the end: some
+ *  megabytes each, and one goes back and forth between neighbours. */
+let _outsides = $state.raw<{ id: string; from: string; outside: Outside }[]>([]);
+const OUTSIDES = 3;
+let _outsideErrors = $state.raw<Record<string, string>>({});
+const _outsideAsked = new Set<string>();
+
+/** The ground of the bodies looked at last, by body; `null`: it has none. */
+let _reliefs = $state.raw<[string, Relief | null][]>([]);
+/** The build they are of, and what is being read. */
+let _reliefFrom = "";
+const _reliefAsked = new Set<string>();
+
+/** The ground one looks at from close by, of one body at a time. */
+let _land = $state.raw<{ body: string; from: string; land: Land | null } | null>(null);
+/** Of which body more of it is being read, and where one is by now. */
+let _landAsked: { body: string; from: string; next: Vec | null } | null = null;
+/** Places that turned out to stand on no ground. */
+let _floats = $state.raw<ReadonlySet<string>>(new Set());
 
 let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
@@ -63,10 +83,15 @@ export const mapStore = {
   place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,
   /** What there is at a place, by UEX; null where UEX has nothing. */
   about: (n: Node): StarServicesView | null => _about.get(n.id) ?? null,
-  outside: (id: string): Outside | null => (_outside?.id === id ? _outside.outside : null),
-  get outsideError() {
-    return _outsideError;
-  },
+  outside: (id: string): Outside | null => _outsides.find((o) => o.id === id)?.outside ?? null,
+  /** A body's ground; `undefined` until it is read, `null` without any. */
+  relief: (id: string): Relief | null | undefined => _reliefs.find(([k]) => k === id)?.[1],
+  /** The ground close by, of a body; `undefined` until it is read, `null`
+   *  for one without any. */
+  land: (body: string): Land | null | undefined => (_land?.body === body ? _land.land : undefined),
+  floats: (place: string): boolean => _floats.has(place),
+  /** Why a place could not be read from outside; empty without a reason. */
+  outsideError: (id: string): string => _outsideErrors[id] ?? "",
   /** The place being read right now. */
   get loading() {
     return _loading;
@@ -167,19 +192,83 @@ export async function loadMap(channel: string, id: string): Promise<void> {
  *  time in a build this takes some seconds, like a floor plan. */
 export async function loadOutside(channel: string, id: string): Promise<void> {
   const from = buildOf(channel);
-  const mine = ++_outsideReq;
-  _outsideError = "";
-  if (_outside?.id === id && _outside.from === from) return;
-  _outside = null;
+  const asked = `${from}|${id}`;
+  if (_outsideErrors[id]) _outsideErrors = { ..._outsideErrors, [id]: "" };
+  if (_outsides.some((o) => o.from !== from)) _outsides = _outsides.filter((o) => o.from === from);
+  const held = _outsides.find((o) => o.id === id);
+  if (held) {
+    if (_outsides.at(-1) !== held) _outsides = [..._outsides.filter((o) => o !== held), held];
+    return;
+  }
+  if (_outsideAsked.has(asked)) return;
+  _outsideAsked.add(asked);
   // What lies where first: it is what reads the game files, once.
   const view = await commands.mapOutside(channel, id);
-  if (mine !== _outsideReq) return;
   const data = view.status === "ok" ? await commands.mapOutsideData(channel, id) : view;
-  if (mine !== _outsideReq) return;
+  _outsideAsked.delete(asked);
+  // Another build's is of no use.
+  if (from !== buildOf(channel)) return;
   if (view.status === "error" || data.status === "error") {
-    _outsideError = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
+    const message = view.status === "error" ? view.error.message : data.status === "error" ? data.error.message : "";
+    _outsideErrors = { ..._outsideErrors, [id]: message };
     return;
   }
   // Raw bytes, whatever the generated type says (`RawBytes`).
-  _outside = { id, from, outside: outsideOf(view.data, data.data as unknown as ArrayBuffer) };
+  const outside = outsideOf(view.data, data.data as unknown as ArrayBuffer);
+  _outsides = [..._outsides, { id, from, outside }].slice(-OUTSIDES);
+  if (!view.data.stands) _floats = new Set([..._floats, id]);
+}
+
+/** Read the ground of a planet or moon, unless it is held. The first time in
+ *  a build this takes some seconds; the globe shows a stand-in meanwhile, and
+ *  keeps it if the ground cannot be read. */
+export async function loadRelief(channel: string, id: string): Promise<void> {
+  const from = buildOf(channel);
+  if (from !== _reliefFrom) {
+    _reliefFrom = from;
+    _reliefs = [];
+    _land = null;
+    _reliefAsked.clear();
+  }
+  const held = _reliefs.find(([k]) => k === id);
+  if (held) {
+    _reliefs = [..._reliefs.filter((r) => r !== held), held];
+    return;
+  }
+  if (_reliefAsked.has(id)) return;
+  _reliefAsked.add(id);
+  const result = await commands.mapRelief(channel, id);
+  if (from !== _reliefFrom) return;
+  _reliefAsked.delete(id);
+  if (result.status === "error") console.warn(`no ground for ${id}: ${result.error.message}`);
+  // Raw bytes, whatever the generated type says (`RawBytes`).
+  const relief = result.status === "ok" ? reliefOf(result.data as unknown as ArrayBuffer) : null;
+  _reliefs = [..._reliefs, [id, relief] as [string, Relief | null]].slice(-RELIEFS);
+}
+
+/** Read the ground around a point of a body (m from its middle). One read
+ *  at a time: the last point asked for meanwhile is next. The first one of a
+ *  body takes a second or two, the others a part of one. */
+export async function loadLand(channel: string, body: string, at: Vec): Promise<void> {
+  const from = buildOf(channel);
+  if (_landAsked?.body === body && _landAsked.from === from) return void (_landAsked.next = at);
+  const asked = (_landAsked = { body, from, next: at as Vec | null });
+  while (asked.next && asked === _landAsked) {
+    const to = asked.next;
+    asked.next = null;
+    const result = await commands.mapLand(channel, body, to);
+    if (asked !== _landAsked) return;
+    if (result.status === "error") {
+      console.warn(`no ground of ${body}: ${result.error.message}`);
+      if (_land?.body !== body) _land = { body, from, land: null };
+      break;
+    }
+    // Raw bytes, whatever the generated type says (`RawBytes`).
+    _land = { body, from, land: landOf(result.data as unknown as ArrayBuffer) };
+  }
+  _landAsked = null;
+}
+/** The map is closed: what Rust holds of the ground can go. */
+export function leaveMap(): void {
+  void commands.mapLeave();
 }

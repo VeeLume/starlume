@@ -7,7 +7,7 @@
 
 import type { OutpostKind } from "$lib/bindings";
 import { MARKERS, gm, isBody, isMoon, nextTo, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
-import { EYE, drawnSize, trueSize, turner, type View } from "./camera";
+import { EYE, NEAR, drawnSize, inSight, rimOf, seenFrom, trueSize, turner, type View } from "./camera";
 import { rocksOf } from "./glyphs";
 import type { Mark } from "./layers";
 import { add, len, lerp, ramp, sub, unit, type Vec } from "./vec";
@@ -77,6 +77,9 @@ export interface Scene {
   labels: Label[];
   /** Into the picture, px. */
   project: (p: Vec) => Spot;
+  /** The body seen as a globe. */
+  globe: Node | null;
+  down: Down | null;
   /** Where a node is drawn, Gm: pushed out where its body's symbol is. */
   place: (n: Node) => Vec;
   /** 1 while the system is seen from far, 0 at a planet; and the reverse. */
@@ -89,6 +92,8 @@ export interface Scene {
   /** From a station to the ground below it. */
   drops: Line[];
   legs: Line[];
+  /** The ways one went before. */
+  trail: Line[];
 }
 
 export interface Wish {
@@ -106,6 +111,8 @@ export interface Wish {
   keep: Set<string> | null;
   marks: Map<string, Mark[]>;
   legs: [Node, Node][];
+  /** The ways one went before: lines without a direction. */
+  went?: [Node, Node][];
   /** Panels names keep clear of. */
   blocked: Box[];
   /** Where what is farther out waits. */
@@ -115,6 +122,15 @@ export interface Wish {
   sides?: Map<string, Side>;
   /** The same for the tags. */
   corners?: Map<string, Corner>;
+  /** Down at a place of this body: how much the mark of the place itself
+   *  still shows, and what else there is. */
+  down?: Down | null;
+}
+export interface Down {
+  id: string;
+  body: Node;
+  own: number;
+  others: number;
 }
 
 /** A globe: big enough for its ground, its grid and what stands on it. */
@@ -136,7 +152,7 @@ export function sceneOf(o: Wish): Scene {
   const project = (p: Vec): Spot => {
     const v = turn(sub(p, view.c));
     const z = v[2] * s;
-    const k = EYE / (EYE + Math.max(z, -EYE * 0.6));
+    const k = EYE / (EYE + Math.max(z, -NEAR));
     return { x: cx + v[0] * s * k, y: cy - v[1] * s * k, z };
   };
   const inside = (q: Spot, m: number) => q.x > -m && q.x < w + m && q.y > -m && q.y < h + m;
@@ -157,7 +173,9 @@ export function sceneOf(o: Wish): Scene {
   };
 
   // ── Who is in the picture ─────────────────────────────────────────────────
+  const down = o.down ?? null;
   const globe =
+    down?.body ??
     system.bodies.find((b) => {
       if (drawnSize(b, s) <= GLOBE) return false;
       const q = project(place(b));
@@ -176,24 +194,35 @@ export function sceneOf(o: Wish): Scene {
     return close;
   };
 
+  const axes = seenFrom(view);
+  /** A body's edge as it is seen. */
+  const rim = (b: Node) => {
+    const e = rimOf(axes(place(b)), drawnSize(b, s));
+    return { x: cx + e.x, y: cy - e.y, r: e.r };
+  };
+
   const seen = new Map<string, Dot>();
   for (const n of system.nodes.values()) {
     const host = n.up ? system.nodes.get(n.up)! : null;
-    let alpha = presence(n, host);
+    let alpha = presence(n, host) * (!down || n === down.body ? 1 : n.id === down.id ? down.own : down.others);
     if (alpha < 0.04) continue;
     const body = isBody(n);
     const q = project(place(n));
     if (!inside(q, body ? drawnSize(n, s) + 20 : n.kind === "gateway" ? 600 : 10)) continue;
     // Another body far in front or behind has no place in a close view, and
     // close to the ground only what belongs to it.
-    if (body && (q.z > EYE * 2 || q.z < -EYE * 0.9)) continue;
+    if (body && n !== down?.body && (q.z > EYE * 2 || q.z < -EYE * 0.9)) continue;
     if (globe && !body && n.up !== globe.id) continue;
     if (host) {
       const p = project(place(host));
-      const r = drawnSize(host, s);
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      const big = drawnSize(host, s) > GLOBE;
+      const { x, y, r } = big ? rim(host) : { ...p, r: drawnSize(host, s) };
+      const d = Math.hypot(q.x - x, q.y - y);
       const ground = n.kind === "outpost" || n.kind === "city";
-      if (q.z > p.z + (ground ? 0 : 1) && d < r && (r > GLOBE || n.kind === "outpost")) continue;
+      if (big && ground) {
+        const ball = axes(place(host));
+        if (!inSight(ball, sub(axes(place(n)), ball))) continue;
+      } else if (q.z > p.z + (ground ? 0 : 1) && d < r && (big || n.kind === "outpost")) continue;
       if (n.kind === "outpost") alpha *= 1 - 0.6 * ramp(d / r, 0.9, 1);
     }
     seen.set(n.id, { ...q, node: n, alpha, r: body ? drawnSize(n, s) : 0 });
@@ -244,7 +273,7 @@ export function sceneOf(o: Wish): Scene {
     const heaps: { x: number; y: number; dots: Dot[] }[] = [];
     for (const q of [...seen.values()].filter((q) => q.node.kind === kind).sort(order)) {
       // A trip's stops stay apart; other marks add up on the heap.
-      if (sel === q.node.id || o.marks.get(q.node.id)?.some((m) => m.stop)) continue;
+      if (sel === q.node.id || down?.id === q.node.id || o.marks.get(q.node.id)?.some((m) => m.stop)) continue;
       const heap = heaps.find((c) => c.dots[0].node.up === q.node.up && Math.hypot(c.x - q.x, c.y - q.y) < within);
       if (!heap) {
         heaps.push({ x: q.x, y: q.y, dots: [q] });
@@ -335,11 +364,12 @@ export function sceneOf(o: Wish): Scene {
   if (globe) {
     const q = seen.get(globe.id);
     const c = place(globe);
-    if (q) {
+    const edge = rim(globe);
+    if (q && (down?.others ?? 1) > 0.9) {
       MARKERS.forEach((m, i) => {
         const p = project(add(c, m, (globe.radius / 1e6) * 1.428));
         const behind = p.z > q.z;
-        if (!inside(p, -14) || (behind && Math.hypot(p.x - q.x, p.y - q.y) < q.r + 8)) return;
+        if (!inside(p, -14) || (behind && Math.hypot(p.x - edge.x, p.y - edge.y) < edge.r + 8)) return;
         const id = `OM-${i + 1}`;
         const node: Node = { ...globe, id, name: id, kind: "marker", up: globe.id, off: m, radius: 0, maps: [] };
         seen.set(id, { ...p, node, alpha: behind ? 0.45 : 0.9, r: 0 });
@@ -365,15 +395,19 @@ export function sceneOf(o: Wish): Scene {
     }
     return null;
   };
-  const legs: Line[] = [];
-  for (const [a, b] of o.legs) {
+  const wayOf = (a: Node, b: Node): Line[] => {
     const [p, q] = [stands(a), stands(b)];
-    if (!p || !q || p === q) continue;
+    if (!p || !q || p === q) return [];
     const d = Math.hypot(q.x - p.x, q.y - p.y);
-    if (d < p.r + q.r + 26) continue;
+    if (d < p.r + q.r + 26) return [];
     const [ux, uy] = [(q.x - p.x) / d, (q.y - p.y) / d];
-    legs.push([p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]);
-  }
+    return [[p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]];
+  };
+  const legs = o.legs.flatMap(([a, b]) => wayOf(a, b));
+  // Flown there and back is one line. On a globe the flown ways are there
+  // themselves.
+  const pairs = new Map((globe ? [] : (o.went ?? [])).map(([a, b]): [string, [Node, Node]] => (a.id < b.id ? [`${a.id}|${b.id}`, [a, b]] : [`${b.id}|${a.id}`, [b, a]])));
+  const trail = [...pairs.values()].flatMap(([a, b]) => wayOf(a, b));
   const marks = new Map<string, (Mark & { of: Node })[]>();
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
@@ -381,7 +415,9 @@ export function sceneOf(o: Wish): Scene {
     // On a globe, what is behind or around it has no spot to show at; only a
     // trip still says there is a stop.
     if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
-    if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
+    // That one was on the body whose globe this is, its places say better.
+    const here = n === globe ? list.filter((m) => m.layer !== "trail") : list;
+    if (n && q && here.length) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...here.map((m) => ({ ...m, of: n }))]);
   }
 
   const dots = [...seen.values()];
@@ -390,7 +426,7 @@ export function sceneOf(o: Wish): Scene {
     const wide = q.out && q.out.to[0] > 0.6 && widthOf(tagsOf(marks.get(q.node.id) ?? []));
     if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
-  const scene = { system, view, w, h, project, place, far, close, docks, lifts, drops, legs };
+  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, trail };
   const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
 }

@@ -105,6 +105,16 @@ pub enum LogEventKind {
         /// beacon's ends in its entity id.
         destination: String,
     },
+    /// The player came into another area: a system, a body, a station, an
+    /// outpost, a clinic. Logged on every change, without opening anything.
+    /// The ids are a checksum of the star map entry's GUID
+    /// (`svc_data::area_id`).
+    AreaChanged {
+        /// `0` is no area the game knows.
+        area: u32,
+        /// The station or city it belongs to, `0` for none.
+        landing: u32,
+    },
     /// A route was calculated to `destination`. Logged with every
     /// [`QuantumTargetSelected`](Self::QuantumTargetSelected) (and again
     /// when the route is recalculated under way).

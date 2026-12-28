@@ -50,7 +50,9 @@ pub mod catalog;
 pub mod cooked;
 pub mod craft;
 pub mod crafting;
+pub mod display;
 pub mod hud;
+pub mod lands;
 pub mod legality;
 pub mod loot;
 pub mod loot_names;
@@ -63,6 +65,7 @@ pub mod names;
 pub mod outsides;
 pub mod quality;
 pub mod refining;
+pub mod reliefs;
 pub mod ships;
 pub mod star_map;
 pub mod weapons;
@@ -221,8 +224,14 @@ pub struct DataService {
     /// `(build key, star map entry) → its outside`: megabytes, so only the
     /// last one looked at.
     outside: Mutex<Option<outsides::Held>>,
-    /// Held while a map or an outside is built: one place at a time.
+    /// Held while a map, an outside or a relief is built: one at a time.
     map_build: Mutex<()>,
+    /// The ground of the planet or moon looked at.
+    terrain: Mutex<Option<lands::Held>>,
+    /// The ground someone flies over: theirs to hold and to drop.
+    terrain_lent: Mutex<Option<lands::Lent>>,
+    /// Held while one is read.
+    terrain_read: Mutex<()>,
     /// `build key → parse lock` — the single-flight guard behind
     /// [`Self::load`]. Concurrent loads of one build (two channels on the
     /// same changelist included) serialize on this and the losers pick up
@@ -250,6 +259,9 @@ impl DataService {
             maps: Mutex::new(HashMap::new()),
             outside: Mutex::new(None),
             map_build: Mutex::new(()),
+            terrain: Mutex::new(None),
+            terrain_lent: Mutex::new(None),
+            terrain_read: Mutex::new(()),
             parse_locks: Mutex::new(HashMap::new()),
             loading: Mutex::new(HashSet::new()),
         }
@@ -446,6 +458,7 @@ impl DataService {
         self.mission_ships.lock().unwrap().clear();
         self.maps.lock().unwrap().clear();
         *self.outside.lock().unwrap() = None;
+        self.leave_terrain();
         let mut loaded = self.loaded.lock().unwrap();
         if !loaded.is_empty() {
             tracing::debug!(builds = loaded.len(), "evicting cooked data");

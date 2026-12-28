@@ -118,6 +118,11 @@ pub struct AppSettings {
     /// `launcher_open` start the launcher with the variable the game needs;
     /// the permanent variable install is its own explicit action.
     pub telemetry_enabled: bool,
+    /// Read the ship's position off the game's own display (`r_DisplayInfo`
+    /// in its console) while one flies: the window's top right corner, about
+    /// once a second (`nav_display.rs`). Goes with `telemetry_enabled`.
+    /// Default OFF. Nothing of the picture is kept or sent.
+    pub nav_display: bool,
     /// Follow the game's `Game.log` for what happens in a session (shard,
     /// location, missions, purchases, refinery orders). Default OFF, opt-in
     /// (as Hearth's log sensor was). A local file read, not a network call:
@@ -153,10 +158,22 @@ pub struct AppSettings {
     pub overlay_keep_beside: bool,
     /// The mining layer's plates and what they show.
     pub overlay_mining: crate::overlay_mining::OverlayMiningSettings,
+    /// What the navigation layer's plate shows.
+    pub overlay_nav: crate::overlay_nav::OverlayNavSettings,
+    /// When the thirst and hunger layer shows.
+    pub overlay_needs: crate::overlay_needs::OverlayNeedsSettings,
+    /// The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
+    /// not with the overlay.
+    pub pull_up: crate::pull_up::PullUpSettings,
+    /// The spoken "No air" (`no_air.rs`), likewise. Its sign is the
+    /// overlay's layer `"air"`.
+    pub no_air: crate::no_air::NoAirSettings,
     /// Dev builds only: show the overlay always, or over another program,
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
-    /// The overlay's layers that are on, by id (`"mining"`). Default: all.
+    /// The overlay's layers that are on, by id (`"mining"`, `"nav"`,
+    /// `"needs"`, `"air"`).
+    /// Default: mining.
     #[serde(default = "default_overlay_layers")]
     pub overlay_layers: Vec<String>,
 }
@@ -251,6 +268,7 @@ impl Default for AppSettings {
             guide_seen: None,
             ship_holo: true,
             telemetry_enabled: false,
+            nav_display: false,
             gamelog_enabled: false,
             session_capture: false,
             session_capture_budget_mb: default_capture_budget(),
@@ -260,6 +278,10 @@ impl Default for AppSettings {
             overlay_enabled: false,
             overlay_keep_beside: true,
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
+            overlay_nav: crate::overlay_nav::OverlayNavSettings::default(),
+            overlay_needs: crate::overlay_needs::OverlayNeedsSettings::default(),
+            pull_up: crate::pull_up::PullUpSettings::default(),
+            no_air: crate::no_air::NoAirSettings::default(),
             overlay_debug: crate::overlay::OverlayDebug::default(),
             overlay_layers: default_overlay_layers(),
         }
@@ -433,6 +455,9 @@ pub(crate) fn update_settings(
     crate::scfriends::nudge();
     // Start or stop the telemetry reader with its opt-in.
     crate::telemetry::sync(&app);
+    crate::nav_display::sync(&app);
+    crate::pull_up::sync(&app);
+    crate::no_air::sync(&app);
     // Start or stop the Game.log watcher with its opt-in.
     crate::gamelog::sync(&app);
     // After both: the session log lets go of what it holds when its module

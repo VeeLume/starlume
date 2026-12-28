@@ -46,6 +46,22 @@ fn record_key(name: &str) -> String {
     name.rsplit('.').next().unwrap_or(name).to_ascii_lowercase()
 }
 
+/// The number the game's log gives an area one comes into: the CRC-32C of its
+/// star map entry's GUID, taken as two little-endian halves.
+pub fn area_id(guid: &Guid) -> u32 {
+    let hex: Vec<u8> = (guid.to_string().bytes())
+        .filter_map(|c| (c as char).to_digit(16))
+        .map(|d| d as u8)
+        .collect();
+    let bytes: Vec<u8> = hex.chunks(2).map(|d| d[0] << 4 | d[1]).collect();
+    let (first, second) = bytes.split_at(8);
+    !(first.iter().rev().chain(second.iter().rev())).fold(!0u32, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| {
+            (c >> 1) ^ (0x82F6_3B78 & (c & 1).wrapping_neg())
+        })
+    })
+}
+
 /// The places of one cook by record name. Built per batch of lookups (one
 /// walk over the locations), not kept: a session names a handful of places
 /// a few times an hour.
@@ -55,6 +71,11 @@ pub struct PlaceNames<'a> {
 }
 
 impl<'a> PlaceNames<'a> {
+    /// Every place's record name in small letters, and its record.
+    pub(crate) fn records(&self) -> impl Iterator<Item = (&str, Guid)> {
+        (self.by_record.iter()).map(|(name, location)| (name.as_str(), location.guid))
+    }
+
     /// The record behind `internal`, named or not.
     pub fn guid(&self, internal: &str) -> Option<Guid> {
         Some(self.by_record.get(&internal.to_ascii_lowercase())?.guid)
@@ -197,6 +218,7 @@ mod tests {
             jurisdiction: None,
             quantum: None,
             amenities: Vec::new(),
+            star_map_material: None,
         }
     }
 
@@ -334,5 +356,13 @@ mod tests {
             None
         );
         assert_eq!(empty.resource_name("not a guid"), None);
+    }
+
+    #[test]
+    fn the_logs_number_of_an_area() {
+        let levski = "468d4102-a210-47b5-8bc3-084f791a173c".parse().unwrap();
+        assert_eq!(area_id(&levski), 3_723_364_946);
+        let gateway = "a66119fa-6d93-4e56-bcd1-c9bd2c50beb7".parse().unwrap();
+        assert_eq!(area_id(&gateway), 3_978_634_644);
     }
 }

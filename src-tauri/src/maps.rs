@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use svc_maps::{Outside, OutsideShape, OutsideSpot, PlaceMap, StarMap};
+use svc_maps::{Outside, OutsideShape, OutsideSpot, PlaceMap, Stands, StarMap};
 use svc_uex::Service;
 use tauri::{AppHandle, Manager};
 
@@ -86,6 +86,10 @@ pub struct OutsideView {
     pub spots: Vec<OutsideSpot>,
     pub middle: [f32; 3],
     pub radius: f32,
+    /// Where on a planet or moon, if it stands on the ground of one.
+    pub stands: Option<Stands>,
+    /// Where the ground around it is open ([`Outside::holes`]).
+    pub holes: Vec<[[f32; 4]; 3]>,
 }
 
 /// What a star map entry (`place`) looks like from outside. The first look at
@@ -104,6 +108,8 @@ pub(crate) async fn map_outside(
         spots: outside.spots.clone(),
         middle: outside.middle,
         radius: outside.radius,
+        stands: outside.stands.clone(),
+        holes: outside.holes.clone(),
     })
 }
 
@@ -142,21 +148,98 @@ async fn outside_of(
             return Ok(held);
         }
         let map = cooked.star_map().map;
-        let entry = (map.systems.into_iter())
-            .flat_map(|s| s.places)
-            .find(|p| p.id == place);
-        let (name, maps) = entry.map_or((place.clone(), vec![]), |p| (p.name, p.maps));
+        let places = || map.systems.iter().flat_map(|s| &s.places);
+        let entry = places().find(|p| p.id == place);
+        let name = entry.map_or(&place, |p| &p.name);
+        let maps = entry.map_or(&[][..], |p| &p.maps);
+        let all: Vec<String> = (places().filter(|p| p.outside))
+            .map(|p| p.id.clone())
+            .collect();
         let _activity = Activity::start(
             &app,
             ActivityKind::Map,
             Some(&install.channel_key),
             format!("Reading {name}"),
         );
-        data.build_outside(&install, &place, &maps)
+        data.build_outside(&install, &place, maps, &all, cooked.ships.travel.bodies())
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))??;
     Ok(outside)
+}
+
+/// How high the ground of a planet or moon is all around it
+/// ([`Relief::packed`](svc_maps::Relief::packed)); no bytes for one without
+/// ground. `body` is its star map entry. The first look at one in a build
+/// reads the game files for some seconds, shown as an activity.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_relief(
+    app: AppHandle,
+    channel: String,
+    body: String,
+) -> Result<RawBytes, AppError> {
+    let install = install_for(&app, &channel).await?;
+    let data = app.state::<AppState>().data.clone();
+    let cooked = cooked_for(&app, &channel).await?;
+    let relief = tauri::async_runtime::spawn_blocking(move || {
+        let Some(of) = cooked.star_body(&body) else {
+            return Ok(None);
+        };
+        if let Some(held) = data.relief(&install, of) {
+            return Ok(held);
+        }
+        let map = cooked.star_map().map;
+        let name = (map.systems.into_iter())
+            .flat_map(|s| s.bodies)
+            .find(|b| b.id == body)
+            .map_or(body, |b| b.name);
+        let _activity = Activity::start(
+            &app,
+            ActivityKind::Map,
+            Some(&install.channel_key),
+            format!("Reading the ground of {name}"),
+        );
+        data.build_relief(&install, of)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(RawBytes(relief.map_or_else(Vec::new, |r| r.packed())))
+}
+
+/// The ground around the point of a body straight above or below `at` (m from
+/// its middle, in its frame), as [`Land::packed`](svc_maps::Land::packed); no
+/// bytes for a body without ground. `body` is its star map entry. A second or
+/// two for the first point of a body, a part of one for the next: its ground
+/// is held until [`map_leave`].
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn map_land(
+    app: AppHandle,
+    channel: String,
+    body: String,
+    at: [f64; 3],
+) -> Result<RawBytes, AppError> {
+    let install = install_for(&app, &channel).await?;
+    let data = app.state::<AppState>().data.clone();
+    let cooked = cooked_for(&app, &channel).await?;
+    let land = tauri::async_runtime::spawn_blocking(move || {
+        (cooked.star_body(&body))
+            .map(|of| data.land(&install, of, at))
+            .transpose()
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(RawBytes(
+        land.flatten().map_or_else(Vec::new, |l| l.packed()),
+    ))
+}
+
+/// The map is closed: the ground it held is let go of.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn map_leave(app: AppHandle) {
+    app.state::<AppState>().data.leave_terrain();
 }
 
 /// Every body and place of every system.

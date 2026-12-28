@@ -59,6 +59,7 @@ fn parse_body(rest: &str) -> Option<LogEventKind> {
         return match tag {
             "SHUDEvent_OnNotification" => notification(body),
             "RequestLocationInventory" => location_inventory(body),
+            "Update Inventory Location" => area_changed(body),
             "ObjectiveUpserted" => objective_upserted(body),
             "CLocalMissionPhaseMarker::CreateMarker" => mission_marker(body),
             "EndMission" => mission_ended(body),
@@ -221,6 +222,20 @@ fn session_ended(body: &str) -> Option<LogEventKind> {
 fn location_inventory(body: &str) -> Option<LogEventKind> {
     Some(LogEventKind::LocationInventoryRequested {
         location: owned(bracket(body, "Location[")?)?,
+    })
+}
+
+/// ```text
+/// <…> [Notice] <Update Inventory Location> Player [VeeLume] is changing location. Landing [3723364946] -> [0]. Location [3723364946] -> [2627827560]. Pending [0] [Team_CoreGameplayFeatures][Inventory]
+/// ```
+fn area_changed(body: &str) -> Option<LogEventKind> {
+    let to = |of: &str| -> Option<u32> {
+        let rest = &body[body.find(of)? + of.len()..];
+        bracket(rest, "] -> [")?.parse().ok()
+    };
+    Some(LogEventKind::AreaChanged {
+        area: to(" Location [")?,
+        landing: to(" Landing [")?,
     })
 }
 
@@ -942,6 +957,18 @@ mod tests {
             kind(line),
             Some(LogEventKind::LocationInventoryRequested {
                 location: "Nyx_Levski".into()
+            })
+        );
+    }
+
+    #[test]
+    fn another_area() {
+        let line = r#"<2026-12-20T22:39:23.368Z> [Notice] <Update Inventory Location> Player [VeeLume] is changing location. Landing [3723364946] -> [0]. Location [3723364946] -> [2627827560]. Pending [0] [Team_CoreGameplayFeatures][Inventory]"#;
+        assert_eq!(
+            kind(line),
+            Some(LogEventKind::AreaChanged {
+                area: 2_627_827_560,
+                landing: 0
             })
         );
     }

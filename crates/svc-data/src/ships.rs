@@ -33,6 +33,7 @@ pub use sc_holotable::asset::generated::{
 pub use sc_holotable::items::{Item, ItemClass, Items};
 pub use sc_holotable::locations::{JumpLink, QuantumTravel, Waypoint, Waypoints};
 pub use sc_holotable::ship_components::*;
+pub use sc_holotable::surface::AirDensity;
 pub use sc_holotable::travel::{HopKind, Plan as TravelPlan, Route, StopId, Tour, Travel, Visit};
 pub use sc_holotable::vehicles::*;
 pub use sc_holotable::visuals::{Palettes, Scene, Visuals};
@@ -96,6 +97,10 @@ pub struct ShipsIndex {
     /// Plans orders its trips on it. Empty without the p4k.
     #[serde(default)]
     pub travel: Travel,
+    /// How dense the air of each of its planets and moons is by height, by
+    /// the body's GUID; those without air are missing. Empty without the p4k.
+    #[serde(default)]
+    pub air: HashMap<Guid, AirDensity>,
 }
 
 /// What the ship holo assembles a vehicle from, with any loadout. Kept out
@@ -236,7 +241,7 @@ pub(crate) fn build_ships(
         .filter_map(|(g, _)| Some((*g, healths.get(g)?.health)))
         .filter(|(_, hp)| *hp > 0.0)
         .collect();
-    let (waypoints, travel) = assets
+    let (waypoints, travel, air) = assets
         .and_then(|a| {
             use sc_holotable::locations::{
                 Bodies, JumpLinks, Locations, ObjectContainers, Universe,
@@ -254,13 +259,15 @@ pub(crate) fn build_ships(
                 .inspect_err(|e| tracing::warn!("no jump links for travel: {e}"))
                 .unwrap_or_default();
             let travel = Travel::build(datacore, &waypoints, &bodies, &links);
-            Some((waypoints, travel))
+            let air = air_of(a, datacore, &bodies);
+            Some((waypoints, travel, air))
         })
         .unwrap_or_default();
     ShipsIndex {
         door_health,
         waypoints,
         travel,
+        air,
         profiles: ResourceProfiles::build(datacore),
         network: NetworkParams::build(datacore),
         components: ShipComponents::build(datacore, items),
@@ -272,6 +279,36 @@ pub(crate) fn build_ships(
         frames,
         interiors,
     }
+}
+
+/// The air of every body that has some.
+fn air_of(
+    assets: &AssetSource,
+    datacore: &Datacore,
+    bodies: &sc_holotable::locations::Bodies,
+) -> HashMap<Guid, AirDensity> {
+    let start = std::time::Instant::now();
+    let ecosystems = match sc_holotable::surface::Ecosystems::build(assets) {
+        Ok(ecosystems) => ecosystems,
+        Err(e) => {
+            tracing::warn!("no air of planets and moons: {e}");
+            return HashMap::new();
+        }
+    };
+    let air: HashMap<_, _> = (bodies.iter())
+        .filter_map(|(guid, body)| {
+            let air = AirDensity::read(assets, datacore.records(), &ecosystems, body);
+            air.inspect_err(|e| tracing::warn!(body = body.short_id(), "no air: {e}"))
+                .ok()?
+                .map(|air| (*guid, air))
+        })
+        .collect();
+    tracing::info!(
+        bodies = air.len(),
+        elapsed_ms = start.elapsed().as_millis(),
+        "read the air of planets and moons"
+    );
+    air
 }
 
 impl ShipsIndex {

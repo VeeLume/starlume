@@ -170,6 +170,9 @@ pub fn run() {
             // The game's local telemetry stream: starts its reader only when
             // the opt-in is on (loopback; waits for the game, no gate).
             crate::telemetry::sync(app.handle());
+            crate::nav_display::sync(app.handle());
+            crate::pull_up::sync(app.handle());
+            crate::no_air::sync(app.handle());
 
             // Watch installs for settled build changes (30s stat-only poll)
             // → InstallChanged on the bus → cache invalidation + re-warm.
@@ -179,6 +182,8 @@ pub fn run() {
             // is on (a stat per install every 5 s while the game is closed)
             // → GameSession / GameLog on the bus.
             crate::gamelog::sync(app.handle());
+            #[cfg(debug_assertions)]
+            crate::nav::replay(app.handle());
 
             // The overlay over the game: with its switch on, follows the
             // foreground (a WinEvent hook, no poll) and opens only over SC.

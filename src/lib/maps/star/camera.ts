@@ -2,7 +2,7 @@
 // middle of the free part of the picture, `s` pixels per Gm.
 
 import { isMoon, type Node, type System } from "./atlas";
-import { RAD, add, clamp, len, lerp, middleOf, ramp, sub, turnBetween, type Vec } from "./vec";
+import { RAD, add, clamp, dot, len, lerp, middleOf, ramp, sub, turnBetween, type Vec } from "./vec";
 
 export interface View {
   c: Vec;
@@ -10,6 +10,8 @@ export interface View {
   /** Degrees; pitch 90 looks straight down. */
   yaw: number;
   pitch: number;
+  /** Turned in the picture's own plane; only down at a place (stand.ts). */
+  roll?: number;
 }
 /** The part of the picture that nothing covers, px. */
 export interface Size {
@@ -19,18 +21,29 @@ export interface Size {
 
 /** How far the eye stands back, px: a light perspective. */
 export const EYE = 2600;
+/** What comes closer to the eye than this is not magnified further, px. */
+export const NEAR = EYE * 0.6;
 /** Every map opens turned the same way, so a place is where you last saw it. */
 const OPEN = { yaw: -30, pitch: 52 };
 
+type Turn = Pick<View, "yaw" | "pitch" | "roll">;
 /** Into the camera's axes: right, up, away. */
-export function turner(v: Pick<View, "yaw" | "pitch">): (p: Vec) => Vec {
+export function turner(v: Turn): (p: Vec) => Vec {
   const [a, b] = [Math.cos(v.yaw * RAD), Math.sin(v.yaw * RAD)];
   const [sp, cp] = [Math.sin(v.pitch * RAD), Math.cos(v.pitch * RAD)];
+  const [cr, sr] = [Math.cos((v.roll ?? 0) * RAD), Math.sin((v.roll ?? 0) * RAD)];
   return (p) => {
     const x = p[0] * a - p[1] * b;
     const y = p[0] * b + p[1] * a;
-    return [x, y * sp + p[2] * cp, y * cp - p[2] * sp];
+    const up = y * sp + p[2] * cp;
+    return [x * cr + up * sr, up * cr - x * sr, y * cp - p[2] * sp];
   };
+}
+/** Those axes themselves. */
+export function axesOf(v: Turn): [Vec, Vec, Vec] {
+  const turn = turner(v);
+  const [x, y, z] = [turn([1, 0, 0]), turn([0, 1, 0]), turn([0, 0, 1])];
+  return [0, 1, 2].map((i): Vec => [x[i], y[i], z[i]]) as [Vec, Vec, Vec];
 }
 
 /** A body's symbol, px: small ones stay visible, big ones stay apart. */
@@ -43,6 +56,28 @@ function symbol(b: Node, s: number): number {
 /** Its true size, px. */
 export const trueSize = (b: Node, s: number): number => (b.radius / 1e6) * s;
 export const drawnSize = (b: Node, s: number): number => Math.max(symbol(b, s), trueSize(b, s));
+
+/** The camera's axes, px: right, up, away, from what it looks at. */
+export function seenFrom(v: View): (p: Vec) => Vec {
+  const turn = turner(v);
+  return (p) => {
+    const q = turn(sub(p, v.c));
+    return [q[0] * v.s, q[1] * v.s, q[2] * v.s];
+  };
+}
+/** The edge of a ball in the picture, from its middle (y up, px). Close by
+ *  one sees less than half of it, and that larger. */
+export function rimOf(ball: Vec, r: number): { x: number; y: number; r: number } {
+  const deep = Math.max(EYE + ball[2], EYE * 0.1);
+  const w = Math.max(deep * deep - r * r, deep * deep * 0.3);
+  const k = (EYE * deep) / w;
+  return { x: ball[0] * k, y: ball[1] * k, r: (EYE * r) / Math.sqrt(w) };
+}
+/** Whether a spot on a ball is on the side one sees; both in the camera's
+ *  axes, the spot from the ball's middle. What is as close as NEAR is seen
+ *  straight on, and on a large screen a ball can reach past the eye. */
+export const inSight = (ball: Vec, spot: Vec): boolean =>
+  ball[2] + spot[2] < -NEAR ? spot[2] < 0 : -dot(spot, add(ball, spot)) - spot[2] * EYE > 0;
 
 /** The spot of the system's plane under a point of the picture, counted from
  *  the middle (x right, y up, px). Dragging and zooming hold on to it. */
@@ -89,6 +124,20 @@ export function settled(v: View, was: number, open: number): View {
 /** A system zooms out to this part of the view that shows all of it. */
 export const LEAST = 0.7;
 
+/** A globe turned by dragging (px) about its own middle, wherever that is in
+ *  the picture: close to it slower, or the ground would run away. */
+export function rolled(v: View, dx: number, dy: number, body: { pos: Vec; radius: number }): View {
+  const r = body.radius / 1e6;
+  const [right, up, away] = axesOf(v);
+  const off = sub(v.c, body.pos);
+  const own = [dot(off, right), dot(off, up), dot(off, away)];
+  // The ground in the middle goes a bit faster than the cursor.
+  const high = Math.max(EYE / v.s - own[2] - r, 0);
+  const k = Math.min(0.3, (1.3 * high) / EYE / r / RAD);
+  const to = { ...v, yaw: v.yaw + dx * k, pitch: clamp(v.pitch + dy * k * 0.85, -85, 90) };
+  const [r2, u2, a2] = axesOf(to);
+  return { ...to, c: add(add(add(body.pos, r2, own[0]), u2, own[1]), a2, own[2]) };
+}
 /** Moved by pixels in the picture's own plane, for a globe: it has no plane
  *  to hold on to. Never so far from `mid` that it is gone. */
 export function shift(v: View, dx: number, dy: number, mid: Vec, far: number): View {
