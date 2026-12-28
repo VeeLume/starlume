@@ -9,6 +9,7 @@
 // Loopback only: no online gate, its own opt-in (`telemetry_enabled`).
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { untrack } from "svelte";
 import {
   commands,
   type AppError,
@@ -113,12 +114,14 @@ const onFocus = () => {
   if (_channels !== null) void loadTelemetryChannels();
 };
 
-/** Keep the store current while a surface shows it. Returns the stop function. */
+/** Keep the store current while a surface shows it. Returns the stop function.
+ *  Untracked: a load reads the state it is about to replace, and an effect
+ *  that calls this would run again with every answer, without end. */
 export function watchTelemetry(): () => void {
   if (_watchers++ === 0) {
     _unlisten = listen("telemetry:changed", () => void loadTelemetry());
     window.addEventListener("focus", onFocus);
-    onFocus();
+    untrack(onFocus);
   }
   let stopped = false;
   return () => {
