@@ -3,8 +3,8 @@
   // Design canvas): the overlay over the game as a feature of its own, like
   // Discord. Its switch and how it behaves beside other windows; a tab per
   // layer, each with a preview of the game and its parts: the mining layer's
-  // two plates, each on or off, with the facts the player picks, and the
-  // navigation layer's one. Everything
+  // two plates, each on or off, with the facts the player picks, the
+  // navigation layer's one, and the thirst and hunger strip. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
@@ -14,6 +14,8 @@
   import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
   import NavPreview from "$lib/maps/way/NavPreview.svelte";
+  import NeedsPreview from "$lib/overlay/NeedsPreview.svelte";
+  import { NEEDS_PARTS } from "$lib/overlay/needs";
   import { NAV_FACTS } from "$lib/maps/way/plate";
   import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
   import { checkedNote, type Seat } from "$lib/modules/mining/checked";
@@ -25,8 +27,9 @@
   let error = $state("");
   let exeInput = $state("");
 
+  type LayerId = "mining" | "nav" | "needs" | "qt";
   // Page-local UI state (frontend rule 1): the open layer and the zoom.
-  let layer = $state<"mining" | "nav" | "qt">("mining");
+  let layer = $state<LayerId>("mining");
   let zoom = $state<"whole" | "close">("whole");
 
   onMount(async () => {
@@ -69,16 +72,24 @@
 
   const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
   const navOn = $derived(!!settings?.overlay_layers?.includes("nav"));
+  const needsOn = $derived(!!settings?.overlay_layers?.includes("needs"));
   /** The layers that draw something. */
   const shown = $derived({
     mining: !!settings?.overlay_enabled && miningOn,
     nav: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && navOn,
+    needs: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && needsOn,
     qt: false,
   });
   const nav = $derived(settings?.overlay_nav);
   function toggleNavFact(id: string) {
     const now = nav?.hidden ?? [];
     void apply({ overlay_nav: { hidden: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
+  }
+
+  const needs = $derived(settings?.overlay_needs);
+  function toggleNeedsPart(id: string) {
+    const now = needs?.hidden ?? [];
+    void apply({ overlay_needs: { keep: needs?.keep ?? false, hidden: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
   }
 
   const pullUp = $derived(settings?.pull_up);
@@ -107,9 +118,10 @@
     { value: "always", label: "Always" },
     { value: "follow", label: "Over a program" },
   ];
-  const LAYERS: { id: "mining" | "nav" | "qt"; label: string; later: boolean }[] = [
+  const LAYERS: { id: LayerId; label: string; later: boolean }[] = [
     { id: "mining", label: "Mining", later: false },
     { id: "nav", label: "Navigation", later: false },
+    { id: "needs", label: "Thirst and hunger", later: false },
     { id: "qt", label: "Quantum exits", later: true },
   ];
 </script>
@@ -327,6 +339,48 @@
           </div>
         </section>
       </div>
+    {:else if layer === "needs" && needs}
+      <div class="layer-head">
+        <span class="txt">
+          <b>Thirst and hunger</b>
+          <span>What a drink or a meal did, and how long it lasts. The game hides both while they hold after eating.</span>
+        </span>
+        <Switch label="Thirst and hunger layer" checked={needsOn} onchange={(v) => toggleLayer("needs", v)} />
+      </div>
+      <NeedsPreview on={shown.needs} />
+      <div class="parts">
+        <section class="part">
+          <div class="part-head">
+            <span class="txt"><b>When it shows</b><span>For 15 seconds, below the game's own status cards.</span></span>
+          </div>
+          <div class="facts">
+            {#each NEEDS_PARTS as p (p.id)}
+              <button class="fact" class:on={!needs.hidden?.includes(p.id)} aria-pressed={!needs.hidden?.includes(p.id)} disabled={needs.keep} onclick={() => toggleNeedsPart(p.id)}>{p.label}</button>
+            {/each}
+          </div>
+          <div class="part-head">
+            <span class="txt"><b>Keep it up</b><span>Always there, not only for a moment.</span></span>
+            <Switch label="Keep it up" checked={needs.keep ?? false} onchange={(v) => void apply({ overlay_needs: { hidden: needs.hidden ?? [], keep: v } })} />
+          </div>
+        </section>
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>How long it lasts</b>
+              <span>
+                {#if settings.telemetry_enabled}
+                  About, until the game shows it in red at 25 %, by how fast it falls right now. Sitting lasts longer than walking. The pause mark means that it does not fall at the moment.
+                {:else}
+                  Needs the game's telemetry, which is off.
+                {/if}
+              </span>
+            </span>
+            {#if !settings.telemetry_enabled}
+              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+            {/if}
+          </div>
+        </section>
+      </div>
     {:else}
       <div class="soon">
         <b>Quantum exits</b>
@@ -491,6 +545,10 @@
     border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
     background: var(--accent-fill-faint);
     color: var(--text-strong);
+  }
+  .fact:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
   .fact.fixed {
     cursor: default;

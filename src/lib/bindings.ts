@@ -66,6 +66,12 @@ async overlayNavState() : Promise<OverlayNavView | null> {
     return await TAURI_INVOKE("overlay_nav_state");
 },
 /**
+ * The strip as it is now (catch-up for the overlay page).
+ */
+async overlayNeedsState() : Promise<OverlayNeedsView | null> {
+    return await TAURI_INVOKE("overlay_needs_state");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -2313,6 +2319,10 @@ overlay_mining: OverlayMiningSettings;
  */
 overlay_nav: OverlayNavSettings; 
 /**
+ * When the thirst and hunger layer shows.
+ */
+overlay_needs: OverlayNeedsSettings; 
+/**
  * The spoken "Pull up" (`pull_up.rs`). Goes with `telemetry_enabled`,
  * not with the overlay.
  */
@@ -2323,7 +2333,8 @@ pull_up: PullUpSettings;
  */
 overlay_debug: OverlayDebug; 
 /**
- * The overlay's layers that are on, by id (`"mining"`, `"nav"`).
+ * The overlay's layers that are on, by id (`"mining"`, `"nav"`,
+ * `"needs"`).
  * Default: mining.
  */
 overlay_layers?: string[] }
@@ -4455,6 +4466,27 @@ points: ([number, number, number])[];
  */
 missed: number | null }
 /**
+ * Thirst or hunger, as the strip shows it.
+ */
+export type NeedView = { 
+/**
+ * Percent, cut off as the game does.
+ */
+level: number; 
+/**
+ * So much of it came from what one just ate or drank.
+ */
+gain: number | null; 
+/**
+ * Minutes until the game shows it in red, about; until it is empty once
+ * it is red. At least that long while it holds.
+ */
+lasts: number; 
+/**
+ * It does not fall at the moment.
+ */
+holds: boolean }
+/**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */
 export type NoReadView = 
@@ -4799,6 +4831,21 @@ sure: number | null;
  * The ship is on another planet or moon.
  */
 elsewhere: boolean }
+/**
+ * When the strip shows
+ * ([`AppSettings::overlay_needs`](crate::settings::AppSettings::overlay_needs)).
+ */
+export type OverlayNeedsSettings = { 
+/**
+ * Always there, not only for a moment.
+ */
+keep: boolean; 
+/**
+ * What does not bring it up: `rise` (eating and drinking), `soon` (one
+ * turns red before long). Default: none.
+ */
+hidden: string[] }
+export type OverlayNeedsView = { thirst: NeedView; hunger: NeedView }
 /**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */

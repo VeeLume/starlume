@@ -11,6 +11,7 @@ import {
   type OverlayMiningStatus,
   type OverlayMiningView,
   type OverlayNavView,
+  type OverlayNeedsView,
 } from "$lib/bindings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -19,6 +20,7 @@ let _arc = $state<OverlayMiningArc | null>(null);
 let _live = $state<OverlayMiningLive | null>(null);
 let _phase = $state<OverlayMiningPhase | null>(null);
 let _nav = $state.raw<OverlayNavView | null>(null);
+let _needs = $state.raw<OverlayNeedsView | null>(null);
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -40,6 +42,10 @@ export const overlayStore = {
   /** The way to the target; `null` without one (no plate). */
   get nav() {
     return _nav;
+  },
+  /** Thirst and hunger; `null` while there is nothing to say. */
+  get needs() {
+    return _needs;
   },
 };
 
@@ -104,5 +110,14 @@ export async function followNav(): Promise<UnlistenFn> {
     _nav = e.payload;
   });
   _nav = await commands.overlayNavState();
+  return stop;
+}
+
+/** Catch up and follow the thirst and hunger layer's pushes. */
+export async function followNeeds(): Promise<UnlistenFn> {
+  const stop = await listen<OverlayNeedsView | null>("overlay:needs", (e) => {
+    _needs = e.payload;
+  });
+  _needs = await commands.overlayNeedsState();
   return stop;
 }

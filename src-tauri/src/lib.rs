@@ -51,6 +51,7 @@ pub mod notify;
 mod overlay;
 mod overlay_mining;
 mod overlay_nav;
+mod overlay_needs;
 mod overlay_record;
 mod overlay_screen;
 mod patchnotes;
