@@ -34,13 +34,14 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
 import { inPlace, into, type Frame, type Land } from "$lib/maps/star/land";
 import { INKED, type Relief, type soilOf } from "$lib/maps/star/relief";
 import { len, type Vec } from "$lib/maps/star/vec";
-import type { Look, Outside } from "./model";
+import { holeIn, type Hole, type Look, type Outside } from "./model";
 
 /** sRGB, 0 to 1. */
 export type Ink = [number, number, number];
@@ -74,6 +75,10 @@ void main() {
 
 /** Steps along a side of the ground's squares, as it is drawn. */
 const STEPS = 192;
+/** So many holes the ground can have at once (`HOLES` in Rust), and how far
+ *  down (m) one sees what is in them. */
+const HOLES = 48;
+const PIT = 120;
 // The ground around a point, out of its squares of heights (star/land.ts).
 // `p` is a point of the flat plane there, in m. How high the ground is there
 // comes out the same from every square's triangles, so where two squares
@@ -97,7 +102,7 @@ float height(vec2 p, float t) {
 }
 `;
 const EARTH = {
-  vertexShader: `in float square; out vec2 vP; out float vFar;
+  vertexShader: `in float square; out vec2 vP; out float vFar, vPit; out vec3 vAt;
 ${HEIGHTS}
 void main() {
   vec2 p = position.xy * reach * exp2(-square);
@@ -108,11 +113,14 @@ void main() {
   float more = (dot(p, p) + 2.0 * dot(p, down.xy)) / (far + base);
   float k = (h - more) / far;
   vP = p;
-  vec4 v = viewMatrix * vec4(vec3(p, 0.0) * (1.0 + k) + down * k, 1.0);
+  vAt = vec3(p, 0.0) * (1.0 + k) + down * k;
+  vec4 v = viewMatrix * vec4(vAt, 1.0);
   vFar = -v.z;
   gl_Position = projectionMatrix * v;
+  vec4 pit = projectionMatrix * (v - vec4(0.0, 0.0, ${PIT.toFixed(1)}, 0.0));
+  vPit = pit.z / pit.w * 0.5 + 0.5;
 }`,
-  fragmentShader: `in vec2 vP; in float vFar;
+  fragmentShader: `in vec2 vP; in float vFar, vPit; in vec3 vAt;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 earth;
 ${INKED}
@@ -123,9 +131,25 @@ uniform vec3 eye;
 uniform vec3 middle; // of the body in the picture, and its radius, px
 uniform float r, radius, side, mpp, shown;
 uniform vec2 usual;
+uniform vec4 holes[${HOLES * 3}];
+uniform int holed;
+bool open(vec4 p) {
+  for (int i = 0; i < holed * 3; i += 3) {
+    if (all(lessThan(abs(vec3(dot(holes[i], p), dot(holes[i + 1], p), dot(holes[i + 2], p))), vec3(1.0)))) return true;
+  }
+  return false;
+}
 void main() {
   float cover = shown * (1.0 - smoothstep(0.6, 0.98, length(vP) / reach));
   if (cover < 0.004) discard;
+  gl_FragDepth = gl_FragCoord.z;
+  if (open(vec4(vAt, 1.0))) {
+    // Dark, but for what stands in it.
+    gl_FragDepth = clamp(vPit, gl_FragCoord.z, 1.0);
+    o = vec4(normalize(down), vFar);
+    earth = vec4(dark, cover);
+    return;
+  }
   vec3 n = normalize(down + vec3(vP, 0.0));
   float pixel = vFar * mpp / max(dot(n, normalize(eye - vec3(vP, 0.0))), 0.25);
   float grain = 2.0 * reach / side;
@@ -262,7 +286,7 @@ export class Hologram {
   readonly #look: ShaderMaterial;
   readonly #show: ShaderMaterial;
   #marks: { points: Points<BufferGeometry, ShaderMaterial>; scene: Scene; out: WebGLRenderTarget; n: number } | null = null;
-  #place: { middle: Vec; radius: number } = { middle: [0, 0, 0], radius: 1 };
+  #place: { middle: Vec; radius: number; holes: Hole[] } = { middle: [0, 0, 0], radius: 1, holes: [] };
   #size = { w: 1, h: 1, dpr: 0 };
   #gone = false;
 
@@ -388,6 +412,8 @@ export class Hologram {
       eye: { value: new Vector3() },
       middle: { value: new Vector3() },
       usual: { value: new Vector2() },
+      holes: { value: Array.from({ length: HOLES * 3 }, () => new Vector4()) },
+      holed: { value: 0 },
     };
     for (const name of ["r", "mpp", "shown", "raise", "round_", "gain", "known"]) uniforms[name] = { value: 1 };
     for (const name of ["dark", "land", "sea", "bright"]) uniforms[name] = { value: new Vector3() };
@@ -453,6 +479,11 @@ export class Hologram {
       u.mpp.value = 1 / (look.focal * dpr);
       u.shown.value = earth.shows;
       u.usual.value.set(...usual);
+      // With what is in them, and not before.
+      const at = shows >= 1 ? earth.place : null;
+      const holes = at ? this.#place.holes.slice(0, HOLES) : [];
+      u.holed.value = holes.length;
+      for (const [i, row] of holes.flatMap((x) => holeIn(earth.land, at!, x)).entries()) u.holes.value[i].set(...row);
       for (const n of ["raise", "round_", "gain", "known"] as const) u[n].value = soil[n];
       for (const ink of ["dark", "land", "sea", "bright"] as const) u[ink].value.set(...soil[ink]);
     }

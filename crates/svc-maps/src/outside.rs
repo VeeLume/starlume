@@ -20,14 +20,14 @@ use sc_holotable::locations::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::ground::{Ground, Terrain};
+use crate::ground::{Ground, Hole, Terrain};
 use crate::sites::{self, Source};
 
 type V = [f64; 3];
 
 /// Raise it when an outside would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const OUTSIDE_REV: u32 = 5;
+pub const OUTSIDE_REV: u32 = 6;
 /// The same for the [`Placed`].
 pub const PLACED_REV: u32 = 1;
 
@@ -46,6 +46,10 @@ const REACH: f64 = 13_000.0;
 const LEVEL: u8 = 2;
 /// How many pixels a side the pictures have that a part must show up in.
 const SIDE: usize = 1600;
+/// The page cuts no more holes into the ground than this.
+const HOLES: usize = 48;
+/// A part reaches so far (m) into the ground before it needs a hole there.
+const SUNK: f64 = 0.1;
 
 /// Stations whose star map entry is no station in the game files: an asteroid
 /// field without them, or nothing at all. How their names start.
@@ -66,6 +70,9 @@ pub struct Outside {
     pub radius: f32,
     /// Where on a planet or moon, if it stands on the ground of one.
     pub stands: Option<Stands>,
+    /// Where the ground is open and one sees a part in it: from the place's
+    /// frame into a box whose sides are at -1 and 1 (3 x 4 row-major).
+    pub holes: Vec<[[f32; 4]; 3]>,
     /// Little endian, one after the other: every shape's triangles (`u32`,
     /// counted from the shape's first corner), where its parts stand (3 x 4
     /// row-major, `f32`), and its corners (3 `u16`, in 1/65535 of its box).
@@ -227,6 +234,7 @@ fn assemble(
         middle,
         radius,
         stands: ground.map(Ground::stands),
+        holes: ground.map_or(vec![], |g| holes_of(g, &kept, &solids)),
         ..Outside::default()
     };
     pack(&mut out, &kept, &solids);
@@ -241,9 +249,49 @@ fn assemble(
     Ok(out)
 }
 
-/// Whether a part lies in the ground with all of it.
+/// Whether a part lies in the ground with all of it, and not in a hole.
 fn buried(ground: &Ground, s: &Solid, m: &Transform) -> bool {
-    s.box_corners().all(|p| ground.over(put(m, p)) < 0.0)
+    let middle = std::array::from_fn(|k| f64::from(s.low[k] + s.high[k]) / 2.0);
+    (s.box_corners().chain([middle]))
+        .map(|p| put(m, p))
+        .all(|p| ground.over(p) < 0.0 && !ground.open(p))
+}
+
+/// The holes that something is in, the largest first.
+fn holes_of(
+    ground: &Ground,
+    parts: &[&(usize, Transform)],
+    solids: &[Option<Solid>],
+) -> Vec<[[f32; 4]; 3]> {
+    let sunk: Vec<Vec<V>> = (parts.par_iter())
+        .map(|(g, m)| {
+            let corners = solids[*g].as_ref().unwrap().box_corners();
+            corners.map(|p| put(m, p)).collect::<Vec<V>>()
+        })
+        .filter(|c| c.iter().any(|p| ground.over(*p) < -SUNK))
+        .collect();
+    let used = |h: &&Hole| {
+        sunk.iter().any(|corners| {
+            let mut ends = [[f64::MAX, f64::MIN]; 3];
+            for p in corners {
+                for (e, c) in ends.iter_mut().zip(put(h, *p)) {
+                    *e = [e[0].min(c), e[1].max(c)];
+                }
+            }
+            ends.iter().all(|e| e[0] < 1.0 && e[1] > -1.0)
+        })
+    };
+    // The rows are the shorter, the larger the box.
+    let small = |h: &Hole| {
+        h.iter()
+            .map(|r| dot([r[0], r[1], r[2]], [r[0], r[1], r[2]]))
+            .product::<f64>()
+    };
+    let mut holes: Vec<&Hole> = ground.holes.iter().filter(used).collect();
+    holes.sort_by(|a, b| small(a).total_cmp(&small(b)));
+    (holes.into_iter().take(HOLES))
+        .map(|h| h.map(|r| r.map(|x| x as f32)))
+        .collect()
 }
 
 /// Every large enough part, as its solid (an index) and where it stands.
@@ -909,5 +957,28 @@ mod tests {
         assert!(seen(&parts, &solids, false)[0]);
         let above = seen(&parts, &solids, true);
         assert!(above[1] && above[2]);
+    }
+
+    #[test]
+    fn what_lies_in_a_hole_is_seen_through_it() {
+        let mut ground = Ground::flat(500_000.0, 0.0);
+        let box_at = |x: f64| {
+            [
+                [0.1, 0.0, 0.0, -0.1 * x],
+                [0.0, 0.1, 0.0, 0.0],
+                [0.0, 0.0, 0.05, 0.0],
+            ]
+        };
+        ground.holes = vec![box_at(40.0), box_at(0.0)];
+        let mut deep = STILL;
+        deep[2][3] = -8.0;
+        assert!(!buried(&ground, &cube(5.0), &deep));
+        let floor = Solid::of(ground.piece([0.0, 0.0], 100.0));
+        let solids = [Some(cube(5.0)), floor];
+        let parts = [(0, deep), (1, STILL)];
+        assert!(seen(&parts, &solids, true)[0]);
+        // Nothing is in the other one, a cave perhaps: that stays shut.
+        let holes = holes_of(&ground, &[&parts[0]], &solids);
+        assert_eq!(holes, [box_at(0.0).map(|r| r.map(|x| x as f32))]);
     }
 }

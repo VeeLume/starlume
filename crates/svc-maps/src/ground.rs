@@ -8,7 +8,7 @@ use anyhow::Context;
 use rayon::prelude::*;
 use sc_holotable::asset::AssetSource;
 use sc_holotable::locations::{Body, Transform};
-use sc_holotable::surface::{Ecosystems, Surface};
+use sc_holotable::surface::{Ecosystems, GroundBox, Surface};
 
 use crate::outside::Stands;
 use crate::relief::{Relief, relief};
@@ -21,8 +21,14 @@ pub(crate) type Tint = [u8; 4];
 /// A place whose origin is farther from the ground (m) floats: it stands on
 /// none.
 const FLOATS: f64 = 1_000.0;
-/// How many steps the piece of ground has from side to side.
-const STEPS: usize = 192;
+/// Steps of the piece of ground (m), so that it has the edges of what places
+/// level; and how many at least and at most it has from side to side.
+const STEP: f64 = 3.0;
+const STEPS: (f64, f64) = (192.0, 800.0);
+/// The same where there is a hole in it.
+const FINE: f64 = 0.5;
+/// A hole farther from a place (m) is not its own.
+const ITS_OWN: f64 = 5_000.0;
 
 /// Heights along a side of a [`Land`]'s square, and colours.
 const SIDE: usize = 512;
@@ -30,11 +36,12 @@ const TINTS: usize = 256;
 /// How far the widest square reaches, in radii of the body: past what one
 /// sees of it from low above the ground.
 const WIDEST: f64 = 0.4;
-/// The game's map of the ground's colours has cells of a few metres: over so
-/// many each way they run into each other.
-const SOFT: f64 = 4.0;
 /// The finest square reaches no farther than this (m): a height a metre.
 const FINEST: f64 = 256.0;
+/// How steep the ground is counts over so much of it (m).
+const FOOT: f64 = 2.0;
+/// Colours no farther apart than this (m) are one point's each.
+const PLAIN: f64 = 8.0;
 /// Water at the shore, and from how deep (m) on it is as dark as it gets.
 const SHALLOW: f64 = 110.0;
 const DEEP: f64 = 400.0;
@@ -55,17 +62,39 @@ impl Terrain {
         Ok(surface.map(|surface| Self { surface }))
     }
 
-    /// How high the ground is, or the sea over it, m from the radius.
+    /// How high the ground is, or the sea over it, m from the radius: levelled
+    /// where places do that.
     pub fn height(&self, p: V) -> f64 {
         let ground = self.surface.height(p);
         (self.surface.sea()).map_or(ground, |sea| ground.max(sea.height))
     }
 
     /// `None` where the game's rule for the colours is not known (Nyx I).
-    fn tint(&self, p: V) -> Option<Tint> {
-        let [r, g, b] = self.surface.ground_type(p)?.color;
+    /// `rock`: steep ground is bare, for three more heights a point.
+    fn tint(&self, p: V, rock: bool) -> Option<Tint> {
+        let ground = self.surface.ground_type(p)?;
+        let from = ground.rock_from.filter(|_| rock);
+        let [r, g, b] = if from.is_some_and(|from| self.steep(p) >= from) {
+            ground.rock_color
+        } else {
+            ground.color
+        };
         let deep = (self.surface.sea()).map_or(0.0, |sea| sea.height - self.surface.height(p));
         Some([r, g, b, water(deep)])
+    }
+
+    /// How steep the ground is there: 1 minus the cosine of its angle.
+    fn steep(&self, p: V) -> f64 {
+        let turn = compass(p);
+        let foot = FOOT / self.surface.radius();
+        let far = dot(p, p).sqrt();
+        let to = |k: usize| {
+            self.surface
+                .height(std::array::from_fn(|i| p[i] / far + turn[i][k] * foot))
+        };
+        let here = self.surface.height(p);
+        let rise = (to(0) - here).hypot(to(1) - here) / FOOT;
+        1.0 - 1.0 / rise.hypot(1.0)
     }
 
     fn frozen(&self) -> bool {
@@ -78,7 +107,8 @@ impl Terrain {
         let radius = self.surface.radius();
         crate::on_half_the_cores(|| Relief {
             frozen: self.frozen(),
-            ..relief(radius, |p| self.height(p), |p| self.tint(p))
+            // Rock is too little of a whole body to change its colours.
+            ..relief(radius, |p| self.height(p), |p| self.tint(p, false))
         })
     }
 
@@ -88,7 +118,7 @@ impl Terrain {
         let radius = self.surface.radius();
         crate::on_half_the_cores(|| Land {
             frozen: self.frozen(),
-            ..land(radius, at, |p| self.height(p), |p| self.tint(p))
+            ..land(radius, at, |p| self.height(p), |p| self.tint(p, true))
         })
     }
 }
@@ -110,7 +140,7 @@ pub(crate) fn mean(tints: impl Iterator<Item = Option<Tint>>) -> Option<Tint> {
         (0..4).for_each(|i| sum[i] += u32::from(tint[i]));
         n += 1;
     }
-    (n > 0).then(|| sum.map(|s| (s / n) as u8))
+    (n > 0).then(|| sum.map(|s| ((s + n / 2) / n) as u8))
 }
 
 /// The ground around a point, for zooming in on it: squares of heights with
@@ -167,28 +197,6 @@ impl Land {
     }
 }
 
-/// A square of colours, each as the usual one of those up to `r` away, twice:
-/// it runs evenly then.
-fn soften(mut tints: Vec<Tint>, side: usize, r: usize) -> Vec<Tint> {
-    if r == 0 {
-        return tints;
-    }
-    // Along the rows and, turned over, along the columns; twice.
-    for _ in 0..4 {
-        let from = tints.clone();
-        for (y, row) in from.chunks_exact(side).enumerate() {
-            for x in 0..side {
-                let near = &row[x.saturating_sub(r)..(x + r + 1).min(side)];
-                let n = near.len() as u32;
-                tints[x * side + y] = std::array::from_fn(|c| {
-                    ((near.iter().map(|t| u32::from(t[c])).sum::<u32>() + n / 2) / n) as u8
-                });
-            }
-        }
-    }
-    tints
-}
-
 /// East, north and up at a point of a body, as the columns; east of a pole is
 /// +y.
 fn compass(at: V) -> [V; 3] {
@@ -221,7 +229,7 @@ fn land(
     let widest = radius * WIDEST;
     let squares = (widest / FINEST).log2().ceil().max(0.0) as usize + 1;
     let known = tint(at).is_some();
-    let (mut spans, mut heights, mut tints) = (vec![], vec![], vec![]);
+    let (mut spans, mut heights) = (vec![], vec![]);
     for k in 0..squares {
         let reach = widest / f64::from(1u32 << k);
         let along = |at: f64, side: usize| (at / side as f64 * 2.0 - 1.0) * reach;
@@ -241,24 +249,35 @@ fn land(
                 (((m - low) / span * f64::from(u16::MAX)).round() as u16).to_le_bytes()
             }),
         );
-        if !known {
-            continue;
-        }
-        let colours: Vec<Tint> = (0..TINTS * TINTS)
-            .into_par_iter()
-            .map(|i| {
-                let four = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
-                mean(four.into_iter().map(|(dx, dy)| {
-                    let x = along((i % TINTS) as f64 + dx, TINTS);
-                    let y = along((i / TINTS) as f64 + dy, TINTS);
-                    tint(put(&out, [x, y, 0.0]))
-                }))
-                .unwrap_or_default()
-            })
-            .collect();
-        let soft = (SOFT / (reach * 2.0 / TINTS as f64)).round() as usize;
-        tints.extend(soften(colours, TINTS, soft).into_iter().flatten());
     }
+    // From the finest out: what lies in the middle of a square is the finer
+    // one's already.
+    let mut colours: Vec<Vec<Tint>> = vec![];
+    for k in (0..if known { squares } else { 0 }).rev() {
+        let texel = widest / f64::from(1u32 << k) * 2.0 / TINTS as f64;
+        let spots: &[(f64, f64)] = if texel <= PLAIN {
+            &[(0.5, 0.5)]
+        } else {
+            &[(0.25, 0.25), (0.75, 0.75)]
+        };
+        let finer = colours.last();
+        let square = (0..TINTS * TINTS).into_par_iter().map(|i| {
+            let (x, y) = (i % TINTS, i / TINTS);
+            let inner = TINTS / 4..TINTS * 3 / 4;
+            if let Some(finer) = finer.filter(|_| inner.contains(&x) && inner.contains(&y)) {
+                let of = |n: usize| {
+                    let (x, y) = ((x - inner.start) * 2 + n % 2, (y - inner.start) * 2 + n / 2);
+                    Some(finer[y * TINTS + x])
+                };
+                return mean((0..4).map(of)).unwrap_or_default();
+            }
+            let along = |n: usize, d: f64| (n as f64 + d - TINTS as f64 / 2.0) * texel;
+            let at = |&(dx, dy): &(f64, f64)| tint(put(&out, [along(x, dx), along(y, dy), 0.0]));
+            mean(spots.iter().map(at)).unwrap_or_default()
+        });
+        colours.push(square.collect());
+    }
+    let tints = (colours.iter().rev().flatten().flatten().copied()).collect();
     Land {
         at,
         turn,
@@ -273,6 +292,9 @@ fn land(
     }
 }
 
+/// From a place's frame into a box of its ground, whose sides are at -1 and 1.
+pub(crate) type Hole = Transform;
+
 /// The ground under one place, in the place's own frame.
 pub(crate) struct Ground {
     /// Of a point in the body's frame, how high the ground is there, from the
@@ -280,15 +302,25 @@ pub(crate) struct Ground {
     height: Box<dyn Fn(V) -> f64 + Send + Sync>,
     /// From the place's frame to the body's.
     out: Transform,
+    /// Where it is open, for what lies below.
+    pub holes: Vec<Hole>,
 }
 
 impl Ground {
     /// `None` for a place high above the ground.
     pub fn under_place(terrain: &Arc<Terrain>, at: V, turn: [f64; 4]) -> Option<Self> {
+        let out = frame(at, turn);
+        let near = |b: &&GroundBox| {
+            let off: V = std::array::from_fn(|i| b.center[i] - at[i]);
+            dot(off, off) < ITS_OWN * ITS_OWN
+        };
+        let holes = terrain.surface.holes().filter(near);
+        let holes = holes.map(|b| hole(b, &out)).collect();
         let terrain = Arc::clone(terrain);
         let ground = Self {
             height: Box::new(move |p| terrain.surface.radius() + terrain.surface.height(p)),
-            out: frame(at, turn),
+            out,
+            holes,
         };
         (ground.over([0.0; 3]).abs() < FLOATS).then_some(ground)
     }
@@ -308,28 +340,59 @@ impl Ground {
         dot(p, p).sqrt() - (self.height)(p)
     }
 
-    /// A round piece of ground: corners and triangles, in the place's frame.
+    /// Whether a point is in a hole.
+    pub fn open(&self, p: V) -> bool {
+        let inside = |h: &Hole| put(h, p).iter().all(|c| c.abs() <= 1.0);
+        self.holes.iter().any(inside)
+    }
+
+    /// A round piece of ground without its holes: corners and triangles, in
+    /// the place's frame.
     pub fn piece(&self, middle: [f64; 2], reach: f64) -> (Vec<[f32; 3]>, Vec<u32>) {
-        let step = 2.0 * reach / STEPS as f64;
-        let mut number = vec![u32::MAX; (STEPS + 1) * (STEPS + 1)];
+        let steps = (2.0 * reach / STEP).ceil().clamp(STEPS.0, STEPS.1);
+        let step = 2.0 * reach / steps;
+        let wide = steps as usize + 1;
+        let spot = |x: f64, y: f64| [x * step - reach, y * step - reach];
+        let under = |[x, y]: [f64; 2]| self.under([middle[0] + x, middle[1] + y, 0.0]);
+        let whole: Vec<Option<V>> = (0..wide * wide)
+            .into_par_iter()
+            .map(|i| {
+                let off = spot((i % wide) as f64, (i / wide) as f64);
+                (off[0].hypot(off[1]) <= reach).then(|| under(off))
+            })
+            .collect();
+        let mut number = vec![u32::MAX; whole.len()];
         let (mut corners, mut triangles) = (vec![], vec![]);
-        for y in 0..=STEPS {
-            for x in 0..=STEPS {
-                let off = [x, y].map(|k| k as f64 * step - reach);
-                if off[0].hypot(off[1]) > reach {
-                    continue;
-                }
-                let flat = [middle[0] + off[0], middle[1] + off[1], 0.0];
-                number[y * (STEPS + 1) + x] = corners.len() as u32;
-                corners.push(self.under(flat).map(|v| v as f32));
+        for (n, p) in number.iter_mut().zip(&whole) {
+            if let Some(p) = p {
+                *n = corners.len() as u32;
+                corners.push(p.map(|v| v as f32));
             }
         }
-        for y in 0..STEPS {
-            for x in 0..STEPS {
-                let at = |dx: usize, dy: usize| number[(y + dy) * (STEPS + 1) + x + dx];
+        let parts = (step / FINE).ceil() as usize;
+        for y in 0..wide - 1 {
+            for x in 0..wide - 1 {
+                let at = |dx: usize, dy: usize| (y + dy) * wide + x + dx;
                 let quad = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
-                if quad.iter().all(|&i| i != u32::MAX) {
-                    triangles.extend([0, 1, 2, 0, 2, 3].map(|i| quad[i]));
+                let Some(mid) = whole[quad[0]].filter(|_| quad.iter().all(|&i| whole[i].is_some()))
+                else {
+                    continue;
+                };
+                if !self.holes.iter().any(|h| touches(h, mid, step * 2.0)) {
+                    triangles.extend([0, 1, 2, 0, 2, 3].map(|i| number[quad[i]]));
+                    continue;
+                }
+                let part = |n: f64| n / parts as f64;
+                for i in 0..parts * parts {
+                    let (i, j) = ((i % parts) as f64, (i / parts) as f64);
+                    let to = |dx, dy| under(spot(x as f64 + part(i + dx), y as f64 + part(j + dy)));
+                    if self.open(to(0.5, 0.5)) {
+                        continue;
+                    }
+                    let first = corners.len() as u32;
+                    let four = [to(0.0, 0.0), to(1.0, 0.0), to(1.0, 1.0), to(0.0, 1.0)];
+                    corners.extend(four.map(|p| p.map(|v| v as f32)));
+                    triangles.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
                 }
             }
         }
@@ -352,8 +415,30 @@ impl Ground {
         Self {
             height: Box::new(move |_| radius + height),
             out: frame([0.0, 0.0, radius], [1.0, 0.0, 0.0, 0.0]),
+            holes: vec![],
         }
     }
+}
+
+/// `out` is from the place's frame to the body's.
+fn hole(b: &GroundBox, out: &Transform) -> Hole {
+    std::array::from_fn(|i| {
+        let along = |v: V| dot(b.axes[i], v) / b.half[i];
+        std::array::from_fn(|j| {
+            let column = [out[0][j], out[1][j], out[2][j]];
+            along(if j < 3 {
+                column
+            } else {
+                std::array::from_fn(|k| column[k] - b.center[k])
+            })
+        })
+    })
+}
+
+/// Whether anything of a ball may be in it.
+fn touches(h: &Hole, middle: V, r: f64) -> bool {
+    let at = put(h, middle);
+    (0..3).all(|i| at[i].abs() <= 1.0 + r * h[i][0].hypot(h[i][1]).hypot(h[i][2]))
 }
 
 /// `turn` is a quaternion, w first.
@@ -406,6 +491,7 @@ mod tests {
         let ground = Ground {
             height: Box::new(|_| 1_000_030.0),
             out: frame([1_000_000.0, 0.0, 0.0], [half, 0.0, half, 0.0]),
+            holes: vec![],
         };
         assert!((ground.over([0.0, 0.0, 40.0]) - 10.0).abs() < 1e-6);
         let under = ground.under([100.0, -50.0, 0.0]);
@@ -453,30 +539,44 @@ mod tests {
     }
 
     #[test]
-    fn hard_edges_between_colours_run_into_each_other() {
-        let side = 16;
-        let half = |i: usize| {
-            if i % side < 8 {
-                [0; 4]
-            } else {
-                [200, 100, 50, 0]
-            }
-        };
-        let sharp: Vec<Tint> = (0..side * side).map(half).collect();
-        assert_eq!(soften(sharp.clone(), side, 0), sharp);
-        let soft = soften(sharp, side, 2);
-        let row: Vec<u8> = soft[..side].iter().map(|t| t[0]).collect();
-        assert_eq!((row[0], row[15]), (0, 200));
-        assert!(row.is_sorted() && row[7] > 60 && row[8] < 140, "{row:?}");
-        // Along the edge nothing changes.
-        assert_eq!(soft[5 * side..6 * side], soft[..side]);
-    }
-
-    #[test]
     fn a_body_without_known_colours_has_none() {
         let land = land(300_000.0, [0.0, 0.0, -1.0], |_| 0.0, |_| None);
         assert_eq!((land.tinted, land.tints.len()), (0, 0));
         assert_eq!(land.at, [0.0, 0.0, -300_000.0]);
+    }
+
+    #[test]
+    fn a_hole_is_where_the_game_has_it() {
+        let radius = 300_000.0;
+        let mut ground = Ground::flat(radius, 0.0);
+        // 20 by 8 m and turned a quarter about z, 100 m to the east.
+        let b = GroundBox {
+            center: [100.0, 0.0, radius + 2.0],
+            axes: [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            half: [10.0, 4.0, 6.0],
+        };
+        ground.holes = vec![hole(&b, &ground.out)];
+        let open = |x, y, z| ground.open([x, y, z]);
+        assert!(open(100.0, 9.0, 0.0) && open(97.0, 0.0, -3.0));
+        assert!(!open(106.0, 0.0, 0.0) && !open(100.0, 0.0, -5.0));
+        let (corners, triangles) = ground.piece([0.0, 0.0], 200.0);
+        let flat = |t: &[u32]| {
+            let [a, b, c] = [0, 1, 2].map(|i| corners[t[i] as usize].map(f64::from));
+            (((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0).abs()
+        };
+        let size: f64 = triangles.chunks(3).map(flat).sum();
+        let whole: f64 = {
+            ground.holes.clear();
+            let (corners, triangles) = ground.piece([0.0, 0.0], 200.0);
+            let at = |i: u32| corners[i as usize].map(f64::from);
+            (triangles.chunks(3))
+                .map(|t| {
+                    let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+                    (((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0).abs()
+                })
+                .sum()
+        };
+        assert!((whole - size - 160.0).abs() < 15.0, "{}", whole - size);
     }
 
     #[test]
