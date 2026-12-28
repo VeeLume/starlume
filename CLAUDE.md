@@ -33,7 +33,7 @@ migrate in as feature modules over time.
   looks at that body), and sorts the bodies and places of the systems into the star map;
   `svc-nav` works out where the player's ship is on a planet or moon (the telemetry names
   the place it jumps to or flies into, and says how it goes on from there) and the way to a
-  target; `svc-sync` is a doc-only stub, filled by carving working code out of Hearth,
+  target, and among the planets the jump it is on and how far its fuel goes; `svc-sync` is a doc-only stub, filled by carving working code out of Hearth,
   **not** by writing speculative APIs. Reference catalogs are app framework, not modules —
   CONTRIBUTING module rule 4.
 - `src-tauri` — the shell: lifecycle (plugins, tray, windows), settings, auth, module

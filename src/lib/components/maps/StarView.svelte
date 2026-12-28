@@ -2,7 +2,7 @@
   // The star map (UX board "Map"): the search on top, the map with its
   // legend, and the panel that says where one is. Each layer is one of the
   // app's modules; one that is off or has nothing to show is not in the legend.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
@@ -16,6 +16,7 @@
   import type { MapUrl } from "$lib/maps/url";
   import { trailOf, type Flight } from "$lib/maps/star/flight";
   import type { Vec } from "$lib/maps/star/vec";
+  import { followAt, sameAt, strays, voyageOf } from "$lib/maps/star/voyage";
   import { flyTo, loadTrail, navStore, shipIsAt, watchNav } from "$lib/state/nav.svelte";
   import { layerStore, loadLayers, locateLayers, oreAt, servicesAt } from "$lib/state/mapLayers.svelte";
   import { loadLand, loadOutside, loadRelief, loadServices, mapStore, watchServices } from "$lib/state/maps.svelte";
@@ -29,6 +30,7 @@
   import PlacePane from "./PlacePane.svelte";
   import StarPane from "./StarPane.svelte";
   import StarStage from "./StarStage.svelte";
+  import VoyageStrip from "./VoyageStrip.svelte";
 
   let {
     url,
@@ -217,6 +219,51 @@
     if (body.system === system && focusOf(atlas, at)?.globe && focusOf(atlas, at)?.body.id === body.id) stage?.lookAt(body, to.at as Vec);
     else go({ ...home(body.system), sel: body.id, globe: true });
   }
+  // ── The map stays on it ───────────────────────────────────────────────────
+  const voyage = $derived(voyageOf(atlas, navStore.space, mapStore.here));
+  const lead = $derived(voyage && followAt(voyage, (navStore.here && atlas.nodes.get(navStore.here.body)) || null));
+  const leadKey = $derived(lead ? `${lead.system}|${lead.sel}|${lead.globe}` : "");
+  /** Unless the map was opened for something else. */
+  let follow = $state(untrack(() => !(v.in || v.place || v.group || v.q) || (!!lead && sameAt(at, lead))));
+  /** Where it led to last, and whether the page has got there. */
+  let led: { to: At; there: boolean } | null = null;
+  $effect(() => {
+    const to = follow && leadKey ? untrack(() => lead) : null;
+    untrack(() => {
+      led = to && { to, there: sameAt(at, to) };
+      if (led && !led.there) go(led.to);
+    });
+  });
+  $effect(() => {
+    const now = at;
+    untrack(() => {
+      if (!led) return;
+      if (sameAt(now, led.to)) led.there = true;
+      else if (led.there && strays(atlas, led.to, now)) follow = false;
+    });
+  });
+  const rides = $derived(follow && !!voyage?.jump && at.system === voyage.system && !at.group && !focusOf(atlas, at));
+  $effect(() => {
+    const { here } = navStore;
+    const body = follow && here ? atlas.nodes.get(here.body) : undefined;
+    if (!here || !body) return;
+    const look = () => stage?.keepShip(body, here.at as Vec);
+    if (untrack(() => look())) return;
+    const t = setTimeout(look, 1100);
+    return () => clearTimeout(t);
+  });
+  // A jump of over a minute is time to read about where it goes.
+  const LONG = 60;
+  let long = $state(false);
+  let shut = $state(false);
+  $effect(() => {
+    if (!voyage?.jump) [long, shut] = [false, false];
+    else if ((voyage.jump.arrival ?? 0) > LONG) long = true;
+  });
+  /** What the panel is about: where the ship goes, until one picks something. */
+  const about = $derived<At>(rides && long && !shut && !at.sel && voyage?.jump?.to ? { ...at, sel: voyage.jump.to.id } : at);
+  const goPanel = (to: At) => (about !== at && !to.sel && !to.group && to.system === system ? void (shut = true) : go(to));
+
   /** What a right click asks for, where it was. */
   let asked = $state.raw<{ body: Node; spot: Vec; place: Node | null; x: number; y: number } | null>(null);
   function answer(e: MouseEvent, what: "fly" | "here") {
@@ -264,7 +311,7 @@
   };
 
   // ── The panel and the search ──────────────────────────────────────────────
-  const panel = $derived(panelOf({ atlas, at, here: mapStore.here, trip, kind, finds: shows, services: servicesAt }));
+  const panel = $derived(panelOf({ atlas, at: about, here: mapStore.here, trip, kind, finds: shows, services: servicesAt }));
   let stage = $state<StarStage>();
   /** One kind alone; the globe turns to where most of it is. */
   function only(k: OutpostKind) {
@@ -331,7 +378,7 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {atlas} {at} {kind} {marks} {legs} {went} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {voyage} left={navStore.left} follows={follow} {rides} onfollow={(on) => (follow = on)} {atlas} {at} {kind} {marks} {legs} {went} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
       <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} since={since.value} onsince={(d) => (since.value = d)} />
     {/if}
@@ -350,7 +397,7 @@
         {atlas}
         {panel}
         stops={trip?.stops ?? []}
-        {sel}
+        sel={about.sel}
         here={mapStore.here}
         {kind}
         {facts}
@@ -358,7 +405,7 @@
         {lit}
         onpick={(n) => pick(n, panel.key)}
         onfind={(n) => pick(n, null)}
-        ongo={go}
+        ongo={goPanel}
         onhop={hop}
         onkind={only}
         oninto={into}
@@ -407,6 +454,9 @@
     {/key}
   {/if}
 </div>
+{#if settingsStore.current?.telemetry_enabled}
+  <VoyageStrip {atlas} {voyage} onshow={(n) => pick(n, null)} />
+{/if}
 
 <style>
   .ask {

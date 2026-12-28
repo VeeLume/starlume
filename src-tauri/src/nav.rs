@@ -13,7 +13,8 @@
 //! Where the places are is read from the game data once per stream, and
 //! dropped with it.
 //!
-//! The ways flown are kept in `flown.json`, the newest [`KEEP`] of them.
+//! The ways flown are kept in `flown.json`, the newest [`KEEP`] of them; what
+//! a ship's quantum drive burnt on its last long jump in `drives.json`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,7 +22,7 @@ use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 use svc_data::CookedData;
-use svc_nav::{Flown, Ground, Here, Spot, Target, Tracker, Way};
+use svc_nav::{Flown, Ground, Here, InSpace, Place, Places, Space, Spot, Target, Tracker, Way};
 use tauri::AppHandle;
 
 use crate::data::{cooked_for, release_if_hidden};
@@ -43,6 +44,8 @@ pub(crate) struct Names {
     spots: HashMap<String, Spot>,
     /// The planets and moons themselves, by their star map entries.
     bodies: HashMap<String, String>,
+    /// All of them, and where they are in their systems.
+    places: Places,
 }
 
 impl Names {
@@ -81,7 +84,20 @@ pub(crate) fn names_of(cooked: &CookedData) -> Names {
         })
         .collect();
     let mut names = Names::default();
-    for (name, place) in cooked.star_names(&index) {
+    let all = (systems.iter()).flat_map(|s| {
+        let bodies = (s.bodies.iter()).map(|b| (&b.id, b.position, &b.moon_of, true));
+        let places = (s.places.iter()).map(|p| (&p.id, p.position, &p.at, false));
+        bodies.chain(places).map(|(id, at, up, body)| Place {
+            id: id.clone(),
+            system: s.name.clone(),
+            at,
+            up: up.clone(),
+            body,
+        })
+    });
+    let told = cooked.star_names(&index);
+    names.places = Places::new(all.collect(), told.clone());
+    for (name, place) in told {
         if let Some(spot) = spots.get(place.as_str()) {
             names.spots.insert(name, spot.clone());
         } else if grounds.contains_key(place.as_str()) {
@@ -94,6 +110,9 @@ pub(crate) fn names_of(cooked: &CookedData) -> Names {
 #[derive(Default)]
 struct Nav {
     tracker: Tracker,
+    space: Space,
+    /// The ship whose drive is being looked up.
+    asking: bool,
     /// Counts the streams: what was read for one is not for the next.
     stream: u32,
     /// What the game calls the innermost place one is in.
@@ -118,7 +137,11 @@ fn with<T>(f: impl FnOnce(&mut Nav) -> T) -> T {
     let mut nav = NAV.lock().unwrap_or_else(|e| e.into_inner());
     let out = f(&mut nav);
     let flown = nav.tracker.take_flown();
+    let burnt = nav.space.take_learned();
     drop(nav);
+    if let Some(burnt) = burnt {
+        std::thread::spawn(move || keep_drives(&burnt));
+    }
     if !flown.is_empty() {
         std::thread::spawn(move || keep(flown));
     }
@@ -132,7 +155,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     let place = (frame.actor.as_ref())
         .and_then(|a| a.location.as_ref()?.hierarchy.last())
         .map(|p| p.id.as_str());
-    let (read, body) = with(|nav| {
+    let (read, body, ship) = with(|nav| {
         if place.is_some() && place != nav.place.as_deref() {
             nav.place = place.map(str::to_owned);
             nav.enter();
@@ -144,13 +167,21 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
             nav.tracker.bound_for(spot);
         }
         nav.tracker.frame(ms, frame);
+        if let Some(names) = &nav.names {
+            nav.space.frame(&names.places, frame);
+        }
+        let ship = nav.space.asks().filter(|_| !nav.asking).map(str::to_owned);
+        nav.asking |= ship.is_some();
         let read = nav.place.is_some() && nav.names.is_none() && !nav.reading;
         nav.reading |= read;
         let body = nav.names.as_ref().and_then(|names| names.body(frame));
-        (read.then_some(nav.stream), body)
+        (read.then_some(nav.stream), body, ship)
     });
     if let Some(stream) = read {
         tauri::async_runtime::spawn(read_spots(app.clone(), stream));
+    }
+    if let Some(ship) = ship {
+        tauri::async_runtime::spawn(read_drive(app.clone(), ship));
     }
     crate::nav_display::on_frame(app, frame.vehicle.is_some());
     crate::overlay_nav::on_frame(app, frame, body);
@@ -180,6 +211,20 @@ pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
     })
 }
 
+/// How far the ship's quantum tank takes it, as it is sold.
+async fn read_drive(app: AppHandle, ship: String) {
+    let cooked = match crate::session_names::default_channel(&app).await {
+        Some(channel) => cooked_for(&app, &channel).await.ok(),
+        None => None,
+    };
+    let range = cooked.and_then(|cooked| mod_ships::quantum_range(&cooked, &ship));
+    release_if_hidden(&app);
+    with(|nav| {
+        nav.asking = false;
+        nav.space.stock(ship, range.map(|gm| 1.0 / gm));
+    });
+}
+
 /// Which channel runs the stream does not say; the places are the same.
 async fn read_spots(app: AppHandle, stream: u32) {
     let cooked = match crate::session_names::default_channel(&app).await {
@@ -194,7 +239,11 @@ async fn read_spots(app: AppHandle, stream: u32) {
         None => Names::default(),
     };
     release_if_hidden(&app);
+    let burnt = tauri::async_runtime::spawn_blocking(|| app_kit::load_json(&drives_path()))
+        .await
+        .unwrap_or_default();
     with(|nav| {
+        nav.space.remember(burnt);
         if nav.stream == stream {
             nav.reading = false;
             nav.names = Some(names);
@@ -210,6 +259,7 @@ pub(crate) fn on_stream_ended() {
     with(|nav| {
         nav.tracker.lose();
         nav.tracker.entered(None);
+        nav.space.lose();
         nav.stream += 1;
         nav.place = None;
         nav.names = None;
@@ -257,6 +307,17 @@ fn flown_path() -> PathBuf {
     app_kit::app_data_root().join("flown.json")
 }
 
+fn drives_path() -> PathBuf {
+    app_kit::app_data_root().join("drives.json")
+}
+
+fn keep_drives(burnt: &HashMap<String, f64>) {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = app_kit::save_json(&drives_path(), burnt) {
+        tracing::warn!("nav: what the drive burns is not kept: {e}");
+    }
+}
+
 fn keep(flown: Vec<Flown>) {
     let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
     let path = flown_path();
@@ -285,6 +346,8 @@ pub struct NavView {
     pub points: Vec<[f64; 3]>,
     /// How far off the position was when a point was last known for certain, m.
     pub missed: Option<f64>,
+    /// Where it is among the planets, its jump and its range.
+    pub space: InSpace,
 }
 
 /// Where the ship is and what it flew since. The page says which way it has
@@ -302,6 +365,7 @@ pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
             track,
             points: points.to_vec(),
             missed: t.miss().map(|m| m.off),
+            space: nav.space.state(),
         }
     })
 }
@@ -445,5 +509,78 @@ mod tests {
         assert!(kept.points.len() <= POINTS + 1 && kept.points.len() > POINTS / 2);
         assert_eq!(kept.points[0], [0, 0, 0]);
         assert_eq!(kept.points.last(), Some(&[1499, 0, 0]));
+    }
+
+    /// Every jump of recorded sessions: where it went, by the telemetry and by
+    /// its length alone, and the range after it.
+    #[test]
+    #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE and STARLUME_CAPTURES"]
+    fn recorded_jumps_go_where_they_are_long_enough_for() {
+        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let install = svc_data::InstallRef {
+            channel_key: "live".into(),
+            p4k_path: env("STARLUME_REAL_P4K").into(),
+            build_id: "None".into(),
+            version: env("STARLUME_REAL_VERSION"),
+        };
+        let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
+        let cooked = service.load(&install, |_| {}).expect("read the game data");
+        let index = cooked.star_map();
+        let called: HashMap<&str, &str> = (index.map.systems.iter())
+            .flat_map(|s| {
+                let bodies = s.bodies.iter().map(|b| (b.id.as_str(), b.name.as_str()));
+                bodies.chain(s.places.iter().map(|p| (p.id.as_str(), p.name.as_str())))
+            })
+            .collect();
+        let name = |id: &Option<String>| id.as_deref().map_or("?", |id| called[id]).to_owned();
+        let names = names_of(&cooked);
+        let (mut named, mut right, mut wrong) = (0, 0, 0);
+        for file in env("STARLUME_CAPTURES").split(';') {
+            let frames = svc_telemetry::capture::read(std::path::Path::new(file)).unwrap();
+            // One as it is, one that is told no destination.
+            let (mut space, mut blind) = (Space::default(), Space::default());
+            let mut was: Option<(svc_nav::Jump, Option<String>)> = None;
+            for (_, frame) in frames {
+                space.frame(&names.places, &frame);
+                let mut without = frame;
+                if let Some(q) = without.vehicle.as_mut().and_then(|v| v.quantum.as_mut()) {
+                    q.destination = None;
+                }
+                blind.frame(&names.places, &without);
+                if let Some(ship) = space.asks().map(str::to_owned) {
+                    let range = mod_ships::quantum_range(&cooked, &ship);
+                    println!("{ship}: {range:.0?} Gm as sold");
+                    space.stock(ship, range.map(|gm| 1.0 / gm));
+                }
+                let now = space.state();
+                match now.jump {
+                    Some(jump) => {
+                        let guess = blind.state().jump.and_then(|j| j.to);
+                        was = Some((jump, guess));
+                    }
+                    None => {
+                        let Some((jump, guess)) = was.take() else {
+                            continue;
+                        };
+                        println!(
+                            "{} to {}, by length {}: {:.3} Gm, {:.3} left, then at {}, range {:.0?}",
+                            name(&jump.from),
+                            name(&jump.to),
+                            name(&guess),
+                            jump.all,
+                            jump.left,
+                            name(&now.place),
+                            now.range,
+                        );
+                        if let (Some(to), Some(guess)) = (&jump.to, &guess) {
+                            named += 1;
+                            right += usize::from(to == guess);
+                            wrong += usize::from(to != guess);
+                        }
+                    }
+                }
+            }
+        }
+        println!("{named} by length: {right} right, {wrong} wrong");
     }
 }

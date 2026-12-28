@@ -203,6 +203,26 @@ export function aroundPlaces(v: View, places: Node[], { w, h }: Size): View {
   return { ...v, c, s: Math.min((Math.min(w, h) * 0.36) / reach, 4000) };
 }
 
+/** All of these points in the picture, seen from where one already looks:
+ *  no closer than `most`, px per Gm. */
+export function framing(v: View, points: Vec[], { w, h }: Size, most: number): View {
+  const axes = axesOf(v);
+  const [x, y, z] = axes.map((axis) => {
+    const on = points.map((p) => dot(p, axis));
+    const [lo, hi] = [Math.min(...on), Math.max(...on)];
+    return { mid: (lo + hi) / 2, wide: hi - lo };
+  });
+  const c = add(add(add([0, 0, 0], axes[0], x.mid), axes[1], y.mid), axes[2], z.mid);
+  return { ...v, c, s: Math.min(Math.max(w - 200, w / 2) / Math.max(x.wide, 1e-9), Math.max(h - 170, h / 2) / Math.max(y.wide, 1e-9), most) };
+}
+/** A part `k` of the way from one view to another, at once. */
+export const towards = (a: View, b: View, k: number): View => ({
+  s: a.s * (b.s / a.s) ** k,
+  c: add(a.c, sub(b.c, a.c), k),
+  yaw: a.yaw + turnBetween(a.yaw, b.yaw) * k,
+  pitch: lerp(a.pitch, b.pitch, k),
+});
+
 const ease = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2);
 /** Between two views at `u` of the way: zooming and moving at once stays on
  *  the straight line between them, turning goes the short way around. */
