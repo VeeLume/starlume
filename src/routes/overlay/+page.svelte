@@ -4,7 +4,7 @@
   // Discord. Its switch and how it behaves beside other windows; a tab per
   // layer, each with a preview of the game and its parts: the mining layer's
   // two plates, each on or off, with the facts the player picks, the
-  // navigation layer's one, and the thirst and hunger strip. Everything
+  // navigation layer's one, and the thirst and hunger chips. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
@@ -343,7 +343,7 @@
       <div class="layer-head">
         <span class="txt">
           <b>Thirst and hunger</b>
-          <span>What a drink or a meal did, and how long it lasts. The game hides both while they hold after eating.</span>
+          <span>How full you are while you drink or eat, and a reminder before the game shows it in red.</span>
         </span>
         <Switch label="Thirst and hunger layer" checked={needsOn} onchange={(v) => toggleLayer("needs", v)} />
       </div>
@@ -351,7 +351,7 @@
       <div class="parts">
         <section class="part">
           <div class="part-head">
-            <span class="txt"><b>When it shows</b><span>For 15 seconds, below the game's own status cards.</span></span>
+            <span class="txt"><b>When it shows</b><span>Small, below the game's own status cards, and gone again after 15 seconds.</span></span>
           </div>
           <div class="facts">
             {#each NEEDS_PARTS as p (p.id)}
@@ -366,10 +366,10 @@
         <section class="part">
           <div class="part-head">
             <span class="txt">
-              <b>How long it lasts</b>
+              <b>The minutes</b>
               <span>
                 {#if settings.telemetry_enabled}
-                  About, until the game shows it in red at 25 %, by how fast it falls right now. Sitting lasts longer than walking. The pause mark means that it does not fall at the moment.
+                  About, until the game shows it in red at 25 %, by how fast it falls right now. Sitting lasts longer than walking.
                 {:else}
                   Needs the game's telemetry, which is off.
                 {/if}

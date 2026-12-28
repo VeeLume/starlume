@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The thirst and hunger layer over the game: the strip below the game's
+  // The thirst and hunger layer over the game: the chips below the game's
   // own cards, scaled by the screen's height and placed off its middle, as
   // the game's HUD is.
   import type { OverlayNeedsView } from "$lib/bindings";

@@ -1,99 +1,70 @@
 <script lang="ts">
-  // Thirst and hunger in one line that fits below the game's status cards:
-  // the level, what a meal just did, and how long it lasts. Sized in px of a
+  // Thirst and hunger as chips that fit below the game's status cards: one
+  // figure each, and a bar with what just came on top. Sized in px of a
   // 2560x1440 screen times --s, which the host sets.
   import type { OverlayNeedsView } from "$lib/bindings";
-  import Pause from "lucide-svelte/icons/pause";
+  import { Droplet, Utensils } from "lucide-svelte";
   import { needsOf } from "./needs";
 
   let { view, left, top }: { view: OverlayNeedsView; left: number; top: number } = $props();
 </script>
 
-<section class="strip" style:left="{left}px" style:top="{top}px">
+<div class="chips" style:left="{left}px" style:top="{top}px">
   {#each needsOf(view) as n (n.id)}
-    <div class="need t-{n.tone}">
-      <div class="row">
-        <span>{n.label}</span>
-        <b class="level">{n.level}</b>
-        <b class="gain">{n.gain ?? ""}</b>
-        <span class="until">{n.until}</span>
-        <b class="lasts">{n.lasts}</b>
-        <i class="holds">{#if n.holds}<Pause fill="currentColor" aria-label="Not falling now" />{/if}</i>
-      </div>
+    {@const Icon = n.id === "thirst" ? Droplet : Utensils}
+    <div class="chip t-{n.tone}" aria-label={n.label}>
+      <div class="row"><i class="icon"><Icon /></i><b>{n.figure}</b></div>
       <div class="bar"><i class="was" style:width="{n.was}%"></i><i class="came" style:width="{n.came}%"></i></div>
     </div>
   {/each}
-</section>
+</div>
 
 <style>
-  .strip {
+  .chips {
     position: absolute;
-    box-sizing: border-box;
     display: flex;
-    gap: calc(var(--s) * 22px);
-    padding: calc(var(--s) * 5px) calc(var(--s) * 12px) calc(var(--s) * 8px);
-    background: color-mix(in srgb, var(--bg) 84%, transparent);
-    border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
-    border-radius: calc(var(--s) * 7px);
-    color: var(--text);
-    font-family: var(--font-body);
-    font-size: calc(var(--s) * 13px);
+    gap: calc(var(--s) * 11px);
     pointer-events: none;
+  }
+  /* As wide as one of the game's cards, whatever it says: nothing shifts. */
+  .chip {
+    box-sizing: border-box;
+    width: calc(var(--s) * 104px);
+    padding: calc(var(--s) * 3px) calc(var(--s) * 9px) calc(var(--s) * 6px);
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    border-radius: calc(var(--s) * 6px);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: calc(var(--s) * 16px);
   }
   .row {
     display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 7px);
-    line-height: calc(var(--s) * 26px);
+    align-items: center;
+    justify-content: space-between;
+    line-height: calc(var(--s) * 25px);
     white-space: nowrap;
   }
-  .row span {
-    color: var(--text-dim);
-  }
-  /* Each figure has its place: nothing shifts while they change. */
   .row b {
-    font-family: var(--font-mono);
     font-weight: 500;
-    font-size: calc(var(--s) * 17px);
   }
-  .level {
-    min-width: 5ch;
-    text-align: right;
+  .icon {
+    width: calc(var(--s) * 16px);
+    height: calc(var(--s) * 16px);
   }
-  .gain {
-    min-width: 3ch;
-    color: var(--accent);
-  }
-  .until {
-    min-width: calc(var(--s) * 52px);
-    text-align: right;
-  }
-  .lasts {
-    min-width: 6ch;
-    text-align: right;
-  }
-  .holds {
-    align-self: center;
-    width: calc(var(--s) * 13px);
-    height: calc(var(--s) * 13px);
-    color: var(--text-dim);
-  }
-  .holds :global(svg) {
+  .icon :global(svg) {
     display: block;
     width: 100%;
     height: 100%;
   }
-  .t-low .level,
-  .t-low .lasts {
+  .t-low .row {
     color: var(--warn);
   }
-  .t-red .level,
-  .t-red .lasts {
+  .t-red .row {
     color: var(--bad);
   }
   .bar {
     display: flex;
-    height: calc(var(--s) * 4px);
+    height: calc(var(--s) * 3px);
     border-radius: calc(var(--s) * 2px);
     overflow: hidden;
     background: color-mix(in srgb, var(--text) 16%, transparent);

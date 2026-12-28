@@ -2,7 +2,7 @@
   // The overlay window's page (overlay.rs, decision 01a20c94): transparent,
   // click-through, over the game. The root layout renders it bare — no
   // shell, no startup hydration. Layers draw here: the mining layer's two
-  // plates, the navigation layer's and the thirst and hunger strip, as the
+  // plates, the navigation layer's and the thirst and hunger chips, as the
   // Overlay page sets them (followed live). A dev build's
   // debug mode adds a stand-in card.
   import { onMount } from "svelte";

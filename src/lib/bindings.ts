@@ -66,7 +66,7 @@ async overlayNavState() : Promise<OverlayNavView | null> {
     return await TAURI_INVOKE("overlay_nav_state");
 },
 /**
- * The strip as it is now (catch-up for the overlay page).
+ * The chips as they are now (catch-up for the overlay page).
  */
 async overlayNeedsState() : Promise<OverlayNeedsView | null> {
     return await TAURI_INVOKE("overlay_needs_state");
@@ -4466,7 +4466,7 @@ points: ([number, number, number])[];
  */
 missed: number | null }
 /**
- * Thirst or hunger, as the strip shows it.
+ * Thirst or hunger, as its chip shows it.
  */
 export type NeedView = { 
 /**
@@ -4478,14 +4478,9 @@ level: number;
  */
 gain: number | null; 
 /**
- * Minutes until the game shows it in red, about; until it is empty once
- * it is red. At least that long while it holds.
+ * The reminder: minutes until the game shows it in red, about.
  */
-lasts: number; 
-/**
- * It does not fall at the moment.
- */
-holds: boolean }
+soon: number | null }
 /**
  * Why a copy has no read of what is fitted (see `mod_ships::NoRead`).
  */
@@ -4832,7 +4827,7 @@ sure: number | null;
  */
 elsewhere: boolean }
 /**
- * When the strip shows
+ * When the chips show
  * ([`AppSettings::overlay_needs`](crate::settings::AppSettings::overlay_needs)).
  */
 export type OverlayNeedsSettings = { 
@@ -4841,11 +4836,14 @@ export type OverlayNeedsSettings = {
  */
 keep: boolean; 
 /**
- * What does not bring it up: `rise` (eating and drinking), `soon` (one
+ * What does not bring one up: `rise` (eating and drinking), `soon` (one
  * turns red before long). Default: none.
  */
 hidden: string[] }
-export type OverlayNeedsView = { thirst: NeedView; hunger: NeedView }
+/**
+ * The chips that are up.
+ */
+export type OverlayNeedsView = { thirst: NeedView | null; hunger: NeedView | null }
 /**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */

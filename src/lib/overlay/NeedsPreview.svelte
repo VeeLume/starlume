@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The Overlay page's preview of the thirst and hunger layer: the strip at
-  // its spot over an example frame of the game.
+  // The Overlay page's preview of the thirst and hunger layer: the chips at
+  // their spot over an example frame of the game.
   import NeedsStrip from "./NeedsStrip.svelte";
   import { EXAMPLE, REF, SPOT } from "./needs";
 

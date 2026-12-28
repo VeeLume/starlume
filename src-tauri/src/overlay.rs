@@ -100,12 +100,12 @@ fn target_of(settings: &AppSettings) -> Target {
 /// picture (left, top, right, bottom). Mining: its plates' spots
 /// (`OverlayHud.svelte`) and the HUD they read, the charge arc and the
 /// scan panel (Golem, 2026-10-17). Navigation: its plate (`plate.ts`). Thirst and
-/// hunger: the strip below the game's status cards (`needs.ts`).
+/// hunger: the chips below the game's status cards (`needs.ts`).
 /// Scaled by the picture's height and centred, as the game's HUD is.
 const LAYER_AREAS: [(&str, [f32; 4]); 3] = [
     ("mining", [1520.0, 460.0, 2510.0, 1120.0]),
     (crate::overlay_nav::LAYER, [930.0, 1090.0, 1630.0, 1350.0]),
-    (crate::overlay_needs::LAYER, [40.0, 1376.0, 660.0, 1440.0]),
+    (crate::overlay_needs::LAYER, [40.0, 1376.0, 290.0, 1440.0]),
 ];
 const REF_SIZE: (f32, f32) = (2560.0, 1440.0);
 

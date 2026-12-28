@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLE, lasting, needsOf } from "./needs";
+import { EXAMPLE, needsOf } from "./needs";
 
-describe("the thirst and hunger strip", () => {
-  it("says what a drink did and how long it lasts", () => {
+describe("the thirst and hunger chips", () => {
+  it("says how full a drink made, and when the other turns red", () => {
     const [thirst, hunger] = needsOf(EXAMPLE);
-    expect(thirst).toMatchObject({ level: "69 %", gain: "+38", until: "Red in", lasts: "1 h 05", tone: "calm", was: 31, came: 38 });
-    expect(hunger).toMatchObject({ level: "47 %", gain: null, lasts: "50 min", was: 47, came: 0 });
+    expect(thirst).toMatchObject({ figure: "69 %", tone: "calm", was: 31, came: 38 });
+    expect(hunger).toMatchObject({ figure: "30 min", tone: "low", was: 38, came: 0 });
+  });
+
+  it("shows only the one that has something to say", () => {
+    expect(needsOf({ ...EXAMPLE, thirst: null }).map((n) => n.id)).toEqual(["hunger"]);
   });
 
   it("colours a value as the game does", () => {
-    const tone = (level: number) => needsOf({ ...EXAMPLE, thirst: { level, gain: null, lasts: 5, holds: false } })[0];
-    expect([40, 39, 25, 24].map((l) => tone(l).tone)).toEqual(["calm", "low", "low", "red"]);
-    expect(tone(24).until).toBe("Empty in");
-  });
-
-  it("writes minutes and hours", () => {
-    expect([0, 1, 59, 60, 170].map(lasting)).toEqual(["< 1 min", "1 min", "59 min", "1 h 00", "2 h 50"]);
+    const tone = (level: number) => needsOf({ thirst: { level, gain: null, soon: null }, hunger: null })[0].tone;
+    expect([40, 39, 25, 24].map(tone)).toEqual(["calm", "low", "low", "red"]);
   });
 });
