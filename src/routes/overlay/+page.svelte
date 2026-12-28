@@ -425,7 +425,7 @@
           <div class="part-head">
             <span class="txt">
               <b>How it knows</b>
-              <span>The game says what you breathe. With the helmet on that stays full, without air it is gone within a second. Not checked in poisonous air.</span>
+              <span>The game says what you breathe. With the helmet on that stays full, without air it is gone within a second, or bit by bit in a ship that loses its air. Not checked in poisonous air.</span>
             </span>
           </div>
         </section>

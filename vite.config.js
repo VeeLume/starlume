@@ -84,7 +84,12 @@ export default defineConfig(async ({ mode }) => ({
   // tests are theirs to run, not this checkout's.
   test: {
     exclude: [...configDefaults.exclude, ".claude/**"],
+    // `*.svelte.test.ts` gets Svelte as the app runs it, not its server half,
+    // where no effect runs: a store that sends itself round in circles shows
+    // only there.
+    testTransformMode: { web: ["**/*.svelte.test.ts"] },
   },
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
 
   // Vite options for Tauri development
   clearScreen: false,
