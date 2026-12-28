@@ -7,14 +7,13 @@ use crate::ground::{Tint, mean};
 
 /// Raise it when a relief would come out different, like
 /// [`MAP_REV`](crate::MAP_REV).
-pub const RELIEF_REV: u32 = 3;
+pub const RELIEF_REV: u32 = 4;
 
 /// Heights around the body, and from pole to pole.
 const WIDE: usize = 4096;
 const HIGH: usize = WIDE / 2;
-/// Colours around the body, each the mean of [`FINE`] by as many points.
+/// Colours around the body, each the mean of two points.
 const TINTS: usize = 4096;
-const FINE: usize = 2;
 /// So much of the ground is lower than `low`, and higher than `high`: one
 /// deep crater must not make the rest of a body all one shade.
 const BEYOND: f64 = 0.02;
@@ -97,9 +96,12 @@ pub(crate) fn relief(
         .into_par_iter()
         .map(|i| {
             let (x, y) = ((i % TINTS) as f64, (i / TINTS) as f64);
-            let part = |n: usize| (n as f64 + 0.5) / FINE as f64;
-            mean((0..FINE * FINE).map(|n| tint(way(x + part(n % FINE), y + part(n / FINE), TINTS))))
-                .unwrap_or_default()
+            mean(
+                [0.25, 0.75]
+                    .map(|n| tint(way(x + n, y + n, TINTS)))
+                    .into_iter(),
+            )
+            .unwrap_or_default()
         })
         .collect();
     Relief {

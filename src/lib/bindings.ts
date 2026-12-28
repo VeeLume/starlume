@@ -4564,7 +4564,11 @@ export type OutsideView = { shapes: OutsideShape[]; spots: OutsideSpot[]; middle
 /**
  * Where on a planet or moon, if it stands on the ground of one.
  */
-stands: Stands | null }
+stands: Stands | null; 
+/**
+ * Where the ground around it is open ([`Outside::holes`]).
+ */
+holes: ([([number, number, number, number]), ([number, number, number, number]), ([number, number, number, number])])[] }
 /**
  * The overlay's debug mode ([`AppSettings::overlay_debug`]); dev builds only.
  */

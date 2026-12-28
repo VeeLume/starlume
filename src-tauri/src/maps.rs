@@ -88,6 +88,8 @@ pub struct OutsideView {
     pub radius: f32,
     /// Where on a planet or moon, if it stands on the ground of one.
     pub stands: Option<Stands>,
+    /// Where the ground around it is open ([`Outside::holes`]).
+    pub holes: Vec<[[f32; 4]; 3]>,
 }
 
 /// What a star map entry (`place`) looks like from outside. The first look at
@@ -107,6 +109,7 @@ pub(crate) async fn map_outside(
         middle: outside.middle,
         radius: outside.radius,
         stands: outside.stands.clone(),
+        holes: outside.holes.clone(),
     })
 }
 

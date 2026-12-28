@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MapSiteView, OutsideSpot } from "$lib/bindings";
-import { axes, between, closer, marksOf, named, near, nearest, outsideOf, project, rowsOf, shifted, whole, type Orbit } from "./model";
+import type { Frame } from "$lib/maps/star/land";
+import type { Vec } from "$lib/maps/star/vec";
+import { axes, between, closer, holeIn, marksOf, named, near, nearest, outsideOf, project, rowsOf, shifted, whole, type Hole, type Orbit } from "./model";
 
 const free = { w: 900, h: 700 };
 const place = { middle: [100, -50, 20] as [number, number, number], radius: 1000 };
@@ -14,11 +16,22 @@ describe("the shapes", () => {
     new Float32Array(data, 24, 36).set([...Array(36).keys()]);
     new Uint16Array(data, 24 + 144, 21).set([...Array(21).keys()]);
     const box = { low: [0, 0, 0] as [number, number, number], size: [1, 1, 1] as [number, number, number] };
-    const o = outsideOf({ ...place, stands: null, spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
+    const o = outsideOf({ ...place, stands: null, holes: [], spots: [], shapes: [{ indices: [0, 3], parts: [0, 1], corners: [0, 3], ...box }, { indices: [3, 3], parts: [1, 2], corners: [3, 4], ...box }] }, data);
     expect([...o.shapes[1].indices]).toEqual([2, 1, 0]);
     expect(o.shapes[1].parts.length).toBe(24);
     expect(o.shapes[1].parts[0]).toBe(12);
     expect([...o.shapes[1].corners]).toEqual([...Array(12).keys()].map((i) => i + 9));
+  });
+  it("have their holes where the ground beside them does", () => {
+    // Two frames on a body, one turned a quarter about z and 100 m along x.
+    const land: Frame = { at: [0, 0, 5000], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }; // prettier-ignore
+    const stands: Frame = { at: [100, 0, 5010], axes: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]] }; // prettier-ignore
+    // 10 by 4 by 2 m each way, 30 m along the place's own x.
+    const hole: Hole = [[0.1, 0, 0, -3], [0, 0.25, 0, 0], [0, 0, 0.5, 0]]; // prettier-ignore
+    const there = holeIn(land, stands, hole);
+    const at = (p: Vec) => there.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]);
+    expect(at([100, 30, 10]).map((x) => x + 0)).toEqual([0, 0, 0]);
+    expect(at([96, 40, 12])).toEqual([1, 1, 1]);
   });
 });
 

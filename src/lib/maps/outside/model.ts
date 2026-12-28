@@ -3,8 +3,8 @@
 // is tested without a screen.
 
 import type { MapSiteView, OutsideSpot, OutsideView, SpotKind, SpotSize } from "$lib/bindings";
-import { axesIn, type Frame } from "$lib/maps/star/land";
-import { clamp, type Vec } from "$lib/maps/star/vec";
+import { axesIn, inPlace, into, onBody, type Frame } from "$lib/maps/star/land";
+import { clamp, dot, type Vec } from "$lib/maps/star/vec";
 
 /** One shape, and where each of its parts stands (3 x 4, row by row). */
 export interface Shape {
@@ -21,7 +21,11 @@ export interface Outside {
   radius: number;
   /** Where on a planet or moon; `null`: it stands on no ground. */
   stands: Frame | null;
+  /** Where that ground is open. */
+  holes: Hole[];
 }
+/** From a frame into a box whose sides are at -1 and 1, row by row. */
+export type Hole = OutsideView["holes"][number];
 
 /** The shapes lie in the bytes one kind after the other: triangles, places of
  *  the parts, corners (`svc_maps::Outside::data`). */
@@ -41,7 +45,14 @@ export function outsideOf(view: OutsideView, data: ArrayBuffer): Outside {
     middle: view.middle,
     radius: view.radius,
     stands: view.stands && { at: view.stands.at, axes: axesIn(view.stands.turn.flat()) },
+    holes: view.holes,
   };
+}
+
+/** A place's hole as another frame on its body sees it. */
+export function holeIn(to: Frame, place: Frame, hole: Hole): Hole {
+  const from = into(place, to.at, [0, 0, 0]);
+  return hole.map(([x, y, z, w]) => [...inPlace(to, onBody(place, [x, y, z])), w + dot([x, y, z], from)]) as Hole;
 }
 
 // ── The marks ───────────────────────────────────────────────────────────────
