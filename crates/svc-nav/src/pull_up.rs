@@ -10,23 +10,15 @@
 
 use std::collections::VecDeque;
 
-use sc_nav_geo::stopping_distance;
 use svc_telemetry::{FlightMode, Frame, QuantumState};
 
-use crate::{G, Impact};
+use crate::braking::Air;
+use crate::{ByHeight, Impact, Ship};
 
 /// Ground coming slower than this is no crash, m/s.
 const HARD: f64 = 25.0;
 /// Until one has heard it and pulled, s.
 const REACT: f64 = 1.5;
-/// What air of 1 kg/m³ takes off a metre a second, squared. An RSI Hermes
-/// loses 0.00073 (measured on Pyro VI); other ships are not known yet, so
-/// less is counted on.
-const DRAG: f64 = 0.0004;
-/// Air gets denser by the factor e every so many m down. Measured 8,500 on
-/// Nyx I and about that from top to bottom on Pyro II and VI; on small moons
-/// it is less, and the air there stops the ship a little sooner than this.
-const DENSER: f64 = 8_500.0;
 /// Leaving navigation mode takes the speed above the ship's combat speed off
 /// far harder than the engines brake: recorded 285 m/s² and more, where they
 /// alone gave 20 to 32. It is the last way out of a dive, so it counts, with
@@ -44,8 +36,6 @@ const SURE: f64 = 0.12;
 const HOLD: f64 = 0.5;
 /// How fast the ground comes is measured over so long, s.
 const OVER: f64 = 1.05;
-/// m/s², for a ship whose brakes are not known.
-const BRAKES: f64 = 15.0;
 /// What the map said counts for so long, s,
 const MAP: f64 = 0.8;
 /// and it has to say it twice in a row.
@@ -87,9 +77,9 @@ pub struct PullUp {
 }
 
 impl PullUp {
-    /// One telemetry frame, received at `ms`; `brakes` in m/s². Whether to
-    /// say it now.
-    pub fn frame(&mut self, ms: i64, frame: &Frame, brakes: Option<f64>) -> bool {
+    /// One telemetry frame, received at `ms`, with what slows the ship and the
+    /// air of the body it flies over. Whether to say it now.
+    pub fn frame(&mut self, ms: i64, frame: &Frame, ship: &Ship, body: ByHeight) -> bool {
         let vehicle = frame
             .vehicle
             .as_ref()
@@ -100,13 +90,15 @@ impl PullUp {
             return false;
         };
         let i = &flight.instruments;
+        let radar = i.radar_altitude.map(f64::from);
+        let altitude = i.altitude.map(f64::from).or(radar).unwrap_or(0.0);
         self.height(
             ms as f64 / 1000.0,
-            i.radar_altitude.map(f64::from),
+            radar,
             f64::from(i.vertical_speed),
             f64::from(i.speed),
-            f64::from(i.atmospheric_density),
-            brakes.unwrap_or(BRAKES),
+            Air::new(altitude, f64::from(i.atmospheric_density), body),
+            ship,
         )
     }
 
@@ -117,9 +109,10 @@ impl PullUp {
 
     /// The map at `ms`: where the ship would hit the ground, `None` where it
     /// does not within [`PullUp::reach`].
-    pub fn mapped(&mut self, ms: i64, impact: Option<&Impact>, brakes: Option<f64>) {
+    pub fn mapped(&mut self, ms: i64, impact: Option<&Impact>, ship: &Ship, body: ByHeight) {
         let near = impact.is_some_and(|i| {
-            i.hard > HARD && !stops(i.way, i.speed, 0.0, brakes.unwrap_or(BRAKES))
+            let air = Air::new(i.altitude, i.air, body);
+            i.hard > HARD && !stops(i.way, i.speed, i.down, |way| air.below(way * i.down), ship)
         });
         let before = self.map.map_or(0, |m| m.1);
         self.map = Some((ms as f64 / 1000.0, if near { before + 1 } else { 0 }));
@@ -131,8 +124,8 @@ impl PullUp {
         high: Option<f64>,
         vsi: f64,
         speed: f64,
-        air: f64,
-        brakes: f64,
+        air: Air,
+        ship: &Ship,
     ) -> bool {
         let Some(high) = high else {
             *self = Self::default();
@@ -161,7 +154,7 @@ impl PullUp {
         let near = !(map.is_some() && high > SEA)
             && coming > HARD
             && speed > HARD
-            && !stops(high - ground, coming, air, brakes);
+            && !stops(high - ground, coming, 1.0, |way| air.below(way), ship);
         if near {
             let since = *self.near.get_or_insert(t);
             if t - since >= SURE {
@@ -191,37 +184,38 @@ impl PullUp {
     }
 }
 
-/// Whether a ship so high, m, sinking so fast, m/s, in air so dense, kg/m³,
-/// can still stop above the ground.
-fn stops(high: f64, sink: f64, air: f64, brakes: f64) -> bool {
-    // The engines hold the ship up with what does not brake it.
-    let brakes = (brakes - G).max(brakes * 0.3);
-    if stopping_distance(sink, brakes, REACT) < high {
-        return true;
-    }
-    let (mut left, mut sink, mut t) = (high, sink, 0.0);
-    let step = 0.1;
-    while left > 0.0 {
-        let air = air * ((high - left) / DENSER).exp();
-        let pull = match sink {
-            _ if t < REACT => 0.0,
-            s if s > COMBAT => brakes.max(DROP),
-            _ => brakes,
-        };
-        let slower = air * DRAG * sink * sink + pull;
-        sink -= slower * step;
-        if sink <= 0.0 {
-            return true;
+/// Whether a ship at so many m/s can still stop short of the ground so far, m,
+/// ahead of it; `down` of the way goes down, `air` has the density so many m
+/// on.
+fn stops(far: f64, speed: f64, down: f64, air: impl Fn(f64) -> f64, ship: &Ship) -> bool {
+    let pull = |speed: f64, dense: f64| {
+        let engines = ship.pull(dense, down);
+        if speed > COMBAT {
+            engines.max(DROP)
+        } else {
+            engines
         }
-        left -= sink * step;
-        t += step;
-    }
-    false
+    };
+    ship.stopping(speed, REACT, far, air, pull).is_some()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 20 m/s², always as strong, with the drag of an RSI Hermes.
+    const SHIP: Ship = Ship {
+        engines: 20.0,
+        up: 20.0,
+        drag: 0.000_73,
+        left: [1.0; 9],
+        dense: 1.0,
+    };
+
+    /// So dense here, and denser further down as on most planets.
+    fn thick(air: f64) -> Air<'static> {
+        Air::new(0.0, air, None)
+    }
 
     /// Straight down at 15 frames a second, air as dense as `air` says at a
     /// height; how high it is when it first speaks.
@@ -236,8 +230,8 @@ mod tests {
                 Some(high),
                 -sink,
                 sink,
-                air(high),
-                20.0,
+                thick(air(high)),
+                &SHIP,
             ) {
                 return Some(high);
             }
@@ -248,22 +242,22 @@ mod tests {
 
     #[test]
     fn it_speaks_while_there_is_still_time_to_stop() {
-        // 100 m/s, 20 m/s² less one G: 490 m to stop and 150 m to react.
+        // 100 m/s, 20 m/s² less a fifth: 312 m to stop and 150 m to react.
         let high = speaks(3_000.0, 100.0, |_| 0.0).unwrap();
-        assert!((600.0..645.0).contains(&high), "{high}");
+        assert!((430.0..468.0).contains(&high), "{high}");
         assert_eq!(speaks(500.0, 20.0, |_| 0.0), None);
     }
 
     #[test]
     fn a_dive_on_a_moon_hears_it_kilometres_up() {
-        // 1 km/s: 1.5 km to react, 4.7 km down to 250 m/s, 3.1 km to stop,
+        // 1 km/s: 1.5 km to react, 4.7 km down to 250 m/s, 2 km to stop,
         // and mountains.
         let bare = speaks(80_000.0, 1_000.0, |_| 0.0).unwrap();
-        assert!((10_300.0..10_900.0).contains(&bare), "{bare}");
+        assert!((9_200.0..9_750.0).contains(&bare), "{bare}");
         // As thin as on the moons recorded, the air hardly helps.
         let thin = |high: f64| 0.09 * (-high / 3_000.0).exp();
         let thin = speaks(80_000.0, 1_000.0, thin).unwrap();
-        assert!((8_500.0..bare).contains(&thin), "{thin}");
+        assert!((7_500.0..bare).contains(&thin), "{thin}");
     }
 
     #[test]
@@ -274,7 +268,14 @@ mod tests {
         let mut said = Vec::new();
         for n in 0..2500 {
             let air = 3.0 * (-high / 8_500.0_f64).exp();
-            if p.height(f64::from(n) / 15.0, Some(high), -sink, sink, air, 20.0) {
+            if p.height(
+                f64::from(n) / 15.0,
+                Some(high),
+                -sink,
+                sink,
+                thick(air),
+                &SHIP,
+            ) {
                 said.push(high);
             }
             sink += (20.6 - 0.00073 * air * sink * sink) / 15.0;
@@ -295,13 +296,20 @@ mod tests {
         let mut p = PullUp::default();
         let rises = (0..60).any(|n| {
             let t = f64::from(n) / 15.0;
-            p.height(t, Some(300.0 - 60.0 * t), 0.0, 120.0, 1.0, 20.0)
+            p.height(t, Some(300.0 - 60.0 * t), 0.0, 120.0, thick(1.0), &SHIP)
         });
         assert!(rises);
         let mut p = PullUp::default();
         let jumps = (0..60).any(|n| {
             let high = if n < 30 { 600.0 } else { 90.0 };
-            p.height(f64::from(n) / 15.0, Some(high), 0.0, 120.0, 1.0, 20.0)
+            p.height(
+                f64::from(n) / 15.0,
+                Some(high),
+                0.0,
+                120.0,
+                thick(1.0),
+                &SHIP,
+            )
         });
         assert!(!jumps);
     }
@@ -311,7 +319,14 @@ mod tests {
         let mut p = PullUp::default();
         let said = (0..30).any(|n| {
             let sink = if n == 20 { 200.0 } else { 0.0 };
-            p.height(f64::from(n) / 15.0, Some(150.0), -sink, 100.0, 1.0, 20.0)
+            p.height(
+                f64::from(n) / 15.0,
+                Some(150.0),
+                -sink,
+                100.0,
+                thick(1.0),
+                &SHIP,
+            )
         });
         assert!(!said);
     }
@@ -339,35 +354,51 @@ mod tests {
             way,
             speed: 200.0,
             hard,
+            down: 0.0,
+            altitude: 200.0,
+            air: 0.0,
         };
-        // 300 m to react, 1.96 km to stop.
+        // 300 m to react, 1 km to stop.
         let says = |i: Option<Impact>| {
             let mut p = PullUp::default();
             (0..30).any(|n: i32| {
                 if n % 3 == 0 {
-                    p.mapped(i64::from(n) * 67, i.as_ref(), Some(20.0));
+                    p.mapped(i64::from(n) * 67, i.as_ref(), &SHIP, None);
                 }
-                p.height(f64::from(n) * 0.067, Some(200.0), 0.0, 200.0, 1.0, 20.0)
+                p.height(
+                    f64::from(n) * 0.067,
+                    Some(200.0),
+                    0.0,
+                    200.0,
+                    thick(1.0),
+                    &SHIP,
+                )
             })
         };
-        assert!(says(Some(hit(2_000.0, 90.0))));
-        assert!(!says(Some(hit(2_400.0, 90.0))));
+        assert!(says(Some(hit(1_250.0, 90.0))));
+        assert!(!says(Some(hit(1_350.0, 90.0))));
+        // Air in between helps.
+        let thick = Impact {
+            air: 1.0,
+            ..hit(1_250.0, 90.0)
+        };
+        assert!(!says(Some(thick)));
         // Skimming the ground is no crash.
-        assert!(!says(Some(hit(2_000.0, 10.0))));
+        assert!(!says(Some(hit(1_250.0, 10.0))));
         assert!(!says(None));
     }
 
     #[test]
     fn high_up_the_map_knows_better() {
-        // Down at 100 m/s, 640 m over sea level, over a deep valley.
+        // Down at 120 m/s, 700 m over sea level, over a deep valley.
         let says = |map: bool| {
             let mut p = PullUp::default();
             (0..18).any(|n: i32| {
                 let t = f64::from(n) * 0.067;
                 if map {
-                    p.mapped(i64::from(n) * 67, None, Some(20.0));
+                    p.mapped(i64::from(n) * 67, None, &SHIP, None);
                 }
-                p.height(t, Some(640.0 - 100.0 * t), -100.0, 100.0, 0.0, 20.0)
+                p.height(t, Some(700.0 - 120.0 * t), -120.0, 120.0, thick(0.0), &SHIP)
             })
         };
         assert!(says(false) && !says(true));

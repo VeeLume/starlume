@@ -85,6 +85,11 @@ impl CookedData {
         self.ships.travel.bodies().get(&id.parse().ok()?)
     }
 
+    /// How dense its air is by height; `None` without air.
+    pub fn star_air(&self, id: &str) -> Option<crate::ships::AirDensity> {
+        self.ships.air.get(&id.parse().ok()?).copied()
+    }
+
     /// The place on the map an entry of the star map is, or lies in: a
     /// hangar's is the station it belongs to.
     pub fn star_place(&self, map: &StarIndex, guid: &str) -> Option<String> {

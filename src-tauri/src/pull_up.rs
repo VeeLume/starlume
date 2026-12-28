@@ -17,8 +17,9 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use svc_data::ships::AirDensity;
 use svc_maps::Terrain;
-use svc_nav::{Call, PullUp};
+use svc_nav::{ByHeight, Call, PullUp, Ship};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
@@ -57,12 +58,15 @@ struct State {
     on: bool,
     volume: u8,
     warning: PullUp,
-    /// The ship and how hard it brakes, m/s².
-    ship: Option<(String, Option<f64>)>,
+    /// The ship and what slows it.
+    ship: Option<(String, Ship)>,
     reading: bool,
     /// The body the ship flies over and its ground; no ground: it has none.
     ground: Option<(String, Option<Arc<Terrain>>)>,
     ground_reading: bool,
+    /// The same body and its air.
+    air: Option<(String, Option<AirDensity>)>,
+    air_reading: bool,
     looking: bool,
     looked: Option<Instant>,
     /// When the last frame said so, and what.
@@ -115,11 +119,12 @@ pub(crate) fn on_stream_ended() {
     state.warning = PullUp::default();
     state.said = None;
     state.ground = None;
+    state.air = None;
 }
 
 /// Look where the ship would hit the ground, and see to it that the ground is
 /// at hand while that can be told.
-fn look(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame, brakes: Option<f64>) {
+fn look(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame, ship: Ship) {
     let flight = frame.vehicle.as_ref().and_then(|v| v.flight.as_ref());
     let flight = flight.filter(|f| !f.landed).map(|f| &f.instruments);
     let altitude = flight.and_then(|i| i.altitude);
@@ -128,6 +133,8 @@ fn look(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame, brakes: Option<f
     if !state.on {
         return;
     }
+    let air = (state.air.as_ref()).filter(|a| Some(&a.0) == body.as_ref());
+    let air = air.and_then(|a| a.1);
     let held = state.ground.as_ref().map(|g| g.0.as_str());
     let near = altitude.is_some_and(|a| a < if held.is_some() { FAR } else { NEAR });
     // Landed or away: it is read again in a second or two.
@@ -160,9 +167,33 @@ fn look(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame, brakes: Option<f
         let mut state = self::state();
         state.looking = false;
         if let Some(impact) = impact {
-            state.warning.mapped(ms, impact.as_ref(), brakes);
+            with_air(air, |air| {
+                state.warning.mapped(ms, impact.as_ref(), &ship, air)
+            });
         }
     });
+}
+
+/// The air by height, as the braking asks for it.
+fn with_air<T>(air: Option<AirDensity>, f: impl FnOnce(ByHeight) -> T) -> T {
+    match air {
+        Some(air) => f(Some(&|high| air.at(high))),
+        None => f(None),
+    }
+}
+
+/// The air of the body the ship is at, precisely or not.
+async fn read_air(app: AppHandle, body: String) {
+    let air = match crate::session_names::default_channel(&app).await {
+        Some(channel) => (cooked_for(&app, &channel).await.ok()).and_then(|c| c.star_air(&body)),
+        None => None,
+    };
+    release_if_hidden(&app);
+    let mut state = state();
+    state.air_reading = false;
+    if state.on {
+        state.air = Some((body, air));
+    }
 }
 
 async fn read_ground(app: AppHandle, body: String) {
@@ -191,13 +222,15 @@ async fn read_ground(app: AppHandle, body: String) {
 
 /// A frame of the stream, received at `ms`.
 pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
-    let mut state = state();
-    if !state.on {
+    if !state().on {
         return;
     }
+    // Never one lock inside the other.
+    let body = crate::nav::read(|t| t.state().map(|h| h.body));
+    let mut state = state();
     let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
     let known = state.ship.as_ref().filter(|s| Some(s.0.as_str()) == ship);
-    let brakes = known.and_then(|s| s.1);
+    let slows = known.map_or_else(Ship::default, |s| s.1);
     if let (Some(ship), None, false) = (ship, known, state.reading) {
         state.reading = true;
         tauri::async_runtime::spawn(read(app.clone(), ship.to_owned()));
@@ -205,10 +238,16 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     if state.looked.is_none_or(|l| l.elapsed() >= EVERY) {
         state.looked = Some(Instant::now());
         drop(state);
-        look(app, ms, frame, brakes);
+        look(app, ms, frame, slows);
         state = self::state();
     }
-    if !state.warning.frame(ms, frame, brakes) {
+    let held = state.air.as_ref().filter(|a| Some(&a.0) == body.as_ref());
+    let air = held.and_then(|a| a.1);
+    if let (Some(body), None, false) = (body, held, state.air_reading) {
+        state.air_reading = true;
+        tauri::async_runtime::spawn(read_air(app.clone(), body));
+    }
+    if !with_air(air, |air| state.warning.frame(ms, frame, &slows, air)) {
         state.said = None;
         return;
     }
@@ -242,15 +281,15 @@ fn speak(sounds: &Sounds) {
 }
 
 async fn read(app: AppHandle, ship: String) {
-    let brakes = match crate::session_names::default_channel(&app).await {
+    let slows = match crate::session_names::default_channel(&app).await {
         Some(channel) => (cooked_for(&app, &channel).await.ok())
-            .and_then(|cooked| mod_ships::brakes(&cooked, &ship)),
+            .and_then(|cooked| crate::nav::ship(&cooked, &ship)),
         None => None,
     };
     release_if_hidden(&app);
     let mut state = state();
     state.reading = false;
-    state.ship = Some((ship, brakes));
+    state.ship = Some((ship, slows.unwrap_or_default()));
 }
 
 /// Hear both once, as in a dive.

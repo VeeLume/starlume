@@ -10,7 +10,7 @@ use std::io::Read;
 
 use sc_nav_geo::Geo;
 use svc_data::{DataService, InstallRef};
-use svc_nav::{Call, Ground, PullUp, Tracker};
+use svc_nav::{ByHeight, Call, Ground, PullUp, Ship, Tracker};
 
 #[test]
 #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE, STARLUME_CAPTURE, STARLUME_SEEN and STARLUME_BODY"]
@@ -34,6 +34,7 @@ fn against_positions_seen() {
         .terrain(&install, cooked.star_body(&id).unwrap())
         .unwrap())
     .unwrap();
+    let known = cooked.star_air(&id).expect("a body with air");
     let ground = Ground { id, radius };
     let mut seen = std::fs::read_to_string(env("STARLUME_SEEN"))
         .unwrap()
@@ -50,6 +51,9 @@ fn against_positions_seen() {
     flate2::read::MultiGzDecoder::new(std::fs::File::open(env("STARLUME_CAPTURE")).unwrap())
         .read_to_end(&mut text)
         .ok();
+    let known = |high: f64| known.at(high);
+    let air: ByHeight = Some(&known);
+    let ship = Ship::default();
     let mut set = Tracker::default();
     let (mut warning, mut said) = (PullUp::default(), false);
     let (mut last_look, mut looks, mut took) = (0, 0, 0.0);
@@ -99,10 +103,10 @@ fn against_positions_seen() {
                         i.way, i.speed, i.hard
                     );
                 }
-                warning.mapped(ms, impact.as_ref(), Some(20.0));
+                warning.mapped(ms, impact.as_ref(), &ship, air);
             }
         }
-        let now = warning.frame(ms, &frame, Some(20.0));
+        let now = warning.frame(ms, &frame, &ship, air);
         if now != said {
             said = now;
             println!(

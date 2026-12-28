@@ -23,12 +23,16 @@
 
 use std::collections::VecDeque;
 
-use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff, stopping_distance};
+use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff};
 use serde::{Deserialize, Serialize};
 use svc_telemetry::{Frame, QuantumState};
 
+use braking::Air;
+
+mod braking;
 mod pull_up;
 
+pub use braking::{ByHeight, Ship};
 pub use pull_up::{Call, PullUp};
 
 /// About how far around an outpost its area reaches, m.
@@ -67,6 +71,8 @@ const STEADY: f64 = 0.4;
 const STEADY_NOSE: f64 = 0.5;
 /// From the word to brake until the ship does, s.
 const REACTION: f64 = 2.0;
+/// No ship needs further to stop, m.
+const FAR: f64 = 1e6;
 /// One is over the target this near it, m, or nearer than one is high.
 const OVER: f64 = 1_000.0;
 /// Sinking slower than this is no fall, m/s,
@@ -146,6 +152,11 @@ pub struct Impact {
     pub speed: f64,
     /// and how much of it goes into the ground there.
     pub hard: f64,
+    /// How much of the way goes down: 1 straight down, below 0 up.
+    pub down: f64,
+    /// Now: the height over the radius, m, and the air, kg/m³.
+    pub altitude: f64,
+    pub air: f64,
 }
 
 /// The way to the target.
@@ -254,6 +265,8 @@ pub struct Tracker {
     bound: Option<Spot>,
     left: Option<f64>,
     last: Option<Sample>,
+    /// The air around the ship, kg/m³.
+    air: f64,
     /// The last [`FELT`] seconds as the game sent them.
     felt: VecDeque<Sample>,
     /// What the G-meter shows in steady flight, G ([`Tracker::fly`]).
@@ -317,6 +330,7 @@ impl Tracker {
             return;
         };
         let i = &flight.instruments;
+        self.air = f64::from(i.atmospheric_density);
         self.fly(Sample {
             t: ms as f64 / 1000.0,
             speed: f64::from(i.speed),
@@ -594,11 +608,7 @@ impl Tracker {
         let distance = from.angle_to(&to) * ground.radius;
         let bearing = from.bearing_to(&to);
         let flying = self.last.filter(|s| s.altitude.is_some());
-        let closing = flying.map_or(0.0, |s| {
-            let level = level_speed(&s);
-            let along = self.nav.track().unwrap_or(s.heading);
-            level * sc_nav_geo::angle_diff(bearing, along).to_radians().cos()
-        });
+        let closing = self.closing(bearing);
         Some(Way {
             distance,
             bearing,
@@ -606,6 +616,14 @@ impl Tracker {
             arrival: (closing > 5.0)
                 .then(|| distance / closing)
                 .or_else(|| self.above(distance).map(|(high, down)| high / down)),
+        })
+    }
+
+    /// How fast the ship comes nearer to what lies that way, m/s.
+    fn closing(&self, bearing: f64) -> f64 {
+        (self.last.filter(|s| s.altitude.is_some())).map_or(0.0, |s| {
+            let along = self.nav.track().unwrap_or(s.heading);
+            level_speed(&s) * angle_diff(bearing, along).to_radians().cos()
         })
     }
 
@@ -617,12 +635,27 @@ impl Tracker {
         (high > 0.0 && distance < high.max(OVER) && s.vsi < -SINKING).then_some((high, -s.vsi))
     }
 
-    /// How to stop at the target, with `brakes` m/s² to do it. Once it says
-    /// so it goes on saying brake until the ship is there or comes no closer.
-    pub fn stop(&mut self, brakes: f64) -> Option<Stop> {
-        let there = self.way()?;
+    /// How to stop at the target, with what slows the ship and the body's
+    /// air. Once it says so it goes on saying brake until the ship is there or
+    /// comes no closer.
+    pub fn stop(&mut self, ship: &Ship, body: ByHeight) -> Option<Stop> {
+        let there = self.way().filter(|_| ship.engines > 0.0)?;
         let s = self.last.filter(|s| s.altitude.is_some())?;
-        let g = (brakes > 0.0).then(|| self.nav.guidance(brakes, REACTION))??;
+        let altitude = s.altitude?;
+        let air = Air::new(altitude, self.air, body);
+        let to = Geo::from_fixed(self.target.as_ref()?.at).r - self.ground.as_ref()?.radius;
+        // From here to there the way goes down evenly.
+        let level = |speed: f64| {
+            let down = |way: f64| (altitude - to) * (way / there.distance.max(1.0)).min(1.0);
+            let pull = |_: f64, dense: f64| ship.pull(dense, 0.0);
+            ship.stopping(speed, REACTION, FAR, |way| air.below(down(way)), pull)
+        };
+        // As brakes that are always as strong and take the ship as far.
+        let closing = self.closing(there.bearing);
+        let brakes = (level(closing).filter(|_| closing > 0.0)).map_or(ship.engines, |way| {
+            closing * closing / (2.0 * (way - closing * REACTION).max(1.0))
+        });
+        let g = self.nav.guidance(brakes, REACTION)?;
         let mut stop = Stop {
             brake: match g.cue {
                 Cue::Cruise => Brake::Later,
@@ -636,9 +669,9 @@ impl Tracker {
         };
         // Over the target the way that counts is the one down.
         if let Some((high, down)) = self.above(there.distance) {
-            // The engines hold the ship up with what does not brake it.
-            let brakes = (brakes - self.hold.unwrap_or(1.0) * G).max(brakes * 0.3);
-            let way = stopping_distance(down, brakes, REACTION);
+            let pull = |_: f64, dense: f64| ship.pull(dense, 1.0);
+            let way =
+                (ship.stopping(down, REACTION, FAR, |way| air.below(way), pull)).unwrap_or(FAR);
             let in_s = ((high - way) / down).max(0.0);
             if stop.in_s.is_none_or(|t| in_s < t) {
                 stop = Stop {
@@ -658,7 +691,7 @@ impl Tracker {
             stop = Stop {
                 brake: Brake::Now,
                 in_s: Some(0.0),
-                way: stopping_distance(s.speed, brakes, REACTION),
+                way: level(s.speed).unwrap_or(FAR),
             };
         }
         self.braking = stop.brake == Brake::Now;
@@ -771,6 +804,9 @@ impl Tracker {
                     way,
                     speed: s.speed,
                     hard: (level * slope - s.vsi) / slope.hypot(1.0),
+                    down: -s.vsi / s.speed,
+                    altitude,
+                    air: self.air,
                 }
             })
         }))
@@ -1136,22 +1172,25 @@ mod tests {
     fn it_says_when_to_brake() {
         // 200 m/s and 10 m/s²: 2 km to stop, and 400 m until one does.
         let mut t = bound(40_000.0);
-        let stop = t.stop(10.0).unwrap();
+        let stop = t.stop(&brakes(10.0), None).unwrap();
         assert_eq!(stop.brake, Brake::Later);
         assert!((stop.way - 2_400.0).abs() < 1.0);
         assert!((stop.in_s.unwrap() - 88.0).abs() < 1.0);
-        assert_eq!(bound(23_500.0).stop(10.0).unwrap().brake, Brake::Soon);
+        assert_eq!(
+            bound(23_500.0).stop(&brakes(10.0), None).unwrap().brake,
+            Brake::Soon
+        );
         let mut t = bound(22_000.0);
-        let stop = t.stop(10.0).unwrap();
+        let stop = t.stop(&brakes(10.0), None).unwrap();
         assert_eq!((stop.brake, stop.in_s), (Brake::Now, Some(0.0)));
         // Slowing down does not take it back.
         t.sample(flying(100.1, 100.0, 90.0));
-        assert_eq!(t.stop(10.0).unwrap().brake, Brake::Now);
+        assert_eq!(t.stop(&brakes(10.0), None).unwrap().brake, Brake::Now);
         // Flown past.
-        let stop = bound(5_000.0).stop(10.0).unwrap();
+        let stop = bound(5_000.0).stop(&brakes(10.0), None).unwrap();
         assert_eq!((stop.brake, stop.in_s), (Brake::Away, None));
-        assert_eq!(bound(40_000.0).stop(0.0), None);
-        assert_eq!(flown().stop(10.0), None);
+        assert_eq!(bound(40_000.0).stop(&brakes(0.0), None), None);
+        assert_eq!(flown().stop(&brakes(10.0), None), None);
     }
 
     #[test]
@@ -1172,27 +1211,33 @@ mod tests {
         };
         let mut t = falling(10_400.0, -200.0);
         assert!((t.way().unwrap().arrival.unwrap() - 50.0).abs() < 0.1);
-        // 20 m/s² less the one G that holds it up: 1962 m, and 400 m until it brakes.
-        let stop = t.stop(20.0).unwrap();
+        // 20 m/s² less a fifth: 1250 m, and 400 m until it brakes.
+        let stop = t.stop(&brakes(20.0), None).unwrap();
         assert_eq!(stop.brake, Brake::Later);
-        assert!((stop.way - 2_362.0).abs() < 2.0, "{}", stop.way);
-        assert!((stop.in_s.unwrap() - 38.2).abs() < 0.1);
-        let mut t = falling(2_500.0, -200.0);
-        assert_eq!(t.stop(20.0).unwrap().brake, Brake::Now);
+        assert!((stop.way - 1_650.0).abs() < 2.0, "{}", stop.way);
+        assert!((stop.in_s.unwrap() - 41.75).abs() < 0.1);
+        let mut t = falling(2_000.0, -200.0);
+        assert_eq!(t.stop(&brakes(20.0), None).unwrap().brake, Brake::Now);
         // It holds until the ship is slow.
         t.sample(Sample {
-            altitude: Some(2_480.0),
+            altitude: Some(1_980.0),
             vsi: -40.0,
             ..flying(116.1, 40.0, 90.0)
         });
-        assert_eq!(t.stop(20.0).unwrap().brake, Brake::Now);
+        assert_eq!(t.stop(&brakes(20.0), None).unwrap().brake, Brake::Now);
         t.sample(Sample {
-            altitude: Some(2_479.0),
+            altitude: Some(1_979.0),
             ..flying(116.2, 3.0, 90.0)
         });
-        assert_ne!(t.stop(20.0).unwrap().brake, Brake::Now);
+        assert_ne!(t.stop(&brakes(20.0), None).unwrap().brake, Brake::Now);
         // Hanging over it there is nothing to brake.
-        assert_ne!(falling(2_500.0, 0.0).stop(20.0).unwrap().brake, Brake::Now);
+        assert_ne!(
+            falling(2_500.0, 0.0)
+                .stop(&brakes(20.0), None)
+                .unwrap()
+                .brake,
+            Brake::Now
+        );
     }
 
     #[test]
@@ -1234,6 +1279,34 @@ mod tests {
         // Not where the position is a guess.
         t.sure = 500.0;
         assert_eq!(t.impact(10_000.0, &slope), None);
+    }
+
+    /// Always as strong, whatever the air.
+    fn brakes(engines: f64) -> Ship {
+        Ship {
+            engines,
+            up: engines,
+            drag: 0.0,
+            left: [1.0; 9],
+            dense: 1.0,
+        }
+    }
+
+    #[test]
+    fn air_on_the_way_down_brakes_too() {
+        let ship = Ship {
+            drag: 0.000_73,
+            ..brakes(10.0)
+        };
+        let mut t = bound(40_000.0);
+        let bare = t.stop(&ship, None).unwrap().way;
+        t.air = 1.0;
+        let thick = t.stop(&ship, None).unwrap().way;
+        assert!((bare - 2_400.0).abs() < 1.0 && thick < 1_600.0, "{thick}");
+        // The body's air is what the ship measures here, whatever its data say.
+        let body = |_: f64| 0.8;
+        let known = t.stop(&ship, Some(&body)).unwrap().way;
+        assert!((known - thick).abs() < 1.0, "{known} {thick}");
     }
 
     /// Flat, but for a ridge north to south so far east.

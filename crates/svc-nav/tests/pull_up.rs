@@ -1,17 +1,23 @@
 //! How often recorded flights would have heard "pull up", and when.
 //!
 //! `STARLUME_CAPTURE`: `telemetry.jsonl.gz` files, separated by `;`.
-//! `STARLUME_BRAKES`: m/s², else as for a ship nobody knows.
+//! `STARLUME_SHIP`: what its engines brake and push up, m/s²,
+//! and its drag, else as for a
+//! ship nobody knows.
 
 use std::io::{BufRead, BufReader};
 
-use svc_nav::{Call, PullUp};
+use svc_nav::{Call, PullUp, Ship};
 
 #[test]
 #[ignore = "needs STARLUME_CAPTURE"]
 fn recorded_flights_hear_it() {
     let files = std::env::var("STARLUME_CAPTURE").expect("set STARLUME_CAPTURE");
-    let brakes = (std::env::var("STARLUME_BRAKES").ok()).and_then(|b| b.parse().ok());
+    let mut ship = Ship::default();
+    if let Ok(known) = std::env::var("STARLUME_SHIP") {
+        let n: Vec<f64> = known.split(',').map(|n| n.parse().unwrap()).collect();
+        [ship.engines, ship.up, ship.drag] = n.try_into().expect("engines,up,drag");
+    }
     for (n, file) in files.split(';').enumerate() {
         let file = std::fs::File::open(file).expect("open the capture");
         let (mut p, mut on, mut frames) = (PullUp::default(), None, 0);
@@ -31,7 +37,9 @@ fn recorded_flights_hear_it() {
                 continue;
             };
             frames += 1;
-            let now = p.frame(ms, &frame, brakes).then(|| Call::first(&frame));
+            let now = p
+                .frame(ms, &frame, &ship, None)
+                .then(|| Call::first(&frame));
             if now != on {
                 on = now;
                 let i =

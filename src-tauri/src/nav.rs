@@ -29,6 +29,8 @@ use crate::error::AppError;
 
 /// So many ways flown are kept,
 const KEEP: usize = 200;
+/// m/s² per G.
+const G: f64 = 9.806_65;
 /// each with about so many points.
 const POINTS: usize = 400;
 /// Higher or lower than this over the body's radius it is a place in orbit, m.
@@ -136,6 +138,22 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
 /// Ask the tracker something (the overlay's navigation layer).
 pub(crate) fn read<T>(f: impl FnOnce(&mut Tracker) -> T) -> T {
     with(|nav| f(&mut nav.tracker))
+}
+
+/// What slows a ship, by its class name; `None` for one this build has no
+/// thrust of. Nose ahead, stock parts, no cargo.
+pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
+    let flight = mod_ships::flight(cooked, class)?;
+    let push = flight.acceleration.as_ref()?;
+    let (engines, up) = (push.backward * G, push.up * G);
+    let dense = (flight.thrust_in_air.as_ref()).map_or(1.0, |t| f64::from(t.max_density));
+    (engines > 0.0).then(|| svc_nav::Ship {
+        engines,
+        up,
+        drag: flight.drag(1.0, 1.0),
+        left: std::array::from_fn(|n| flight.thrust_share(dense * n as f64 / 8.0)),
+        dense,
+    })
 }
 
 /// Which channel runs the stream does not say; the places are the same.

@@ -96,7 +96,9 @@ use serde::{Deserialize, Serialize};
 /// box without a paint has its material's, and spots count per spawn point.
 /// rev 43: sc-holotable v0.71: which records are the same ship, and the
 /// slots a player changes.
-pub const STARLUME_COOK_REV: u32 = 44;
+/// rev 45: what air does to a ship, and the air of planets and moons by
+/// height ([`crate::ships::ShipsIndex::air`]), for the braking hints.
+pub const STARLUME_COOK_REV: u32 = 45;
 
 /// The version guard for the processed snapshot on disk — composes the
 /// upstream cook version so *either* bump invalidates cleanly.

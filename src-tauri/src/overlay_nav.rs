@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use svc_data::ships::AirDensity;
 use svc_maps::Terrain;
 use svc_nav::{Ahead, Stop, Tracker, Way};
 use tauri::{AppHandle, Emitter, Manager};
@@ -73,11 +74,18 @@ struct Layer {
     /// The plate is being worked out, or the game data read.
     looking: bool,
     reading: bool,
-    /// The ship and how hard it brakes, m/s².
-    ship: Option<(String, Option<f64>)>,
-    /// The target's body and its ground.
-    ground: Option<(String, Option<Arc<Terrain>>)>,
+    /// The ship and what slows it.
+    ship: Option<(String, Option<svc_nav::Ship>)>,
+    /// The target's body.
+    body: Option<(String, Body)>,
     shown: Option<OverlayNavView>,
+}
+
+/// What there is to know about a planet or moon one flies over.
+#[derive(Clone, Default)]
+struct Body {
+    ground: Option<Arc<Terrain>>,
+    air: Option<AirDensity>,
 }
 
 static STATE: LazyLock<Mutex<Layer>> = LazyLock::new(Mutex::default);
@@ -101,7 +109,7 @@ pub(crate) fn sync(app: &AppHandle) {
 
 /// Nothing to show any more, and nothing held for it.
 pub(crate) fn stop(app: &AppHandle) {
-    state().ground = None;
+    state().body = None;
     show(app, None);
 }
 
@@ -144,12 +152,12 @@ pub(crate) fn on_frame(app: &AppHandle, ship: Option<&str>) {
         return show(app, None);
     };
     let there = here.as_ref() == Some(&body);
-    let (brakes, ground) = {
+    let (brakes, over) = {
         let mut state = state();
         let for_ship = state.ship.as_ref().filter(|s| s.0 == ship);
-        let for_body = state.ground.as_ref().filter(|g| g.0 == body);
+        let for_body = state.body.as_ref().filter(|b| b.0 == body);
         let brakes = for_ship.and_then(|s| s.1);
-        let ground = for_body.and_then(|g| g.1.clone());
+        let over = for_body.map(|b| b.1.clone()).unwrap_or_default();
         let want = (for_ship.is_none(), there && for_body.is_none());
         if want != (false, false) && !state.reading {
             state.reading = true;
@@ -158,12 +166,12 @@ pub(crate) fn on_frame(app: &AppHandle, ship: Option<&str>) {
             tauri::async_runtime::spawn(read(app.clone(), ship, body));
         }
         state.looking = true;
-        (brakes, ground)
+        (brakes, over)
     };
     let app = app.clone();
     // The ground's heights take some milliseconds: not on the stream's task.
     tauri::async_runtime::spawn_blocking(move || {
-        let view = crate::nav::read(|t| view_of(t, brakes, ground.as_deref()));
+        let view = crate::nav::read(|t| view_of(t, brakes.as_ref(), &over));
         let on = {
             let mut state = state();
             state.looking = false;
@@ -175,30 +183,33 @@ pub(crate) fn on_frame(app: &AppHandle, ship: Option<&str>) {
 
 fn view_of(
     tracker: &mut Tracker,
-    brakes: Option<f64>,
-    ground: Option<&Terrain>,
+    brakes: Option<&svc_nav::Ship>,
+    over: &Body,
 ) -> Option<OverlayNavView> {
     let target = tracker.target()?.clone();
     let here = tracker.state();
     let way = tracker.way();
     let near = |w: &Way| w.distance < THERE;
+    let ground = over.ground.as_deref();
+    let air = over.air.map(|a| move |high: f64| a.at(high));
+    let air = air.as_ref().map(|f| f as &dyn Fn(f64) -> f64);
     if here.as_ref().is_some_and(|h| h.landed) && way.as_ref().is_some_and(near) {
         return None;
     }
     Some(OverlayNavView {
         name: target.name,
         way,
-        stop: brakes.and_then(|b| tracker.stop(b)),
+        stop: brakes.and_then(|b| tracker.stop(b, air)),
         ahead: (ground.filter(|_| way.is_some())).and_then(|g| tracker.ahead(&|p| g.height(p))),
         sure: here.as_ref().map(|h| h.sure),
         elsewhere: here.is_some_and(|h| h.body != target.body),
     })
 }
 
-/// Read what the game data says about the ship and the body's ground. What
+/// Read what the game data says about the ship and the body. What
 /// it does not have is not asked for again.
 async fn read(app: AppHandle, ship: Option<String>, body: Option<String>) {
-    let mut found = (None, None);
+    let mut found = (None, Body::default());
     if let Some(channel) = crate::session_names::default_channel(&app).await
         && let Ok(install) = install_for(&app, &channel).await
         && let Ok(cooked) = cooked_for(&app, &channel).await
@@ -206,14 +217,15 @@ async fn read(app: AppHandle, ship: Option<String>, body: Option<String>) {
         let data = app.state::<AppState>().data.clone();
         let (ship, body) = (ship.clone(), body.clone());
         found = tauri::async_runtime::spawn_blocking(move || {
-            let brakes = ship.and_then(|s| mod_ships::brakes(&cooked, &s));
+            let brakes = ship.and_then(|s| crate::nav::ship(&cooked, &s));
+            let air = body.as_ref().and_then(|b| cooked.star_air(b));
             let ground = body.and_then(|b| {
                 let of = cooked.star_body(&b)?;
                 (data.terrain_aside(&install, of))
                     .inspect_err(|e| tracing::warn!("overlay: no ground ahead: {e:#}"))
                     .ok()?
             });
-            (brakes, ground)
+            (brakes, Body { ground, air })
         })
         .await
         .unwrap_or_default();
@@ -227,7 +239,7 @@ async fn read(app: AppHandle, ship: Option<String>, body: Option<String>) {
     }
     // Flown somewhere else meanwhile, or switched off: nobody needs it.
     if state.on && body.is_some() && body == target {
-        state.ground = body.map(|b| (b, found.1));
+        state.body = body.map(|b| (b, found.1));
     }
 }
 
@@ -247,10 +259,11 @@ mod tests {
 
     #[test]
     fn the_plate_says_what_is_known() {
+        let (ship, over) = (svc_nav::Ship::default(), Body::default());
         let mut t = Tracker::default();
-        assert_eq!(view_of(&mut t, Some(9.0), None), None);
+        assert_eq!(view_of(&mut t, Some(&ship), &over), None);
         t.fly_to(Some(target("moon")));
-        let view = view_of(&mut t, Some(9.0), None).unwrap();
+        let view = view_of(&mut t, Some(&ship), &over).unwrap();
         assert_eq!(
             (view.name.as_str(), view.way, view.sure),
             ("Spot", None, None)
@@ -261,10 +274,10 @@ mod tests {
             radius: 300_000.0,
         };
         t.here(&moon, [0.0, 300_000.0, 0.0]);
-        let view = view_of(&mut t, None, None).unwrap();
+        let view = view_of(&mut t, None, &over).unwrap();
         assert!(view.way.unwrap().distance > 470_000.0);
         t.fly_to(Some(target("other")));
-        let view = view_of(&mut t, None, None).unwrap();
+        let view = view_of(&mut t, None, &over).unwrap();
         assert!(view.elsewhere && view.way.is_none());
     }
 

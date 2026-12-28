@@ -4,25 +4,20 @@
 use svc_data::CookedData;
 use svc_data::ships::Flight;
 
-/// m/s² per G.
-const G: f64 = 9.806_65;
-
-/// How hard the ship brakes with its nose ahead, without boost, m/s². With
-/// its stock parts and no cargo: the telemetry tells neither. `None` for a
-/// ship this build has no thrust of.
-pub fn brakes(cooked: &CookedData, class: &str) -> Option<f64> {
+/// How the ship flies, with its stock parts and no cargo: the telemetry tells
+/// neither. `None` for one this build has none of.
+pub fn flight(cooked: &CookedData, class: &str) -> Option<Flight> {
     let index = &cooked.ships;
     let (guid, vehicle) = index.by_record_name(class)?;
     let frames = index.frames.get(guid)?;
-    let flight = Flight::compute(
+    Flight::compute(
         vehicle,
         &vehicle.stock,
         &index.vehicles,
         cooked.holotable.items.as_ref()?,
         &index.components,
         frames,
-    )?;
-    Some(flight.acceleration?.backward * G).filter(|b| *b > 0.0)
+    )
 }
 
 #[cfg(test)]
@@ -31,7 +26,7 @@ mod tests {
 
     #[test]
     fn a_ship_nobody_knows_has_none() {
-        assert_eq!(brakes(&CookedData::default(), "AEGS_Nothing"), None);
+        assert_eq!(flight(&CookedData::default(), "AEGS_Nothing"), None);
     }
 
     #[test]
@@ -48,12 +43,21 @@ mod tests {
         let cooked = service.load(&install, |_| {}).expect("read the game data");
         let all = &cooked.ships.listed;
         let brake: Vec<_> = (all.iter())
-            .filter_map(|e| Some((&e.record_name, brakes(&cooked, &e.record_name)? / G)))
+            .filter_map(|e| {
+                let flight = flight(&cooked, &e.record_name)?;
+                let g = flight.acceleration?.backward;
+                (g > 0.0).then_some((&e.record_name, g, flight))
+            })
             .collect();
-        for (name, g) in &brake {
-            println!("{name} {g:.2}");
+        for (name, g, f) in &brake {
+            let drag = f.drag(1.0, 1.0) * 1e4;
+            let up = f.acceleration.as_ref().unwrap().up;
+            println!(
+                "{name} {g:.2} G, up {up:.2}, drag {drag:.2}e-4, {:.3} left",
+                f.thrust_share(1.5)
+            );
         }
         println!("{} of {}", brake.len(), all.len());
-        assert!(brake.len() > 150 && brake.iter().all(|(_, g)| (0.1..30.0).contains(g)));
+        assert!(brake.len() > 150 && brake.iter().all(|(_, g, _)| (0.1..30.0).contains(g)));
     }
 }
