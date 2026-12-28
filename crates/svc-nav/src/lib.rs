@@ -23,7 +23,7 @@
 
 use std::collections::VecDeque;
 
-use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff};
+use sc_nav_geo::{Body, Cue, Geo, Navigator, Sample, V3, angle_diff, stopping_distance};
 use serde::{Deserialize, Serialize};
 use svc_telemetry::{Frame, QuantumState};
 
@@ -63,6 +63,12 @@ const STEADY: f64 = 0.4;
 const STEADY_NOSE: f64 = 0.5;
 /// From the word to brake until the ship does, s.
 const REACTION: f64 = 2.0;
+/// One is over the target this near it, m, or nearer than one is high.
+const OVER: f64 = 1_000.0;
+/// Sinking slower than this is no fall, m/s,
+const SINKING: f64 = 5.0;
+/// and slower than this one no longer has to brake.
+const SLOW: f64 = 15.0;
 /// One looks so far ahead over the ground, s,
 const LOOK: f64 = 45.0;
 /// but at least and at most so far, m,
@@ -239,6 +245,8 @@ pub struct Tracker {
     /// Another track, not the last one gone on.
     track_id: u32,
     miss: Option<Miss>,
+    /// It said brake, and the ship is not slow yet.
+    braking: bool,
 }
 
 impl Tracker {
@@ -573,17 +581,27 @@ impl Tracker {
             distance,
             bearing,
             turn: flying.map(|s| sc_nav_geo::angle_diff(bearing, s.heading)),
-            arrival: (closing > 5.0).then(|| distance / closing),
+            arrival: (closing > 5.0)
+                .then(|| distance / closing)
+                .or_else(|| self.above(distance).map(|(high, down)| high / down)),
         })
+    }
+
+    /// Over the target, and sinking to it: how high and how fast.
+    fn above(&self, distance: f64) -> Option<(f64, f64)> {
+        let (ground, to) = (self.ground.as_ref()?, self.target.as_ref()?);
+        let s = self.last?;
+        let high = s.altitude? - (Geo::from_fixed(to.at).r - ground.radius);
+        (high > 0.0 && distance < high.max(OVER) && s.vsi < -SINKING).then_some((high, -s.vsi))
     }
 
     /// How to stop at the target, with `brakes` m/s² to do it. Once it says
     /// so it goes on saying brake until the ship is there or comes no closer.
     pub fn stop(&mut self, brakes: f64) -> Option<Stop> {
         let there = self.way()?;
-        self.last.filter(|s| s.altitude.is_some())?;
+        let s = self.last.filter(|s| s.altitude.is_some())?;
         let g = (brakes > 0.0).then(|| self.nav.guidance(brakes, REACTION))??;
-        Some(Stop {
+        let mut stop = Stop {
             brake: match g.cue {
                 Cue::Cruise => Brake::Later,
                 Cue::Prepare => Brake::Soon,
@@ -591,9 +609,38 @@ impl Tracker {
                 Cue::Arrived => Brake::There,
                 Cue::NotClosing => Brake::Away,
             },
-            in_s: there.arrival.and(g.time_to_brake_s).map(|s| s.max(0.0)),
+            in_s: (g.eta_s.and(g.time_to_brake_s)).map(|s| s.max(0.0)),
             way: g.stop_distance_m,
-        })
+        };
+        // Over the target the way that counts is the one down.
+        if let Some((high, down)) = self.above(there.distance) {
+            // The engines hold the ship up with what does not brake it.
+            let brakes = (brakes - self.hold.unwrap_or(1.0) * G).max(brakes * 0.3);
+            let way = stopping_distance(down, brakes, REACTION);
+            let in_s = ((high - way) / down).max(0.0);
+            if stop.in_s.is_none_or(|t| in_s < t) {
+                stop = Stop {
+                    brake: match in_s {
+                        0.0 => Brake::Now,
+                        t if t < 10.0 => Brake::Soon,
+                        _ => Brake::Later,
+                    },
+                    in_s: Some(in_s),
+                    way,
+                };
+            }
+        }
+        // Over it and still fast, there is as much to brake as before it.
+        let near = there.distance < OVER;
+        if self.braking && near && s.speed > SLOW && stop.brake != Brake::Now {
+            stop = Stop {
+                brake: Brake::Now,
+                in_s: Some(0.0),
+                way: stopping_distance(s.speed, brakes, REACTION),
+            };
+        }
+        self.braking = stop.brake == Brake::Now;
+        Some(stop)
     }
 
     /// The ground along the way the ship flies, or to the target while it
@@ -1037,6 +1084,47 @@ mod tests {
         assert_eq!((stop.brake, stop.in_s), (Brake::Away, None));
         assert_eq!(bound(40_000.0).stop(0.0), None);
         assert_eq!(flown().stop(10.0), None);
+    }
+
+    #[test]
+    fn over_the_target_it_brakes_the_fall() {
+        // The target is 400 m high, right below.
+        let falling = |altitude: f64, vsi: f64| {
+            let mut t = bound(20_000.0);
+            t.sample(Sample {
+                altitude: Some(altitude),
+                vsi,
+                ..flying(116.0, -vsi, 90.0)
+            });
+            t.here(
+                &ground(),
+                spot("b", 20_000.0).at.map(|x| x * (1.0 + altitude / R)),
+            );
+            t
+        };
+        let mut t = falling(10_400.0, -200.0);
+        assert!((t.way().unwrap().arrival.unwrap() - 50.0).abs() < 0.1);
+        // 20 m/s² less the one G that holds it up: 1962 m, and 400 m until it brakes.
+        let stop = t.stop(20.0).unwrap();
+        assert_eq!(stop.brake, Brake::Later);
+        assert!((stop.way - 2_362.0).abs() < 2.0, "{}", stop.way);
+        assert!((stop.in_s.unwrap() - 38.2).abs() < 0.1);
+        let mut t = falling(2_500.0, -200.0);
+        assert_eq!(t.stop(20.0).unwrap().brake, Brake::Now);
+        // It holds until the ship is slow.
+        t.sample(Sample {
+            altitude: Some(2_480.0),
+            vsi: -40.0,
+            ..flying(116.1, 40.0, 90.0)
+        });
+        assert_eq!(t.stop(20.0).unwrap().brake, Brake::Now);
+        t.sample(Sample {
+            altitude: Some(2_479.0),
+            ..flying(116.2, 3.0, 90.0)
+        });
+        assert_ne!(t.stop(20.0).unwrap().brake, Brake::Now);
+        // Hanging over it there is nothing to brake.
+        assert_ne!(falling(2_500.0, 0.0).stop(20.0).unwrap().brake, Brake::Now);
     }
 
     /// Flat, but for a ridge north to south so far east.
