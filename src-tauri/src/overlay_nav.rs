@@ -234,11 +234,14 @@ fn view_of(
     brakes: Option<&svc_nav::Ship>,
     over: &Body,
 ) -> Option<OverlayNavView> {
+    let ground = over.ground.as_deref();
+    if let Some(ground) = ground {
+        tracker.settle(&|p| ground.height(p));
+    }
     let target = tracker.target()?.clone();
     let here = tracker.state();
     let way = tracker.way();
     let near = |w: &Way| w.distance < THERE;
-    let ground = over.ground.as_deref();
     let air = over.air.map(|a| move |high: f64| a.at(high));
     let air = air.as_ref().map(|f| f as &dyn Fn(f64) -> f64);
     if here.as_ref().is_some_and(|h| h.landed) && way.as_ref().is_some_and(near) {

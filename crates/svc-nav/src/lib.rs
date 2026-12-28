@@ -566,6 +566,24 @@ impl Tracker {
         self.aim();
     }
 
+    /// A spot picked on a globe seen from afar lies on the body's radius: put
+    /// it on the ground. Places know how high they are. `height` has the
+    /// ground's at a point of the body the target is on.
+    pub fn settle(&mut self, height: &dyn Fn(V3) -> f64) {
+        let (Some(ground), Some(target)) = (&self.ground, &mut self.target) else {
+            return;
+        };
+        if target.place.is_some() || target.body != ground.id {
+            return;
+        }
+        let from = Geo::from_fixed(target.at).r;
+        let to = ground.radius + height(target.at);
+        if from > 0.0 && (to - from).abs() > 1.0 {
+            target.at = target.at.map(|x| x * to / from);
+            self.aim();
+        }
+    }
+
     /// The navigator's target, while that is on the body one is at.
     fn aim(&mut self) {
         let on = self.ground.as_ref().map(|g| g.id.as_str());
@@ -1304,6 +1322,34 @@ mod tests {
                 .brake,
             Brake::Now
         );
+    }
+
+    #[test]
+    fn a_picked_spot_is_put_on_the_ground() {
+        let mut t = flown();
+        let far = |t: &Tracker| t.way().unwrap().distance;
+        let high = |t: &Tracker| Geo::from_fixed(t.target().unwrap().at).r - R;
+        let pick = |place: Option<&str>, body: &str| Target {
+            body: body.into(),
+            at: spot("b", 40_000.0).at.map(|x| x * R / (R + 400.0)),
+            place: place.map(Into::into),
+            name: "Spot".into(),
+        };
+        t.fly_to(Some(pick(None, "moon")));
+        let before = far(&t);
+        assert!(high(&t).abs() < 1.0);
+        t.settle(&|_| 2_500.0);
+        assert!((high(&t) - 2_500.0).abs() < 1.0);
+        assert!((far(&t) - before).abs() < 1.0);
+        // Again and again: it stays there.
+        t.settle(&|_| 2_500.0);
+        assert!((high(&t) - 2_500.0).abs() < 1.0);
+        // A place knows better, and this is not the other body's ground.
+        for to in [pick(Some("b"), "moon"), pick(None, "other")] {
+            t.fly_to(Some(to));
+            t.settle(&|_| 2_500.0);
+            assert!(high(&t).abs() < 1.0);
+        }
     }
 
     #[test]
