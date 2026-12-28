@@ -111,7 +111,7 @@ fn against_positions_seen() {
             said = now;
             println!(
                 "{ms} {:?} at {:.0} m/s, {:.0} up, {:.0} over the ground, position off by {:.0} at most",
-                now.then(|| Call::first(&frame)),
+                now.then(|| Call::first(&frame, &ship)),
                 i.speed,
                 i.vertical_speed,
                 i.radar_altitude.unwrap_or(0.0),

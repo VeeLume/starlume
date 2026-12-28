@@ -17,14 +17,18 @@ use crate::{ByHeight, Impact, Ship};
 
 /// Ground coming slower than this is no crash, m/s.
 const HARD: f64 = 25.0;
-/// Until one has heard it and pulled, s.
-const REACT: f64 = 1.5;
-/// Leaving navigation mode takes the speed above the ship's combat speed off
-/// far harder than the engines brake: recorded 285 m/s² and more, where they
-/// alone gave 20 to 32. It is the last way out of a dive, so it counts, with
-/// less than that; the combat speed is that of the fastest ships, m/s.
-const DROP: f64 = 100.0;
-const COMBAT: f64 = 250.0;
+/// Until one has heard it and pulled, s,
+const REACT: f64 = 2.0;
+/// and until one has left navigation mode as well: in a recorded dive that
+/// took 5 s from the first word.
+const SWITCH: f64 = 4.0;
+/// Out of navigation mode a ship above its combat speed slows far harder than
+/// the engines brake, and less and less on the way down to it: by so much, 1/m,
+/// times the square of what it is over, and no more than so many m/s². Seven
+/// ships were recorded with 0.001 to 0.002 (a light one with more) and 150 to
+/// 1,200; it is the last way out of a dive, so the weakest of them counts.
+const EASE: f64 = 0.001;
+const DROP: f64 = 150.0;
 /// Higher than this the game gives the height over sea level, m, and faster
 /// than this, m/s, mountains up to so high count, m.
 const SEA: f64 = 500.0;
@@ -54,14 +58,20 @@ pub enum Call {
 
 impl Call {
     /// What the ship in this frame needs first, once it is in danger.
-    pub fn first(frame: &Frame) -> Self {
-        let fast = frame.vehicle.as_ref().is_some_and(|v| {
-            let nav = (v.master_mode.as_ref()).is_some_and(|m| m.mode == FlightMode::Navigation);
-            let speed = v.flight.as_ref().map_or(0.0, |f| f.instruments.speed);
-            nav && f64::from(speed) > COMBAT
-        });
-        if fast { Self::Combat } else { Self::PullUp }
+    pub fn first(frame: &Frame, ship: &Ship) -> Self {
+        let flight = frame.vehicle.as_ref().and_then(|v| v.flight.as_ref());
+        let speed = flight.map_or(0.0, |f| f.instruments.speed);
+        if navigates(frame) && leaving(f64::from(speed), ship) > ship.engines {
+            Self::Combat
+        } else {
+            Self::PullUp
+        }
     }
+}
+
+fn navigates(frame: &Frame) -> bool {
+    let mode = (frame.vehicle.as_ref()).and_then(|v| v.master_mode.as_ref());
+    mode.is_some_and(|m| m.mode == FlightMode::Navigation)
 }
 
 /// The warning over a flight.
@@ -74,6 +84,8 @@ pub struct PullUp {
     until: Option<f64>,
     /// When the map was last asked, and how often in a row it said yes.
     map: Option<(f64, u32)>,
+    /// In navigation mode at the last frame.
+    nav: bool,
 }
 
 impl PullUp {
@@ -89,6 +101,7 @@ impl PullUp {
             *self = Self::default();
             return false;
         };
+        self.nav = navigates(frame);
         let i = &flight.instruments;
         let radar = i.radar_altitude.map(f64::from);
         let altitude = i.altitude.map(f64::from).or(radar).unwrap_or(0.0);
@@ -112,7 +125,8 @@ impl PullUp {
     pub fn mapped(&mut self, ms: i64, impact: Option<&Impact>, ship: &Ship, body: ByHeight) {
         let near = impact.is_some_and(|i| {
             let air = Air::new(i.altitude, i.air, body);
-            i.hard > HARD && !stops(i.way, i.speed, i.down, |way| air.below(way * i.down), ship)
+            let air = |way: f64| air.below(way * i.down);
+            i.hard > HARD && !stops(i.way, i.speed, i.down, air, ship, self.nav)
         });
         let before = self.map.map_or(0, |m| m.1);
         self.map = Some((ms as f64 / 1000.0, if near { before + 1 } else { 0 }));
@@ -154,7 +168,14 @@ impl PullUp {
         let near = !(map.is_some() && high > SEA)
             && coming > HARD
             && speed > HARD
-            && !stops(high - ground, coming, 1.0, |way| air.below(way), ship);
+            && !stops(
+                high - ground,
+                coming,
+                1.0,
+                |way| air.below(way),
+                ship,
+                self.nav,
+            );
         if near {
             let since = *self.near.get_or_insert(t);
             if t - since >= SURE {
@@ -184,19 +205,29 @@ impl PullUp {
     }
 }
 
+/// How hard a ship at so many m/s slows out of navigation mode, m/s².
+fn leaving(speed: f64, ship: &Ship) -> f64 {
+    (EASE * (speed - ship.combat).max(0.0).powi(2)).min(DROP)
+}
+
 /// Whether a ship at so many m/s can still stop short of the ground so far, m,
 /// ahead of it; `down` of the way goes down, `air` has the density so many m
-/// on.
-fn stops(far: f64, speed: f64, down: f64, air: impl Fn(f64) -> f64, ship: &Ship) -> bool {
-    let pull = |speed: f64, dense: f64| {
-        let engines = ship.pull(dense, down);
-        if speed > COMBAT {
-            engines.max(DROP)
-        } else {
-            engines
-        }
+/// on. `nav`: it has to leave navigation mode first.
+fn stops(
+    far: f64,
+    speed: f64,
+    down: f64,
+    air: impl Fn(f64) -> f64,
+    ship: &Ship,
+    nav: bool,
+) -> bool {
+    let pull = |speed: f64, dense: f64| ship.pull(dense, down).max(leaving(speed, ship));
+    let react = if nav && leaving(speed, ship) > ship.engines {
+        SWITCH
+    } else {
+        REACT
     };
-    ship.stopping(speed, REACT, far, air, pull).is_some()
+    ship.stopping(speed, react, far, air, pull).is_some()
 }
 
 #[cfg(test)]
@@ -209,6 +240,7 @@ mod tests {
         up: 20.0,
         ahead: 30.0,
         top: 1_000.0,
+        combat: 250.0,
         drag: 0.000_73,
         left: [1.0; 9],
         dense: 1.0,
@@ -244,22 +276,57 @@ mod tests {
 
     #[test]
     fn it_speaks_while_there_is_still_time_to_stop() {
-        // 100 m/s, 20 m/s² less a fifth: 312 m to stop and 150 m to react.
+        // 100 m/s, 20 m/s² less a fifth: 312 m to stop and 200 m to react.
         let high = speaks(3_000.0, 100.0, |_| 0.0).unwrap();
-        assert!((430.0..468.0).contains(&high), "{high}");
+        assert!((480.0..518.0).contains(&high), "{high}");
         assert_eq!(speaks(500.0, 20.0, |_| 0.0), None);
     }
 
     #[test]
     fn a_dive_on_a_moon_hears_it_kilometres_up() {
-        // 1 km/s: 1.5 km to react, 4.7 km down to 250 m/s, 2 km to stop,
-        // and mountains.
+        // 1 km/s: 2 km to react, 5.5 km out of navigation mode, 3 km to
+        // stop, and mountains.
         let bare = speaks(80_000.0, 1_000.0, |_| 0.0).unwrap();
-        assert!((9_200.0..9_750.0).contains(&bare), "{bare}");
+        assert!((11_800.0..12_500.0).contains(&bare), "{bare}");
         // As thin as on the moons recorded, the air hardly helps.
         let thin = |high: f64| 0.09 * (-high / 3_000.0).exp();
         let thin = speaks(80_000.0, 1_000.0, thin).unwrap();
-        assert!((7_500.0..bare).contains(&thin), "{thin}");
+        assert!((8_500.0..bare).contains(&thin), "{thin}");
+    }
+
+    #[test]
+    fn a_dive_in_navigation_mode_leaves_time_to_switch() {
+        // An RSI Hermes as it dived on a moon. Told at 5 km ahead of the
+        // ground it left navigation mode 4 to 5 s later and scraped it.
+        let hermes = Ship {
+            engines: 24.4,
+            up: 19.6,
+            combat: 180.0,
+            ..SHIP
+        };
+        let says = |way: f64, speed: f64, nav: bool| {
+            let mut p = PullUp {
+                nav,
+                ..PullUp::default()
+            };
+            let hit = Impact {
+                at: [0.0; 3],
+                way,
+                speed,
+                hard: 0.69 * speed,
+                down: 0.69,
+                altitude: 264.0 + way * 0.69,
+                air: 0.02,
+            };
+            p.mapped(0, Some(&hit), &hermes, None);
+            p.map.unwrap().1 > 0
+        };
+        assert!(says(6_500.0, 690.0, true));
+        assert!(!says(9_000.0, 690.0, true));
+        // Out of the mode already it is closer.
+        assert!(!says(6_500.0, 690.0, false));
+        // At its top speed, further out.
+        assert!(says(10_500.0, 1_200.0, true) && !says(14_000.0, 1_200.0, true));
     }
 
     #[test]
@@ -340,7 +407,7 @@ mod tests {
             let vehicle = frame.vehicle.as_mut().unwrap();
             vehicle.master_mode.as_mut().unwrap().mode = mode;
             vehicle.flight.as_mut().unwrap().instruments.speed = speed;
-            Call::first(&frame)
+            Call::first(&frame, &SHIP)
         };
         assert_eq!(call(FlightMode::Navigation, 900.0), Call::Combat);
         // Already leaving it, or too slow for it to help.
@@ -360,7 +427,7 @@ mod tests {
             altitude: 200.0,
             air: 0.0,
         };
-        // 300 m to react, 1 km to stop.
+        // 400 m to react, 1 km to stop.
         let says = |i: Option<Impact>| {
             let mut p = PullUp::default();
             (0..30).any(|n: i32| {
@@ -377,8 +444,8 @@ mod tests {
                 )
             })
         };
-        assert!(says(Some(hit(1_250.0, 90.0))));
-        assert!(!says(Some(hit(1_350.0, 90.0))));
+        assert!(says(Some(hit(1_350.0, 90.0))));
+        assert!(!says(Some(hit(1_450.0, 90.0))));
         // Air in between helps.
         let thick = Impact {
             air: 1.0,

@@ -252,7 +252,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
         state.said = None;
         return;
     }
-    state.said = Some((Instant::now(), Call::first(frame)));
+    state.said = Some((Instant::now(), Call::first(frame, &slows)));
     if !state.speaking
         && let Some(sounds) = state.sounds.clone()
     {
