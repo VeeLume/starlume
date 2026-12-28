@@ -3,7 +3,7 @@
 // (NavPreview) draw the same plate from it. The ground ahead is worked out
 // here without a canvas, so it can be tested.
 
-import type { Ahead, Height, OverlayNavView, Stop } from "$lib/bindings";
+import type { Ahead, Approach, Height, OverlayNavView, Stop } from "$lib/bindings";
 import { clock, closeBy, far, turn } from "$lib/maps/star/flight";
 
 /** The plate's spot on a 2560x1440 screen: low in the middle, under where
@@ -15,6 +15,7 @@ export const SPOT = { x: 940, y: 1140, w: 680 };
 export const NAV_FACTS = [
   { id: "arrival", label: "Arrival" },
   { id: "height", label: "Travel height" },
+  { id: "approach", label: "The way down" },
   { id: "brake", label: "When to brake" },
   { id: "ground", label: "Ground ahead" },
 ] as const;
@@ -29,15 +30,20 @@ export interface BrakeShown {
 const LANDS = 1_000;
 /** unless one is into it sooner than this, s. */
 const PULL_UP = 15;
+/** Led down to the target one flies at the ground before it, and levels off in
+ *  time: it is in the way only sooner than this, s. */
+const LED = 5;
 
 /** How far off the ground is that the ship flies into, m; `null` while its way
- *  is clear, or ends where it is to land. */
-export function groundIn(view: OverlayNavView): number | null {
+ *  is clear, or ends where it is to land. `led`: the way down is shown. */
+export function groundIn(view: OverlayNavView, led = true): number | null {
   const hits = view.ahead?.hits ?? null;
   if (hits === null || !view.way) return null;
   const { distance, arrival } = view.way;
   // Flying elsewhere, any ground is in the way.
   if (arrival === null || arrival <= 0) return hits;
+  const { phase } = view.approach ?? {};
+  if (led && (phase === "down" || phase === "in") && hits / (distance / arrival) > LED) return null;
   const lands = hits > distance - Math.max(LANDS, view.sure ?? 0);
   return lands && hits / (distance / arrival) > PULL_UP ? null : hits;
 }
@@ -73,8 +79,51 @@ const high = (m: number): string => (m < 995 ? `${Math.max(0, Math.round(m / 10)
 /** The height to travel at, or the target's once it is time to go down. */
 export function heightOf(height: Height | null): HeightShown | null {
   if (!height) return null;
-  return { value: high(height.high), go: height.go === "stay" ? null : height.go };
+  return { value: high(height.high), go: height.go === "stay" ? null : height.go === "land" ? "down" : height.go };
 }
+
+/** The countdown to the way down comes up so long before, s, */
+const DOWN_FROM = 60;
+/** and turns urgent, s. */
+const DOWN_SOON = 10;
+/** So far off the angle to fly one is told, degrees. */
+const OFF = 5;
+
+/** The time until one has to go down; `null` while there is time enough. */
+export function countOf(view: OverlayNavView): BrakeShown | null {
+  const inS = view.approach?.phase === "ahead" ? view.approach.inS : null;
+  if (inS === null || (inS > DOWN_FROM && view.height?.go !== "land")) return null;
+  return { label: "Go down in", value: clock(Math.max(0, inS)), tone: inS < DOWN_SOON ? "soon" : "calm" };
+}
+
+export interface DownShown {
+  /** How steep to fly; `off`: flatter or steeper than the ship does. */
+  angle: string;
+  off: "up" | "down" | null;
+  /** The fastest it still stops from. */
+  speed: { label: string; value: string };
+  fast: boolean;
+  /** It is time and the ship does not go down yet. */
+  go: boolean;
+}
+
+/** How to fly down, while one does. No angle: the target is behind. */
+export function downOf(a: Approach | null): DownShown | null {
+  if (!a || a.phase === "ahead") return null;
+  const angle = a.angle ?? 0;
+  const [to, flown] = [Math.round(angle), a.flown ?? angle];
+  const off = a.angle === null ? 0 : angle - flown;
+  return {
+    angle: a.angle === null ? "–" : to === 0 ? "Level" : `${Math.abs(to)}° ${to > 0 ? "down" : "up"}`,
+    off: Math.abs(off) <= OFF ? null : off > 0 ? "down" : "up",
+    speed: a.speed === null ? { label: "Speed", value: "Any" } : { label: "At most", value: `${Math.floor(a.speed / 10) * 10} m/s` },
+    fast: a.fast,
+    go: a.phase === "down" && flown < angle / 3 && angle > 10,
+  };
+}
+
+/** How high over the ground: to the metre when it matters. */
+export const overOf = (m: number): string => (m < 100 ? `${Math.round(m)} m` : far(m));
 
 export const nearOf = (view: OverlayNavView): boolean => closeBy(view.way, view.sure);
 
@@ -137,6 +186,17 @@ export function profileOf(ahead: Ahead, view: OverlayNavView, w: number, h: numb
   };
 }
 
+/** The way down in a box `w` by `h`, the ship at its left edge. */
+export function descentOf(a: Approach, to: number, w: number, h: number): { ground: string; path: string; ship: string; target: number } {
+  const n = a.ground.length;
+  const low = Math.min(...a.ground);
+  const top = Math.max(a.path[0], ...a.path, low + LEAST);
+  const pad = h * 0.08;
+  const at = (v: number) => Math.round(v * 10) / 10;
+  const line = (heights: number[]) => heights.map((m, i) => `${i ? "L" : "M"}${at((i / (n - 1)) * w)} ${at(h - pad - ((m - low) / (top - low)) * (h - 2 * pad))}`).join("");
+  return { ground: `${line(a.ground)}L${w} ${h}L0 ${h}Z`, path: line(a.path), ship: line(a.ship), target: at(Math.min(1, to / (a.step * (n - 1))) * (w - 2) + 1) };
+}
+
 const hills = (i: number) => 180 + 140 * Math.sin(i / 5) + 70 * Math.sin(i / 2.3 + 1) + (i > 24 && i < 36 ? 620 * Math.sin(((i - 24) / 12) * Math.PI) : 0);
 const points = Array.from({ length: 49 }, (_, i) => i);
 
@@ -153,6 +213,32 @@ export const EXAMPLE: OverlayNavView = {
     ship: points.map((i) => 950 - i * 6),
     hits: 400 * 27,
   },
+  approach: null,
   sure: 1_600,
   elsewhere: false,
+};
+
+const slope = (i: number) => 420 + 160 * Math.sin(i / 4) + 90 * Math.sin(i / 1.7 + 1) + (i > 14 && i < 26 ? 1_900 * Math.sin(((i - 14) / 12) * Math.PI) : 0) - i * 6;
+const GATE_AT = 44;
+/** The same going down to it. */
+export const EXAMPLE_DOWN: OverlayNavView = {
+  ...EXAMPLE,
+  height: null,
+  way: { distance: 14_400, bearing: 74, turn: 3, arrival: 48 },
+  stop: { brake: "later", inS: 41, way: 1_900 },
+  ahead: null,
+  approach: {
+    phase: "down",
+    inS: null,
+    angle: 27,
+    flown: 36,
+    speed: 380,
+    fast: false,
+    over: 6_100,
+    step: 300,
+    ground: points.map(slope),
+    path: points.map((i) => (i < GATE_AT ? 6_700 - ((6_700 - 700) * i) / GATE_AT : 700 - (i - GATE_AT) * 90)),
+    ship: points.map((i) => 6_700 - i * 300 * Math.tan((36 * Math.PI) / 180)),
+  },
+  sure: 30,
 };

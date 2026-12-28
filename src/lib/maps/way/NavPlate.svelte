@@ -5,18 +5,27 @@
   // the host sets.
   import type { OverlayNavView } from "$lib/bindings";
   import { clock, far } from "$lib/maps/star/flight";
-  import { arrowOf, brakeOf, groundIn, heightOf, leadOf, nearOf, profileOf, SPOT } from "./plate";
+  import { arrowOf, brakeOf, countOf, descentOf, downOf, groundIn, heightOf, leadOf, nearOf, overOf, profileOf, SPOT } from "./plate";
 
   let { view, hidden, left, top, width }: { view: OverlayNavView; hidden: string[]; left: number; top: number; width: number } = $props();
 
   const W = SPOT.w - 32;
   const H = 72;
+  /** The way down leaves room for its two figures beside it. */
+  const WD = W - 150;
+  const HD = 104;
   const arrow = $derived(arrowOf(view));
   const near = $derived(nearOf(view));
   const shows = (part: string) => !hidden.includes(part);
   const brake = $derived(shows("brake") ? brakeOf(view.stop) : null);
   const height = $derived(shows("height") ? heightOf(view.height) : null);
-  const into = $derived(shows("ground") ? groundIn(view) : null);
+  const into = $derived(shows("ground") ? groundIn(view, shows("approach")) : null);
+  // Ground in the way comes before the way down.
+  const approach = $derived(shows("approach") && into === null ? view.approach : null);
+  const count = $derived(shows("approach") ? countOf(view) : null);
+  const down = $derived(downOf(approach));
+  const descent = $derived(down && approach ? descentOf(approach, view.way?.distance ?? 0, WD, HD) : null);
+  const landing = $derived(shows("approach") && ["down", "in"].includes(view.approach?.phase ?? ""));
   const profile = $derived(into !== null && view.ahead ? profileOf(view.ahead, view, W, H) : null);
 </script>
 
@@ -48,6 +57,10 @@
       <!-- Once it is about braking, the height no longer matters. -->
       {#if brake}
         <span class="fact slot t-{brake.tone}"><span>{brake.label}</span><b>{brake.value}</b></span>
+      {:else if count}
+        <span class="fact slot t-{count.tone}"><span>{count.label}</span><b>{count.value}</b></span>
+      {:else if landing && view.approach}
+        <span class="fact slot"><span>Over ground</span><b>{overOf(view.approach.over)}</b></span>
       {:else if shows("height")}{@render high()}{/if}
       <span class="fact"><span>Distance</span><b>{near ? "–" : far(view.way.distance)}</b></span>
       <span class="fact"><span>Off by up to</span><b>{view.sure === null ? "–" : far(view.sure)}</b></span>
@@ -56,7 +69,25 @@
       {/if}
     {/if}
   </div>
-  {#if view.way && brake?.tone === "now"}<span class="brake">Brake</span>{/if}
+  {#if view.way && brake?.tone === "now"}<span class="brake">Brake</span>
+  {:else if down?.go}<span class="brake go-down">Go down</span>{/if}
+  {#if down && descent}
+    <div class="descent">
+      <svg viewBox="0 0 {WD} {HD}" preserveAspectRatio="none" role="img" aria-label="The way down to the target">
+        <path class="hills" d={descent.ground} />
+        <path class="path" d={descent.path} />
+        <path class="flown" class:off={down.off !== null} d={descent.ship} />
+        <path class="target" d="M{descent.target} 0V{HD}" />
+      </svg>
+      <div class="figures">
+        <span class="fact" class:t-soon={down.off !== null}>
+          <span>Fly</span>
+          <b>{#if down.off}<svg class="go" class:down={down.off === "down"} viewBox="0 0 12 12" role="img" aria-label={down.off === "up" ? "Flatter" : "Steeper"}><path d="M6 1 11 7H7.6V11H4.4V7H1z" /></svg>{/if}{down.angle}</b>
+        </span>
+        <span class="fact" class:t-now={down.fast}><span>{down.speed.label}</span><b>{down.speed.value}</b></span>
+      </div>
+    </div>
+  {/if}
   {#if profile && into !== null}
     <div class="ground">
       <div class="pull"><b>Pull up</b><span>Ground in {far(into)}</span></div>
@@ -180,6 +211,45 @@
     font-weight: 700;
     font-size: calc(var(--s) * 28px);
     line-height: 1.2;
+  }
+  .go-down {
+    background: var(--accent);
+  }
+  .t-soon .go {
+    fill: currentColor;
+  }
+  .descent {
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--s) * 12px);
+  }
+  .descent > svg {
+    flex: 1;
+    min-width: 0;
+    height: calc(var(--s) * 104px);
+    border-radius: calc(var(--s) * 4px);
+  }
+  .figures {
+    width: calc(var(--s) * 138px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .path,
+  .flown {
+    fill: none;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .path {
+    stroke: var(--accent);
+    stroke-dasharray: 6 4;
+  }
+  .flown {
+    stroke: var(--text-strong);
+  }
+  .flown.off {
+    stroke: var(--warn);
   }
   .pull {
     display: flex;

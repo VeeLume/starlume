@@ -53,6 +53,8 @@ pub enum Go {
     /// Where the ship is, it is as fast.
     Stay,
     Down,
+    /// To the target: `high` is where that is.
+    Land,
 }
 
 /// What is left of the way. Heights are m over the body's radius.
@@ -184,7 +186,7 @@ pub(crate) fn best(ship: &Ship, air: &Air, trip: &Trip, before: Option<f64>) -> 
     let highest = thin(ship, |h| air.at(h))?;
     let down = Height {
         high: trip.to,
-        go: Go::Down,
+        go: Go::Land,
     };
     let steepest = DESCENTS[DESCENTS.len() - 1].to_radians().tan();
     if trip.from - trip.to > trip.distance * steepest {
@@ -309,7 +311,7 @@ mod tests {
             down,
             Height {
                 high: 0.0,
-                go: Go::Down
+                go: Go::Land
             }
         );
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayNavView } from "$lib/bindings";
-import { EXAMPLE, arrowOf, brakeOf, groundIn, heightOf, leadOf, profileOf } from "./plate";
+import { EXAMPLE, EXAMPLE_DOWN, arrowOf, brakeOf, countOf, descentOf, downOf, groundIn, heightOf, leadOf, overOf, profileOf } from "./plate";
 
 const flat = (hits: number | null = null) => ({
   step: 100,
@@ -28,6 +28,9 @@ describe("the navigation plate", () => {
     expect(into(9_500)).toBeNull();
     // So fast that there is no landing there.
     expect(into(9_500, { arrival: 12 })).toBe(9_500);
+    // Led down to it, the ground is where one levels off, until it is close.
+    const led = (hits: number, on = true) => groundIn({ ...EXAMPLE_DOWN, ahead: flat(hits), way: { ...way }, sure: 30 }, on);
+    expect([led(4_000), led(4_000, false), led(400)]).toEqual([null, 4_000, 400]);
     // Not on the way to the target.
     expect(into(9_500, { arrival: null })).toBe(9_500);
   });
@@ -37,6 +40,43 @@ describe("the navigation plate", () => {
     expect(heightOf({ high: 7_500, go: "stay" })).toMatchObject({ value: "7.5 km", go: null });
     expect(heightOf({ high: 312, go: "down" })).toMatchObject({ value: "310 m", go: "down" });
     expect(heightOf(null)).toBeNull();
+  });
+
+  it("counts down to the way down", () => {
+    const a = { ...EXAMPLE_DOWN.approach!, phase: "ahead" as const, angle: 20 };
+    const count = (inS: number | null, height = EXAMPLE.height) => countOf({ ...EXAMPLE, height, approach: { ...a, inS } });
+    expect(count(null)).toBeNull();
+    expect(count(130)).toBeNull();
+    expect(count(45)).toEqual({ label: "Go down in", value: "0:45", tone: "calm" });
+    expect(count(8)?.tone).toBe("soon");
+    // The height to travel at is over: it says how long that still is.
+    expect(count(130, { high: 100, go: "land" })?.value).toBe("2:10");
+    expect(countOf(EXAMPLE_DOWN)).toBeNull();
+  });
+
+  it("says how steep and how fast to go down", () => {
+    const a = EXAMPLE_DOWN.approach!;
+    expect(downOf(null)).toBeNull();
+    expect(downOf({ ...a, angle: 27.4, flown: 41 })).toEqual({ angle: "27° down", off: "up", speed: { label: "At most", value: "380 m/s" }, fast: false, go: false });
+    expect(downOf({ ...a, angle: 28, flown: 2, speed: null })).toMatchObject({ off: "down", speed: { value: "Any" }, go: true });
+    expect(downOf({ ...a, angle: -6, flown: -4 })).toMatchObject({ angle: "6° up", off: null });
+    expect(downOf({ ...a, phase: "in", angle: 0.2, flown: null })).toMatchObject({ angle: "Level", off: null, go: false });
+    // Late, it is as steep as that takes.
+    expect(downOf({ ...a, angle: 71, flown: 70 })).toMatchObject({ angle: "71° down", off: null });
+    // The target behind, and before it is time.
+    expect(downOf({ ...a, angle: null, flown: 60 })).toMatchObject({ angle: "–", off: null, go: false });
+    expect(downOf({ ...a, phase: "ahead" })).toBeNull();
+    expect([overOf(23.4), overOf(238), overOf(6_100)]).toEqual(["23 m", "240 m", "6.1 km"]);
+  });
+
+  it("draws the way down from the ship to the target", () => {
+    const a = { ...EXAMPLE_DOWN.approach!, ground: [0, 0, 0], path: [1000, 500, 0], ship: [], step: 500 };
+    const d = descentOf(a, 1000, 100, 100);
+    expect(d.path).toBe("M0 8L50 50L100 92");
+    expect(d.ground).toBe("M0 92L50 92L100 92L100 100L0 100Z");
+    expect([d.ship, d.target]).toEqual(["", 99]);
+    // Nearly over it the picture goes on past the target.
+    expect(descentOf(a, 250, 100, 100).target).toBe(25.5);
   });
 
   it("says why there is no way", () => {
