@@ -1,23 +1,40 @@
 <script lang="ts">
-  // The navigation plate: where to turn and how far it is, the parts the
-  // player picked. When to brake and the ground ahead come up only when they
+  // The navigation plate: where to turn and how far it is, and the parts the
+  // player did not leave off. Without a target it is only the height to travel at. When to brake and the ground ahead come up only when they
   // matter; they have places that move nothing else. Sized in px of a 2560x1440 screen times --s, which
   // the host sets.
   import type { OverlayNavView } from "$lib/bindings";
   import { clock, far } from "$lib/maps/star/flight";
-  import { arrowOf, brakeOf, groundIn, leadOf, nearOf, profileOf, SPOT } from "./plate";
+  import { arrowOf, brakeOf, groundIn, heightOf, leadOf, nearOf, profileOf, SPOT } from "./plate";
 
-  let { view, facts, left, top, width }: { view: OverlayNavView; facts: string[]; left: number; top: number; width: number } = $props();
+  let { view, hidden, left, top, width }: { view: OverlayNavView; hidden: string[]; left: number; top: number; width: number } = $props();
 
   const W = SPOT.w - 32;
   const H = 72;
   const arrow = $derived(arrowOf(view));
   const near = $derived(nearOf(view));
-  const brake = $derived(facts.includes("brake") ? brakeOf(view.stop) : null);
-  const into = $derived(facts.includes("ground") ? groundIn(view) : null);
+  const shows = (part: string) => !hidden.includes(part);
+  const brake = $derived(shows("brake") ? brakeOf(view.stop) : null);
+  const height = $derived(shows("height") ? heightOf(view.height) : null);
+  const into = $derived(shows("ground") ? groundIn(view) : null);
   const profile = $derived(into !== null && view.ahead ? profileOf(view.ahead, view, W, H) : null);
 </script>
 
+{#snippet high()}
+  <!-- Its place stays when there is no height to say: nothing shifts. -->
+  <span class="fact slot">
+    <span>Travel height</span>
+    <b>
+      {#if height?.go}<svg class="go" class:down={height.go === "down"} viewBox="0 0 12 12" role="img" aria-label={height.go === "up" ? "Climb to" : "Go down to"}><path d="M6 1 11 7H7.6V11H4.4V7H1z" /></svg>{/if}{height?.value ?? "–"}
+    </b>
+  </span>
+{/snippet}
+
+{#if view.name === null}
+  {#if height}
+    <section class="plate alone" style:left="{left + width / 2}px" style:top="{top}px">{@render high()}</section>
+  {/if}
+{:else}
 <section class="plate" style:left="{left}px" style:top="{top}px" style:width="{width}px">
   <div class="row">
     <span class="arrow" class:none={arrow === null}>
@@ -28,12 +45,13 @@
       <b>{leadOf(view)}</b>
     </span>
     {#if view.way}
+      <!-- Once it is about braking, the height no longer matters. -->
       {#if brake}
-        <span class="fact t-{brake.tone}"><span>{brake.label}</span><b>{brake.value}</b></span>
-      {/if}
+        <span class="fact slot t-{brake.tone}"><span>{brake.label}</span><b>{brake.value}</b></span>
+      {:else if shows("height")}{@render high()}{/if}
       <span class="fact"><span>Distance</span><b>{near ? "–" : far(view.way.distance)}</b></span>
       <span class="fact"><span>Off by up to</span><b>{view.sure === null ? "–" : far(view.sure)}</b></span>
-      {#if facts.includes("arrival")}
+      {#if shows("arrival")}
         <span class="fact"><span>Arrival</span><b>{near || view.way.arrival === null ? "–" : clock(view.way.arrival)}</b></span>
       {/if}
     {/if}
@@ -46,13 +64,14 @@
         <path class="peaks" d={profile.peaks} />
         <path class="hills" d={profile.ground} />
         {#if profile.target !== null}<path class="target" d="M{profile.target} 0V{H}" />{/if}
-        {#if profile.brake !== null && facts.includes("brake")}<path class="stop" d="M{profile.brake} 0V{H}" />{/if}
+        {#if profile.brake !== null && shows("brake")}<path class="stop" d="M{profile.brake} 0V{H}" />{/if}
         <path class="ship" d={profile.ship} />
         {#if profile.hit}<circle cx={profile.hit.x} cy={profile.hit.y} r="6" />{/if}
       </svg>
     </div>
   {/if}
 </section>
+{/if}
 
 <style>
   .plate {
@@ -68,6 +87,22 @@
     color: var(--text);
     font-family: var(--font-body);
     pointer-events: none;
+  }
+  .plate.alone {
+    transform: translateX(-50%);
+  }
+  .alone .fact {
+    align-items: center;
+  }
+  .go {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.3em;
+    fill: var(--accent);
+  }
+  .go.down {
+    transform: rotate(180deg);
   }
   .row {
     display: flex;
@@ -110,6 +145,9 @@
     align-items: flex-end;
     /* The figures change several times a second: nothing shifts. */
     min-width: calc(var(--s) * 78px);
+  }
+  .fact.slot {
+    min-width: calc(var(--s) * 92px);
   }
   .fact span {
     font-size: calc(var(--s) * 13px);

@@ -3,7 +3,7 @@
 // (NavPreview) draw the same plate from it. The ground ahead is worked out
 // here without a canvas, so it can be tested.
 
-import type { Ahead, OverlayNavView, Stop } from "$lib/bindings";
+import type { Ahead, Height, OverlayNavView, Stop } from "$lib/bindings";
 import { clock, closeBy, far, turn } from "$lib/maps/star/flight";
 
 /** The plate's spot on a 2560x1440 screen: low in the middle, under where
@@ -11,9 +11,10 @@ import { clock, closeBy, far, turn } from "$lib/maps/star/flight";
 export const REF = { w: 2560, h: 1440 };
 export const SPOT = { x: 940, y: 1140, w: 680 };
 
-/** What a player can put on the plate besides turn and distance. */
+/** What a player can leave off the plate; turn and distance are always on. */
 export const NAV_FACTS = [
   { id: "arrival", label: "Arrival" },
+  { id: "height", label: "Travel height" },
   { id: "brake", label: "When to brake" },
   { id: "ground", label: "Ground ahead" },
 ] as const;
@@ -58,6 +59,21 @@ export function brakeOf(stop: Stop | null): BrakeShown | null {
     default:
       return null;
   }
+}
+
+export interface HeightShown {
+  value: string;
+  /** Which way to go; `null`: one is there, or nearly. */
+  go: "up" | "down" | null;
+}
+
+/** Whole kilometres, and halves further down. */
+const high = (m: number): string => (m < 995 ? `${Math.max(0, Math.round(m / 10) * 10)} m` : `${Math.round(m / 100) / 10} km`);
+
+/** The height to travel at, or the target's once it is time to go down. */
+export function heightOf(height: Height | null): HeightShown | null {
+  if (!height) return null;
+  return { value: high(height.high), go: height.go === "stay" ? null : height.go };
 }
 
 export const nearOf = (view: OverlayNavView): boolean => closeBy(view.way, view.sure);
@@ -127,14 +143,15 @@ const points = Array.from({ length: 49 }, (_, i) => i);
 /** What the Overlay page's preview shows. */
 export const EXAMPLE: OverlayNavView = {
   name: "Sunset Mesa",
-  way: { distance: 11_800, bearing: 74, turn: 14, arrival: 43 },
-  stop: { brake: "later", inS: 24, way: 5_200 },
+  height: { high: 2_000, go: "up" },
+  way: { distance: 18_400, bearing: 74, turn: 14, arrival: 67 },
+  stop: { brake: "later", inS: 48, way: 5_200 },
   ahead: {
-    step: 270,
+    step: 400,
     ground: points.map(hills),
     peaks: points.map((i) => hills(i) + 60 + 50 * Math.sin(i / 3)),
     ship: points.map((i) => 950 - i * 6),
-    hits: 270 * 27,
+    hits: 400 * 27,
   },
   sure: 1_600,
   elsewhere: false,

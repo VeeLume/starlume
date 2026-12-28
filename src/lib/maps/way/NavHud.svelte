@@ -15,7 +15,7 @@
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
 <div class="hud" style:--s={s}>
-  <NavPlate {view} facts={settings.facts ?? []} left={width / 2 + (SPOT.x - REF.w / 2) * s} top={SPOT.y * s} width={SPOT.w * s} />
+  <NavPlate {view} hidden={settings.hidden ?? []} left={width / 2 + (SPOT.x - REF.w / 2) * s} top={SPOT.y * s} width={SPOT.w * s} />
 </div>
 
 <style>

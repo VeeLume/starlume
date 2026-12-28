@@ -36,9 +36,25 @@ const POINTS: usize = 400;
 /// Higher or lower than this over the body's radius it is a place in orbit, m.
 const GROUND: f64 = 8_000.0;
 
-/// The places on the ground of a planet or moon, by the name the game has
-/// for them, in small letters.
-fn spots_of(cooked: &CookedData) -> HashMap<String, Spot> {
+/// What the game's names for places mean, in small letters.
+#[derive(Default)]
+pub(crate) struct Names {
+    /// Those on the ground of a planet or moon.
+    spots: HashMap<String, Spot>,
+    /// The planets and moons themselves, by their star map entries.
+    bodies: HashMap<String, String>,
+}
+
+impl Names {
+    /// The innermost planet or moon one is at, position known or not.
+    pub(crate) fn body(&self, frame: &svc_telemetry::Frame) -> Option<String> {
+        let at = frame.actor.as_ref()?.location.as_ref()?;
+        let mut inside = at.hierarchy.iter().rev();
+        inside.find_map(|p| self.bodies.get(&p.id.to_ascii_lowercase()).cloned())
+    }
+}
+
+pub(crate) fn names_of(cooked: &CookedData) -> Names {
     let index = cooked.star_map();
     let systems = &index.map.systems;
     let grounds: HashMap<&str, Ground> = (systems.iter().flat_map(|s| &s.bodies))
@@ -64,9 +80,15 @@ fn spots_of(cooked: &CookedData) -> HashMap<String, Spot> {
             (high.abs() < GROUND).then_some((place.id.as_str(), spot))
         })
         .collect();
-    (cooked.star_names(&index).into_iter())
-        .filter_map(|(name, place)| Some((name, spots.get(place.as_str())?.clone())))
-        .collect()
+    let mut names = Names::default();
+    for (name, place) in cooked.star_names(&index) {
+        if let Some(spot) = spots.get(place.as_str()) {
+            names.spots.insert(name, spot.clone());
+        } else if grounds.contains_key(place.as_str()) {
+            names.bodies.insert(name, place);
+        }
+    }
+    names
 }
 
 #[derive(Default)]
@@ -76,7 +98,7 @@ struct Nav {
     stream: u32,
     /// What the game calls the innermost place one is in.
     place: Option<String>,
-    spots: Option<HashMap<String, Spot>>,
+    names: Option<Names>,
     reading: bool,
 }
 
@@ -84,8 +106,8 @@ static NAV: LazyLock<Mutex<Nav>> = LazyLock::new(Mutex::default);
 
 impl Nav {
     fn enter(&mut self) {
-        if let (Some(spots), Some(place)) = (&self.spots, &self.place) {
-            let spot = spots.get(&place.to_ascii_lowercase()).cloned();
+        if let (Some(names), Some(place)) = (&self.names, &self.place) {
+            let spot = names.spots.get(&place.to_ascii_lowercase()).cloned();
             self.tracker.entered(spot);
         }
     }
@@ -110,28 +132,28 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     let place = (frame.actor.as_ref())
         .and_then(|a| a.location.as_ref()?.hierarchy.last())
         .map(|p| p.id.as_str());
-    let read = with(|nav| {
+    let (read, body) = with(|nav| {
         if place.is_some() && place != nav.place.as_deref() {
             nav.place = place.map(str::to_owned);
             nav.enter();
         }
         let to = (frame.vehicle.as_ref()).and_then(|v| v.quantum.as_ref()?.destination.as_ref());
-        if let (Some(spots), Some(to)) = (&nav.spots, to) {
+        if let (Some(names), Some(to)) = (&nav.names, to) {
             // The frame that ends a jump no longer names it.
-            let spot = spots.get(&to.id.to_ascii_lowercase()).cloned();
+            let spot = names.spots.get(&to.id.to_ascii_lowercase()).cloned();
             nav.tracker.bound_for(spot);
         }
         nav.tracker.frame(ms, frame);
-        let read = nav.place.is_some() && nav.spots.is_none() && !nav.reading;
+        let read = nav.place.is_some() && nav.names.is_none() && !nav.reading;
         nav.reading |= read;
-        read.then_some(nav.stream)
+        let body = nav.names.as_ref().and_then(|names| names.body(frame));
+        (read.then_some(nav.stream), body)
     });
     if let Some(stream) = read {
         tauri::async_runtime::spawn(read_spots(app.clone(), stream));
     }
-    let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
-    crate::nav_display::on_frame(app, ship.is_some());
-    crate::overlay_nav::on_frame(app, ship);
+    crate::nav_display::on_frame(app, frame.vehicle.is_some());
+    crate::overlay_nav::on_frame(app, frame, body);
     crate::pull_up::on_frame(app, ms, frame);
 }
 
@@ -150,6 +172,8 @@ pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
     (engines > 0.0).then(|| svc_nav::Ship {
         engines,
         up,
+        ahead: push.forward * G,
+        top: f64::from(flight.max_speed),
         drag: flight.drag(1.0, 1.0),
         left: std::array::from_fn(|n| flight.thrust_share(dense * n as f64 / 8.0)),
         dense,
@@ -162,18 +186,18 @@ async fn read_spots(app: AppHandle, stream: u32) {
         Some(channel) => cooked_for(&app, &channel).await.ok(),
         None => None,
     };
-    let spots = match cooked {
-        Some(cooked) => tauri::async_runtime::spawn_blocking(move || spots_of(&cooked))
+    let names = match cooked {
+        Some(cooked) => tauri::async_runtime::spawn_blocking(move || names_of(&cooked))
             .await
             .unwrap_or_default(),
         // No game data: not asked for again until the next stream.
-        None => HashMap::new(),
+        None => Names::default(),
     };
     release_if_hidden(&app);
     with(|nav| {
         if nav.stream == stream {
             nav.reading = false;
-            nav.spots = Some(spots);
+            nav.names = Some(names);
             nav.enter();
         }
     });
@@ -188,7 +212,7 @@ pub(crate) fn on_stream_ended() {
         nav.tracker.entered(None);
         nav.stream += 1;
         nav.place = None;
-        nav.spots = None;
+        nav.names = None;
         nav.reading = false;
     });
 }

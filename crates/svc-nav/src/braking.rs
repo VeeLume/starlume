@@ -8,13 +8,17 @@ const STEP: f64 = 0.1;
 /// top to bottom on Pyro II and VI.
 const DENSER: f64 = 8_500.0;
 
-/// What slows a ship down that flies where its nose points.
+/// What slows a ship down and drives it on that flies where its nose points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ship {
     /// The engines that brake it, without boost and in vacuum, m/s²,
     pub engines: f64,
     /// and those that push it up: they stop a fall.
     pub up: f64,
+    /// The main engines, without boost and in vacuum, m/s²,
+    pub ahead: f64,
+    /// and the fastest it flies, m/s.
+    pub top: f64,
     /// What air of 1 kg/m³ takes off at 1 m/s, m/s²: it grows with the
     /// density and the speed's square.
     pub drag: f64,
@@ -32,6 +36,8 @@ impl Default for Ship {
         Self {
             engines: 15.0,
             up: 30.0,
+            ahead: 40.0,
+            top: 1_000.0,
             drag: 0.0004,
             left: std::array::from_fn(|n| 1.0 - 0.44 * n as f64 / 8.0),
             dense: 1.5,
@@ -48,12 +54,16 @@ impl Ship {
     /// have left there, and a Constellation did as well. A fall counts with a
     /// fifth less, since the pilots may not have asked for more.
     pub(crate) fn pull(&self, air: f64, down: f64) -> f64 {
+        let down = down.clamp(0.0, 1.0);
+        self.engines.max(self.up * down) * self.left_in(air) * (1.0 - 0.2 * down)
+    }
+
+    /// The share of their pull the engines have left in air so dense.
+    pub(crate) fn left_in(&self, air: f64) -> f64 {
         let last = self.left.len() - 1;
         let at = (air / self.dense).clamp(0.0, 1.0) * last as f64;
         let n = (at as usize).min(last - 1);
-        let left = self.left[n] + (self.left[n + 1] - self.left[n]) * (at - n as f64);
-        let down = down.clamp(0.0, 1.0);
-        self.engines.max(self.up * down) * left * (1.0 - 0.2 * down)
+        self.left[n] + (self.left[n + 1] - self.left[n]) * (at - n as f64)
     }
 
     /// How far it flies until it stands, m: from so many m/s, `react` s after
@@ -117,6 +127,11 @@ impl<'a> Air<'a> {
         }
     }
 
+    /// The density at a height over the radius, m.
+    pub(crate) fn at(&self, high: f64) -> f64 {
+        self.below(self.altitude - high)
+    }
+
     /// The density so many m below the ship.
     pub(crate) fn below(&self, down: f64) -> f64 {
         match self.body {
@@ -133,6 +148,8 @@ mod tests {
     const HERMES: Ship = Ship {
         engines: 30.0,
         up: 40.0,
+        ahead: 38.3,
+        top: 1_200.0,
         drag: 0.000_73,
         left: [1.0, 0.95, 0.9, 0.84, 0.79, 0.73, 0.67, 0.62, 0.563],
         dense: 1.5,

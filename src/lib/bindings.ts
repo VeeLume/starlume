@@ -3529,6 +3529,11 @@ pickShare: number | null;
  * The sample's masses as bars, lightest first.
  */
 masses: MassBucketView[] }
+export type Go = "up" | 
+/**
+ * Where the ship is, it is as fast.
+ */
+"stay" | "down"
 /**
  * What a plan is for. New kinds (an armour set, a blueprint collection) are
  * new variants. A file written by a newer build still loads: a goal of a
@@ -3637,6 +3642,14 @@ loaded: number | null;
  * DPS over a 30 s engagement from a cold, full gun.
  */
 window: number | null }
+/**
+ * The height to travel at.
+ */
+export type Height = { 
+/**
+ * Over the body's radius, m, as the ship's own altitude is.
+ */
+high: number; go: Go }
 /**
  * Where the ship is.
  */
@@ -4745,22 +4758,23 @@ report: MiningReportView | null;
  */
 error: string | null }
 /**
- * What the plate shows besides turn and distance
+ * What the plate leaves out
  * ([`AppSettings::overlay_nav`](crate::settings::AppSettings::overlay_nav)).
  */
 export type OverlayNavSettings = { 
 /**
- * `arrival`, `brake`, `ground`. Default: all.
+ * `arrival`, `height`, `brake`, `ground`. Default: none, so that a part
+ * that comes later is there.
  */
-facts: string[] }
+hidden: string[] }
 /**
  * The way to the target, as the plate shows it.
  */
 export type OverlayNavView = { 
 /**
- * What the target is called.
+ * What the target is called; `None` without one.
  */
-name: string; 
+name: string | null; 
 /**
  * `None` while nothing says where the ship is, or on another body.
  */
@@ -4773,6 +4787,10 @@ stop: Stop | null;
  * `None` too until the ground is read, and over a body without.
  */
 ahead: Ahead | null; 
+/**
+ * The height to travel at; `None` where the air slows nothing.
+ */
+height: Height | null; 
 /**
  * How far off the position may be, m.
  */

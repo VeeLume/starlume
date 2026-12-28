@@ -207,6 +207,8 @@ mod tests {
     const SHIP: Ship = Ship {
         engines: 20.0,
         up: 20.0,
+        ahead: 30.0,
+        top: 1_000.0,
         drag: 0.000_73,
         left: [1.0; 9],
         dense: 1.0,

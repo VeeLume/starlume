@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayNavView } from "$lib/bindings";
-import { EXAMPLE, arrowOf, brakeOf, groundIn, leadOf, profileOf } from "./plate";
+import { EXAMPLE, arrowOf, brakeOf, groundIn, heightOf, leadOf, profileOf } from "./plate";
 
 const flat = (hits: number | null = null) => ({
   step: 100,
@@ -30,6 +30,13 @@ describe("the navigation plate", () => {
     expect(into(9_500, { arrival: 12 })).toBe(9_500);
     // Not on the way to the target.
     expect(into(9_500, { arrival: null })).toBe(9_500);
+  });
+
+  it("says how high to travel, and when to go down", () => {
+    expect(heightOf({ high: 24_000, go: "up" })).toEqual({ value: "24 km", go: "up" });
+    expect(heightOf({ high: 7_500, go: "stay" })).toMatchObject({ value: "7.5 km", go: null });
+    expect(heightOf({ high: 312, go: "down" })).toMatchObject({ value: "310 m", go: "down" });
+    expect(heightOf(null)).toBeNull();
   });
 
   it("says why there is no way", () => {

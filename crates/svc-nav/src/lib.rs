@@ -31,9 +31,11 @@ use braking::Air;
 
 mod braking;
 mod pull_up;
+mod travel;
 
 pub use braking::{ByHeight, Ship};
 pub use pull_up::{Call, PullUp};
+pub use travel::{Go, Height, cruise};
 
 /// About how far around an outpost its area reaches, m.
 const AREA: f64 = 3_000.0;
@@ -79,6 +81,16 @@ const OVER: f64 = 1_000.0;
 const SINKING: f64 = 5.0;
 /// and slower than this one no longer has to brake.
 const SLOW: f64 = 15.0;
+/// The height to travel at is worked out so often, s,
+const TRAVEL_EVERY: f64 = 1.0;
+/// this far over the ground on the way, m, looked at so often, m, but for
+/// this much at both ends, where one climbs and lands.
+const OVER_GROUND: f64 = 300.0;
+const GROUND_EVERY: f64 = 500.0;
+const GROUND_ENDS: f64 = 2_000.0;
+/// at no more points than this. Nearer than this the height is no matter, m.
+const GROUND_MOST: f64 = 400.0;
+const TRAVEL_LEAST: f64 = 5_000.0;
 /// One looks so far ahead over the ground, s,
 const LOOK: f64 = 45.0;
 /// but at least and at most so far, m,
@@ -282,6 +294,8 @@ pub struct Tracker {
     miss: Option<Miss>,
     /// It said brake, and the ship is not slow yet.
     braking: bool,
+    /// The last height to travel at, and when that was worked out, s.
+    travel: Option<(f64, Option<Height>)>,
 }
 
 impl Tracker {
@@ -548,6 +562,7 @@ impl Tracker {
 
     pub fn fly_to(&mut self, target: Option<Target>) {
         self.target = target;
+        self.travel = None;
         self.aim();
     }
 
@@ -696,6 +711,57 @@ impl Tracker {
         }
         self.braking = stop.brake == Brake::Now;
         Some(stop)
+    }
+
+    /// The height that gets this ship to the target the soonest, or that it
+    /// is time to go down; `None` where the body's air slows nothing, or the
+    /// target is close by. `height` has the ground's at a point of the body.
+    pub fn travel(
+        &mut self,
+        ship: &Ship,
+        body: ByHeight,
+        height: Option<&dyn Fn(V3) -> f64>,
+    ) -> Option<Height> {
+        let s = self.last?;
+        let before = match self.travel {
+            Some((t, said)) if (0.0..TRAVEL_EVERY).contains(&(s.t - t)) => return said,
+            said => said.and_then(|(_, h)| Some(h?.high)),
+        };
+        let said = self.travel_from(&s, ship, body, height, before);
+        self.travel = Some((s.t, said));
+        said
+    }
+
+    fn travel_from(
+        &self,
+        s: &Sample,
+        ship: &Ship,
+        body: ByHeight,
+        height: Option<&dyn Fn(V3) -> f64>,
+        before: Option<f64>,
+    ) -> Option<Height> {
+        let (altitude, radius) = (s.altitude?, self.ground.as_ref()?.radius);
+        let way = self.way().filter(|w| w.distance > TRAVEL_LEAST)?;
+        body?;
+        let from = self.nav.position()?;
+        let to = Geo::from_fixed(self.target.as_ref()?.at).r - radius;
+        let middle = way.distance - 2.0 * GROUND_ENDS;
+        let points = (middle / GROUND_EVERY).clamp(1.0, GROUND_MOST) as usize;
+        let ground = height.map_or(to, |height| {
+            (0..=points)
+                .map(|n| GROUND_ENDS + middle * n as f64 / points as f64)
+                .map(|far| height(from.step(way.bearing, far / radius).to_fixed()))
+                .fold(to, f64::max)
+        });
+        let trip = travel::Trip {
+            from: altitude,
+            to,
+            distance: way.distance,
+            speed: self.closing(way.bearing).max(0.0),
+            floor: ground + OVER_GROUND,
+            radius,
+        };
+        travel::best(ship, &Air::new(altitude, self.air, body), &trip, before)
     }
 
     /// The ground along the way the ship flies, or to the target while it
@@ -1286,6 +1352,8 @@ mod tests {
         Ship {
             engines,
             up: engines,
+            ahead: engines,
+            top: 1_000.0,
             drag: 0.0,
             left: [1.0; 9],
             dense: 1.0,
@@ -1307,6 +1375,25 @@ mod tests {
         let body = |_: f64| 0.8;
         let known = t.stop(&ship, Some(&body)).unwrap().way;
         assert!((known - thick).abs() < 1.0, "{known} {thick}");
+    }
+
+    #[test]
+    fn the_height_to_travel_at_clears_a_ridge_on_the_way() {
+        let ship = Ship {
+            drag: 0.000_73,
+            ..brakes(40.0)
+        };
+        let body = |high: f64| 1.2 * (-high / 9_000.0).exp();
+        let high = |ground: &dyn Fn(V3) -> f64| {
+            let mut t = bound(40_000.0);
+            t.travel(&ship, Some(&body), Some(ground)).unwrap().high
+        };
+        let flat = high(&|_| 0.0);
+        let over = high(&ridge(30_000.0, flat + 3_000.0));
+        assert!(over >= flat + 3_000.0 + OVER_GROUND, "{flat} {over}");
+        // Three kilometres before the target it is no matter any more.
+        let mut near = bound(23_000.0);
+        assert_eq!(near.travel(&ship, Some(&body), None), None);
     }
 
     /// Flat, but for a ridge north to south so far east.

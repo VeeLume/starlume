@@ -77,8 +77,8 @@
   });
   const nav = $derived(settings?.overlay_nav);
   function toggleNavFact(id: string) {
-    const now = nav?.facts ?? [];
-    void apply({ overlay_nav: { facts: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
+    const now = nav?.hidden ?? [];
+    void apply({ overlay_nav: { hidden: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
   }
 
   const pullUp = $derived(settings?.pull_up);
@@ -243,14 +243,14 @@
       <div class="parts">
         <section class="part">
           <div class="part-head">
-            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. When to brake shows up shortly before, the ground only when you fly into it. The plate goes once you have landed there.</span></span>
+            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. When to brake shows up shortly before, the ground only when you fly into it. The plate goes once you have landed there. Without a target it only shows the travel height, while you fly lower than that in navigation mode.</span></span>
           </div>
           <div class="facts">
             <span class="fact on fixed">Turn</span>
             <span class="fact on fixed">Distance</span>
             <span class="fact on fixed">How far off it may be</span>
             {#each NAV_FACTS as f (f.id)}
-              <button class="fact" class:on={nav.facts?.includes(f.id)} aria-pressed={!!nav.facts?.includes(f.id)} onclick={() => toggleNavFact(f.id)}>{f.label}</button>
+              <button class="fact" class:on={!nav.hidden?.includes(f.id)} aria-pressed={!nav.hidden?.includes(f.id)} onclick={() => toggleNavFact(f.id)}>{f.label}</button>
             {/each}
           </div>
         </section>

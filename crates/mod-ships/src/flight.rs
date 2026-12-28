@@ -51,10 +51,13 @@ mod tests {
             .collect();
         for (name, g, f) in &brake {
             let drag = f.drag(1.0, 1.0) * 1e4;
-            let up = f.acceleration.as_ref().unwrap().up;
+            let push = f.acceleration.as_ref().unwrap();
             println!(
-                "{name} {g:.2} G, up {up:.2}, drag {drag:.2}e-4, {:.3} left",
-                f.thrust_share(1.5)
+                "{name} {g:.2} G, up {:.2}, ahead {:.2}, drag {drag:.2}e-4, {:.3} left, {:.0} m/s",
+                push.up,
+                push.forward,
+                f.thrust_share(1.5),
+                f.max_speed
             );
         }
         println!("{} of {}", brake.len(), all.len());

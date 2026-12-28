@@ -16,7 +16,7 @@
 <div class="game" bind:clientWidth={width} style:height="{VIEW.h * k}px" style:--s={k}>
   <img src="/overlay/mining-example.jpg" alt="A cockpit over the ground of a moon" style:left="{-VIEW.x * k}px" style:top="{-VIEW.y * k}px" style:width="{REF.w * k}px" style:height="{REF.h * k}px" />
   {#if on}
-    <NavPlate view={EXAMPLE} facts={settings.facts ?? []} left={(SPOT.x - VIEW.x) * k} top={(SPOT.y - VIEW.y) * k} width={SPOT.w * k} />
+    <NavPlate view={EXAMPLE} hidden={settings.hidden ?? []} left={(SPOT.x - VIEW.x) * k} top={(SPOT.y - VIEW.y) * k} width={SPOT.w * k} />
   {:else}
     <span class="off">Nothing over the game</span>
   {/if}
