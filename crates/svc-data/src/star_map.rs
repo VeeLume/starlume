@@ -48,6 +48,7 @@ impl CookedData {
                     position: b.position,
                     radius: b.radius,
                     air: b.atmosphere_height.is_some_and(|h| h > 0.0),
+                    day: b.rotation_period_h,
                 })
             })
             .collect();

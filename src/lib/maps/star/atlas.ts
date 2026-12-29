@@ -21,6 +21,8 @@ export interface Node {
   /** km; 0 for a place. */
   radius: number;
   air: boolean;
+  /** How long its day is, hours; `null`: it does not turn, or is a place. */
+  day: number | null;
   /** Its colour's token. */
   hue: string;
   outpost: OutpostKind | null;
@@ -88,6 +90,7 @@ const bodyNode = (b: StarBody, system: string): Node => ({
   off: null,
   radius: b.radius,
   air: b.air,
+  day: b.day,
   hue: hueOf(b.code),
 });
 const placeNode = (p: StarPlace, system: string): Node => ({
@@ -100,6 +103,7 @@ const placeNode = (p: StarPlace, system: string): Node => ({
   off: p.offset && [p.offset[0] / 1e6, p.offset[1] / 1e6, p.offset[2] / 1e6],
   radius: 0,
   air: false,
+  day: null,
   hue: p.kind === "gateway" ? "--hue-teal" : "--text-dim",
   outpost: p.outpost,
   point: p.point,

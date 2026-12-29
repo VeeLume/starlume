@@ -415,8 +415,8 @@ export class Hologram {
       holes: { value: Array.from({ length: HOLES * 3 }, () => new Vector4()) },
       holed: { value: 0 },
     };
-    for (const name of ["r", "mpp", "shown", "raise", "round_", "gain", "known"]) uniforms[name] = { value: 1 };
-    for (const name of ["dark", "land", "sea", "bright"]) uniforms[name] = { value: new Vector3() };
+    for (const name of ["r", "mpp", "shown", "raise", "round_", "gain", "known", "night"]) uniforms[name] = { value: 1 };
+    for (const name of ["dark", "land", "sea", "bright", "star", "dusk"]) uniforms[name] = { value: new Vector3() };
     const material = new ShaderMaterial({ glslVersion: GLSL3, ...EARTH, side: DoubleSide, uniforms });
     const mesh = (hole: boolean, of: number[]) => {
       const m = new Mesh(square(hole, of), material);
@@ -484,8 +484,8 @@ export class Hologram {
       const holes = at ? this.#place.holes.slice(0, HOLES) : [];
       u.holed.value = holes.length;
       for (const [i, row] of holes.flatMap((x) => holeIn(earth.land, at!, x)).entries()) u.holes.value[i].set(...row);
-      for (const n of ["raise", "round_", "gain", "known"] as const) u[n].value = soil[n];
-      for (const ink of ["dark", "land", "sea", "bright"] as const) u[ink].value.set(...soil[ink]);
+      for (const n of ["raise", "round_", "gain", "known", "night"] as const) u[n].value = soil[n];
+      for (const ink of ["dark", "land", "sea", "bright", "star", "dusk"] as const) u[ink].value.set(...soil[ink]);
     }
     const u = this.#look.uniforms;
     u.mpp.value = 1 / ((look.focal * this.#depth.height) / h);

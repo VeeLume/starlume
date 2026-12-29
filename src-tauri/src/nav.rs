@@ -18,12 +18,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 use svc_data::CookedData;
 use svc_nav::{Flown, Ground, Here, InSpace, Place, Places, Space, Spot, Target, Tracker, Way};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::data::{cooked_for, release_if_hidden};
 use crate::error::AppError;
@@ -111,6 +111,8 @@ pub(crate) fn names_of(cooked: &CookedData) -> Names {
 struct Nav {
     tracker: Tracker,
     space: Space,
+    /// The landing pad a ship needs, by its class name.
+    pads: HashMap<String, String>,
     /// The ship whose drive is being looked up.
     asking: bool,
     /// Counts the streams: what was read for one is not for the next.
@@ -211,18 +213,37 @@ pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
     })
 }
 
-/// How far the ship's quantum tank takes it, as it is sold.
+/// The landing pad a ship needs, "XS" to "XL", by the lists UEX left on disk.
+fn pad_of(app: &AppHandle, cooked: &Arc<CookedData>, class: &str) -> Option<String> {
+    let (guid, _) = cooked.ships.by_record_name(class)?;
+    let guid = guid.to_string();
+    let rows = crate::ships::ship_rows(cooked);
+    let names = rows.iter().find(|r| r.guid == guid)?.names();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let snap = app.state::<crate::AppState>().uex.snapshot();
+    svc_uex::Index::new(&snap).vehicle(&guid, &names).pad
+}
+
+/// How far the ship's quantum tank takes it, as it is sold, and its pad.
 async fn read_drive(app: AppHandle, ship: String) {
     let cooked = match crate::session_names::default_channel(&app).await {
         Some(channel) => cooked_for(&app, &channel).await.ok(),
         None => None,
     };
-    let range = cooked.and_then(|cooked| mod_ships::quantum_range(&cooked, &ship));
+    let of = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let range = (cooked.as_ref()).and_then(|c| mod_ships::quantum_range(c, &ship));
+        with(|nav| {
+            nav.asking = false;
+            nav.space.stock(ship.clone(), range.map(|gm| 1.0 / gm));
+        });
+        // The list of all ships takes longer.
+        if let Some(pad) = cooked.and_then(|c| pad_of(&of, &c, &ship)) {
+            with(|nav| nav.pads.insert(ship, pad));
+        }
+    })
+    .await;
     release_if_hidden(&app);
-    with(|nav| {
-        nav.asking = false;
-        nav.space.stock(ship, range.map(|gm| 1.0 / gm));
-    });
 }
 
 /// Which channel runs the stream does not say; the places are the same.
@@ -348,6 +369,8 @@ pub struct NavView {
     pub missed: Option<f64>,
     /// Where it is among the planets, its jump and its range.
     pub space: InSpace,
+    /// The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
+    pub pad: Option<String>,
 }
 
 /// Where the ship is and what it flew since. The page says which way it has
@@ -366,6 +389,7 @@ pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
             points: points.to_vec(),
             missed: t.miss().map(|m| m.off),
             space: nav.space.state(),
+            pad: nav.pads.get(nav.space.ship()).cloned(),
         }
     })
 }

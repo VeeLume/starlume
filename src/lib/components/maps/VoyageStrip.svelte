@@ -5,6 +5,7 @@
   import { gm, shortName } from "$lib/maps/star/atlas";
   import { clock } from "$lib/maps/star/flight";
   import { roleOf } from "$lib/maps/star/panel";
+  import { tankOf } from "$lib/maps/star/refuel";
   import type { Voyage } from "$lib/maps/star/voyage";
   import { hueOf, offText, under, type NextStop } from "$lib/maps/star/yours";
 
@@ -14,6 +15,7 @@
     next,
     loading,
     sel,
+    low,
     onshow,
   }: {
     atlas: Atlas;
@@ -24,6 +26,8 @@
     loading: boolean;
     /** The place one looks at. */
     sel: string;
+    /** The tank is low: so many stations are left in range. */
+    low: number | null;
     /** Look at a place. */
     onshow: (n: Node) => void;
   } = $props();
@@ -36,7 +40,7 @@
   const fuel = $derived(voyage?.fuel ?? null);
   const range = $derived(voyage?.range ?? null);
   /** What the tank has once the jump is over. */
-  const after = $derived(fuel !== null && range && jump ? fuel * Math.max(0, 1 - jump.left / range) : fuel);
+  const after = $derived(tankOf(voyage).fuel);
   const far = (d: number) => `${Math.round(d).toLocaleString("en-US")} Gm`;
 </script>
 
@@ -72,8 +76,8 @@
       <svg class="ship" viewBox="-13 -13 26 26" style="left: {done.toFixed(2)}%" aria-hidden="true"><path d="M11 0-8 8-4 0-8-8Z" /></svg>
   </div>
   {/if}
-  <div class="cell range">
-    <span>Range<span>{fuel === null ? "" : `${Math.round(fuel * 100)}%`}</span></span>
+  <div class="cell range" class:low={low !== null}>
+    <span>{low === null ? "Range" : low ? `${low} ${low === 1 ? "station" : "stations"} in range` : "No station in range"}<span>{fuel === null ? "" : `${Math.round(fuel * 100)}%`}</span></span>
     <b>{range === null ? "–" : far(range)}</b>
     <div class="gauge" aria-hidden="true"><i class="now" style="width: {(fuel ?? 0) * 100}%"></i><i style="width: {(after ?? 0) * 100}%"></i></div>
   </div>
@@ -141,6 +145,9 @@
   .range > b {
     font-size: 1.5rem;
     line-height: 1.2;
+  }
+  .low > span {
+    color: var(--hue-apricot);
   }
   .gauge {
     position: relative;

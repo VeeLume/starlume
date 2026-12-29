@@ -8,7 +8,7 @@ import { ball, ground } from "./globe";
 import { GLYPH, glyphOf, type GlyphId } from "./glyphs";
 import { DEEP, type Relief, type ReliefPainter } from "./relief";
 import { GLOBE, type Dot, type Line, type Scene } from "./scene";
-import { RAD, add, clamp, hash, len, ramp, sub, unit, type Vec } from "./vec";
+import { RAD, add, clamp, dot, hash, len, ramp, sub, unit, type Vec } from "./vec";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -31,7 +31,7 @@ export interface Near {
   level: number;
 }
 
-export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: number, land: Ground | null, near: Near | null = null): void {
+export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: number, land: Ground | null, near: Near | null, sun: Vec | null): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -46,18 +46,21 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
   ctx.setLineDash([]);
   stroke(ctx, scene.lifts.map(([x, y]): Line => [x - 4, y, x + 4, y]), inks.clear(26 * scene.far), 1);
 
+  for (const { line, times, ago } of scene.trail) stroke(ctx, [line], inks.clear(52 - 34 * ago, "--hue-rose"), Math.min(1.4 + 0.9 * Math.log2(times), 4.5));
+  const been = () => scene.haunts.forEach((q) => glow(ctx, { ...q, hue: "--hue-rose", strong: false }, inks));
+  if (!scene.globe) been();
   if (!scene.globe) for (const g of scene.glows) glow(ctx, g, inks);
   for (const q of scene.dots) if (isBody(q.node)) {
     if (q.r <= GLOBE) body(ctx, scene, q, inks);
-    else globe(ctx, scene, q, inks, dpr, q.node === scene.globe ? land : null, near);
+    else globe(ctx, scene, q, inks, dpr, q.node === scene.globe ? land : null, near, q.node === scene.globe ? sun : null);
   }
   // Over a globe, under what is on it.
+  if (scene.globe) been();
   if (scene.globe) for (const g of scene.glows) glow(ctx, g, inks);
   stroke(ctx, scene.drops, inks.clear(45, "--text-strong"), 1.1);
   ctx.fillStyle = inks.clear(45, "--text-strong");
   for (const [x, y] of scene.drops) disc(ctx, x, y, 2);
 
-  stroke(ctx, scene.trail, inks.clear(70, "--hue-rose"), 1.6);
   legs(ctx, scene.legs, inks);
   for (const q of scene.dots) {
     if (q.out) arrow(ctx, q.x, q.y, q.out, inks);
@@ -187,7 +190,7 @@ function star(ctx: Ctx, { project }: Scene, inks: Inks): void {
 export const strongOf = (b: Node): number => (isMoon(b) ? 46 : 78);
 
 /** A body one sees the ground of. */
-function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Ground | null, near: Near | null): void {
+function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Ground | null, near: Near | null, sun: Vec | null): void {
   const { w, h, view } = scene;
   const middle = seenFrom(view)(scene.place(q.node));
   const look = scene.project(view.c);
@@ -205,13 +208,13 @@ function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Gr
         disc(ctx, edge.x, edge.y, edge.r * k);
       }
     }
-    body(ctx, scene, q, inks);
+    body(ctx, scene, q, inks, sun);
     shade(ctx, edge, inks);
   }
   if (land?.shows) {
     // The ball ends at the ground of the place, not above the eye.
     const r = q.r * (1 + (near?.level ?? 0) * ramp(Math.log(q.r), Math.log(3000), Math.log(30000)));
-    land.painter.paint({ relief: land.relief, middle, r, view, w, h, look: [look.x, look.y], dpr, hue: q.node.hue, strong: strongOf(q.node), air: q.node.air }, inks);
+    land.painter.paint({ relief: land.relief, middle, r, view, w, h, look: [look.x, look.y], dpr, hue: q.node.hue, strong: strongOf(q.node), air: q.node.air, sun }, inks);
     ctx.globalAlpha = land.shows;
     ctx.drawImage(land.painter.canvas, 0, 0, w, h);
     ctx.globalAlpha = 1;
@@ -224,7 +227,7 @@ function globe(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, dpr: number, land: Gr
 
 const TONES = 26;
 
-function body(ctx: Ctx, scene: Scene, q: Dot, inks: Inks): void {
+function body(ctx: Ctx, scene: Scene, q: Dot, inks: Inks, star: Vec | null = null): void {
   const { x, y, r } = q;
   const b = q.node;
   const turn = turner(scene.view);
@@ -253,9 +256,10 @@ function body(ctx: Ctx, scene: Scene, q: Dot, inks: Inks): void {
     const m = r * 0.2;
     if (globe && (fx < -m || fx > scene.w + m || fy < -m || fy > scene.h + m)) return;
     const lit = Math.max(0, v[0] * light[0] + v[1] * light[1] + v[2] * light[2]);
-    // Far away the star lights it; up close the light stays with the eye,
-    // because the files do not say which side has day.
-    const t = globe ? 0.3 + 0.52 * land[i] : 0.14 + 0.72 * lit + (land[i] - 0.5) * 0.16 * (0.4 + lit);
+    // Far away the star lights it; up close the light stays with the eye, and
+    // the night is a shadow over it.
+    const night = globe && star ? ramp(-dot(shape.normals[i], star), -0.1, 0.16) : 0;
+    const t = globe ? (0.3 + 0.52 * land[i]) * (1 - 0.62 * night) : 0.14 + 0.72 * lit + (land[i] - 0.5) * 0.16 * (0.4 + lit);
     const path = (tones[Math.floor(clamp(t, 0, 0.999) * TONES)] ??= new Path2D());
     f.forEach((p, j) => path[j ? "lineTo" : "moveTo"](points[p].x, points[p].y));
     path.closePath();

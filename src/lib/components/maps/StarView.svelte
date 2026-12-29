@@ -12,10 +12,11 @@
   import { LAYER, legsIn, type LayerId, type Mark } from "$lib/maps/star/layers";
   import { choose, focusOf, groupOf, home, intoOf, listOf, pickOnMap, standsOn, upFrom, type At } from "$lib/maps/star/nav";
   import { panelOf, search, tipOf, whereabouts, type Fact, type Find } from "$lib/maps/star/panel";
-  import { SERVICES, offerOf, service } from "$lib/maps/star/services";
+  import { SERVICES, offerOf, padsOf, service } from "$lib/maps/star/services";
   import type { MapUrl } from "$lib/maps/url";
-  import { trailOf, type Flight } from "$lib/maps/star/flight";
+  import { trailOf, waysOf, type Flight } from "$lib/maps/star/flight";
   import { len, sub, type Vec } from "$lib/maps/star/vec";
+  import { isLow, pumps, tankOf } from "$lib/maps/star/refuel";
   import { followAt, sameAt, strays, voyageOf } from "$lib/maps/star/voyage";
   import { around, awayFrom, glowsOf, hueOf, nextStops, sorted, type Off, type Why } from "$lib/maps/star/yours";
   import { flyTo, loadTrail, navStore, shipIsAt, watchNav } from "$lib/state/nav.svelte";
@@ -59,6 +60,12 @@
   $effect(() => void loadLayers(channel));
   $effect(() => locateLayers());
   onMount(watchNav);
+  /** Where there is day: a planet turns by a degree or two a minute. */
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 15_000);
+    return () => clearInterval(timer);
+  });
 
   // ── Where one is ──────────────────────────────────────────────────────────
   // Each part on its own first: typing a search must not make it a new place.
@@ -142,9 +149,13 @@
     ["you"],
     (x): x is LayerId[] => Array.isArray(x) && x.every((l) => typeof l === "string" && l in LAYER),
   );
-  const on = (id: LayerId) => shown.value.includes(id);
+  /** Turned off while it was there by itself: not again for this low tank. */
+  let hushed = $state(false);
+  const on = (id: LayerId) => shown.value.includes(id) || (id === "refuel" && low && !hushed);
   function toggle(id: LayerId) {
-    shown.value = on(id) ? shown.value.filter((l) => l !== id) : [...shown.value, id];
+    if (id === "refuel") hushed = on(id);
+    if (id === "refuel" && hushed && !shown.value.includes(id)) return;
+    shown.value = shown.value.includes(id) ? shown.value.filter((l) => l !== id) : [...shown.value, id];
   }
 
   const ore = $derived(
@@ -161,8 +172,9 @@
       { id: "you" as const, name: "For you", has: layerStore.yours.length > 0 },
       { id: "trip" as const, name: "Your trip", has: !!layerStore.trip },
       { id: "service" as const, name: "Services", has: services.length > 0 },
+      { id: "refuel" as const, name: "Refuel", has: !!settingsStore.current?.telemetry_enabled && layerStore.served.has("refuel") },
       { id: "ore" as const, name: "Ore", has: !!ore },
-      { id: "trail" as const, name: "Your trail", has: !!settingsStore.current?.gamelog_enabled && settingsStore.current.enabled_modules.includes("session") },
+      { id: "trail" as const, name: "Your travels", has: !!settingsStore.current?.gamelog_enabled && settingsStore.current.enabled_modules.includes("session") },
     ].filter((l) => l.has),
   );
   /** Picking one is asking to see it. */
@@ -182,7 +194,6 @@
     trip?.stops.forEach((s, i) => s.node && add(s.node.id, { layer: "trip", stop: i + 1 }));
     for (const s of lit) for (const n of layerStore.served.get(s) ?? []) add(n.id, { layer: "service", icon: service(s).icon });
     if (on("ore")) for (const [id, share] of oreShares) add(id, { layer: "ore", share });
-    for (const [id, times] of been) add(id, { layer: "trail", count: times.length });
     if (group?.what) for (const n of group.nodes) add(n.id, { layer: "loot" });
     return out;
   });
@@ -201,7 +212,8 @@
     for (const stay of trail.flat()) out.set(stay.node.id, [...(out.get(stay.node.id) ?? []), stay.at]);
     return out;
   });
-  const went = $derived(trail.flatMap((stays) => legsIn(atlas, system, stays.map((s) => s.node))));
+  const often = $derived(new Map([...been].map(([id, times]) => [id, times.length])));
+  const went = $derived(waysOf(trail, (a, b) => legsIn(atlas, system, [a, b])));
   const day = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   // ── Your ship ─────────────────────────────────────────────────────────────
@@ -272,15 +284,28 @@
   // ── What is there for you ─────────────────────────────────────────────────
   /** Where you are: your ship, or else the last place the log names. */
   const you = $derived(voyage ? voyage.node : mapStore.here);
-  /** Counted from where the ship is, or will be after its jump. */
+  /** Where the ship is, or will be after its jump. */
+  const from = $derived(voyage?.jump?.to ?? voyage?.node ?? mapStore.here);
   function away(n: Node): Off {
-    const from = voyage?.jump?.to ?? voyage?.node ?? mapStore.here;
     if (voyage?.pos && !voyage.node && !voyage.jump) return n.system === voyage.system ? len(sub(n.pos, voyage.pos)) : undefined;
     return awayFrom(atlas, from, n);
   }
   const next = $derived(nextStops(atlas, layerStore.yours, away));
   const yours = $derived(on("you") ? sorted(layerStore.yours, away) : []);
-  const glows = $derived([...glowsOf(yours)].map(([id, why]) => ({ id, hue: hueOf({ why }), strong: why !== "items" })));
+
+  // ── Where to refuel ───────────────────────────────────────────────────────
+  const tank = $derived(tankOf(voyage));
+  const reached = $derived(pumps(layerStore.served.get("refuel") ?? [], (n) => mapStore.about(n)?.pads ?? [], navStore.pad, away, tank.range));
+  const low = $derived(isLow(tank, reached) && layerStore.served.has("refuel") && !!(voyage?.jump ? voyage.jump.to : voyage?.node || voyage?.pos));
+  $effect(() => {
+    if (!low) hushed = false;
+  });
+  const refuel = $derived(on("refuel") ? { low, known: tank.range !== null, at: reached.map((p) => ({ ...p, pads: padsOf(mapStore.about(p.node)) })) } : null);
+
+  const glows = $derived([
+    ...[...glowsOf(yours)].map(([id, why]) => ({ id, hue: hueOf({ why }), strong: why !== "items" })),
+    ...(refuel?.at ?? []).map((p) => ({ id: p.node.id, hue: LAYER.refuel.hue, strong: low })),
+  ]);
 
   /** What a right click asks for, where it was. */
   let asked = $state.raw<{ body: Node; spot: Vec; place: Node | null; x: number; y: number } | null>(null);
@@ -322,7 +347,7 @@
       if (group?.what && group.nodes.includes(x)) all.push({ layer: "loot", name: group.what, small: "", value: "" });
       return all;
     };
-    return tipOf(atlas, n, title, of, more, servicesAt);
+    return tipOf(atlas, n, title, of, more, servicesAt, now);
   };
 
   // ── The panel and the search ──────────────────────────────────────────────
@@ -393,9 +418,9 @@
 </div>
 
 <div class="frame">
-  <StarStage bind:this={stage} {glows} {voyage} left={navStore.left} follows={follow} {rides} onfollow={(on) => (follow = on)} {atlas} {at} {kind} {marks} {legs} {went} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
+  <StarStage bind:this={stage} {glows} {voyage} clock={now} left={navStore.left} follows={follow} {rides} onfollow={(on) => (follow = on)} {atlas} {at} {kind} {marks} {legs} {went} been={often} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>
     {#if layers.length}
-      <LayerLegend {layers} shown={shown.value} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} since={since.value} onsince={(d) => (since.value = d)} />
+      <LayerLegend {layers} shown={layers.map((l) => l.id).filter(on)} ores={layerStore.ores} ore={ore?.id ?? ""} {services} {picked} bind:height={legend} ontoggle={toggle} onore={showOre} onservices={showServices} since={since.value} onsince={(d) => (since.value = d)} />
     {/if}
     {#if navStore.here || navStore.target}
       <FlightCard here={navStore.here} way={navStore.way} missed={navStore.missed} target={targetName} on={navStore.here ? (atlas.nodes.get(navStore.here.body)?.name ?? null) : null} lacks={navStore.lacks} onshow={showFlight} onstop={() => flyTo(null)} />
@@ -413,6 +438,8 @@
         {panel}
         yours={at.group ? [] : around(atlas, yours, panel.body?.system ?? system, panel.body)}
         {away}
+        {refuel}
+        {now}
         stops={trip?.stops ?? []}
         sel={about.sel}
         here={you}
@@ -445,6 +472,7 @@
         marks={insideMarks}
         about={{ facts: facts(inside), offer: offerOf(servicesAt(inside), mapStore.about(inside)), lit }}
         here={you}
+        {now}
         sel={v.sel}
         bind:over={pointed}
         onshow={showSpot}
@@ -463,6 +491,7 @@
         node={outside}
         about={{ facts: facts(outside), offer: offerOf(servicesAt(outside), mapStore.about(outside)), lit }}
         here={you}
+        {now}
         onleave={leave}
         ongo={go}
         onpick={(n) => pick(n, null)}
@@ -472,7 +501,7 @@
   {/if}
 </div>
 {#if settingsStore.current?.telemetry_enabled}
-  <VoyageStrip {atlas} {voyage} {next} loading={plansStore.loading} {sel} onshow={(n) => pick(n, null)} />
+  <VoyageStrip {atlas} {voyage} {next} loading={plansStore.loading} {sel} low={low ? reached.length : null} onshow={(n) => pick(n, null)} />
 {/if}
 
 <style>

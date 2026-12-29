@@ -119,8 +119,8 @@ export function paintFlight(ctx: CanvasRenderingContext2D, d: FlightDrawn | null
     ctx.setLineDash([]);
   };
   const dark = inks.clear(70, "--bg-sunk");
-  stroke(d.past, dark, 3.4);
-  stroke(d.past, inks.clear(75, "--hue-rose"), 1.6);
+  stroke(d.past, inks.clear(16, "--hue-rose"), 6);
+  stroke(d.past, inks.clear(60, "--hue-rose"), 1.6);
   stroke(d.track, dark, 4);
   stroke(d.track, inks.clear(100, "--text-strong"), 2);
   stroke(d.way, dark, 4);
@@ -178,6 +178,32 @@ export function trailOf(atlas: Atlas, sessions: StayView[][]): { node: Node; at:
       return kept.filter((x, i) => x.node !== kept[i - 1]?.node);
     })
     .filter((stays) => stays.length);
+}
+
+/** A way between two places, there and back alike. */
+export interface Way {
+  a: Node;
+  b: Node;
+  /** How often it was flown, */
+  times: number;
+  /** and how long ago the last time: 0 is the newest of all, 1 the oldest. */
+  ago: number;
+}
+/** What the trail has in one system, each way once. */
+export function waysOf(trail: { node: Node; at: number }[][], legs: (a: Node, b: Node) => [Node, Node][]): Way[] {
+  const ways = new Map<string, { a: Node; b: Node; times: number; last: number }>();
+  for (const stays of trail) {
+    for (const [i, to] of stays.entries()) {
+      for (const [a, b] of i ? legs(stays[i - 1].node, to.node) : []) {
+        const key = [a.id, b.id].sort().join("|");
+        const was = ways.get(key);
+        ways.set(key, { a, b, times: (was?.times ?? 0) + 1, last: Math.max(was?.last ?? 0, to.at) });
+      }
+    }
+  }
+  const all = [...ways.values()];
+  const [first, last] = [Math.min(...all.map((w) => w.last)), Math.max(...all.map((w) => w.last))];
+  return all.map(({ last: at, ...w }) => ({ ...w, ago: last > first ? (last - at) / (last - first) : 0 }));
 }
 
 // ── In words ────────────────────────────────────────────────────────────────

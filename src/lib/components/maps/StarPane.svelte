@@ -4,11 +4,11 @@
   // and what there is to go to.
   import { untrack } from "svelte";
   import type { OutpostKind, Service } from "$lib/bindings";
-  import { type Atlas, type Node } from "$lib/maps/star/atlas";
+  import { gm, shortName, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { OUTPOST } from "$lib/maps/star/glyphs";
   import { LAYER, type Stop } from "$lib/maps/star/layers";
   import { TRIP, beside, type At } from "$lib/maps/star/nav";
-  import { FEW, detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
+  import { FEW, detailOf, roleOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
   import type { Offer } from "$lib/maps/star/services";
   import { hueOf, offText, under, type Errand, type Off } from "$lib/maps/star/yours";
   import Glyph from "./Glyph.svelte";
@@ -21,9 +21,11 @@
     panel,
     yours,
     away,
+    refuel,
     stops,
     sel,
     here,
+    now,
     kind,
     facts,
     offer,
@@ -42,10 +44,14 @@
     /** What is there for you around here, in order. */
     yours: Errand[];
     away: (n: Node) => Off;
+    /** Where the ship can refuel; `low`: it should think of it. */
+    refuel: { low: boolean; known: boolean; at: { node: Node; off: number; pads: string }[] } | null;
     /** The trip's, where the panel shows it. */
     stops: Stop[];
     sel: string;
     here: Node | null;
+    /** Unix ms. */
+    now: number;
     kind: OutpostKind | "";
     facts: (n: Node) => Fact[];
     offer: (n: Node) => Offer;
@@ -102,7 +108,7 @@
 
 {#snippet place(r: Omit<Row, "node"> & { node: Node | null }, stop?: number)}
   {@const n = opened(r)}
-  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} {onfly} />
+  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here, now)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} {onfly} />
 {/snippet}
 
 {#snippet hop()}
@@ -111,6 +117,20 @@
       <button type="button" title={next[0].name} aria-label={next[0].name} onclick={() => onhop(next[0])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
       <button type="button" title={next[1].name} aria-label={next[1].name} onclick={() => onhop(next[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </span>
+  {/if}
+{/snippet}
+{#snippet fuel()}
+  {#if refuel}
+    {@const all = unfolded.has(`${panel.key}|refuel`)}
+    <section>
+      <h3>Refuel<span>{refuel.known ? `${refuel.at.length} in range` : ""}</span></h3>
+      {#each all ? refuel.at : refuel.at.slice(0, FEW) as p (p.node.id)}
+        <button type="button" class="errand" style="--hue: var({LAYER.refuel.hue})" onclick={() => seek(p.node)}>
+          <i></i><span class="what">{shortName(p.node)}<small>{roleOf(atlas, p.node)}</small></span><span class="value">{p.node === here ? "Here" : gm(p.off)}<small>{p.pads ? `Pads ${p.pads}` : ""}</small></span>
+        </button>
+      {/each}
+      {#if !all && refuel.at.length > FEW}<button type="button" class="all" onclick={() => unfold("refuel")}>Show all {refuel.at.length}</button>{/if}
+    </section>
   {/if}
 {/snippet}
 {#snippet kinds()}
@@ -144,6 +164,7 @@
   top={kinds}
   {foot}
 >
+  {#if refuel?.low}{@render fuel()}{/if}
   {#if yours.length}
     {@const all = unfolded.has(`${panel.key}|you`)}
     <section>
@@ -156,6 +177,7 @@
       {#if !all && yours.length > FEW}<button type="button" class="all" onclick={() => unfold("you")}>Show all {yours.length}</button>{/if}
     </section>
   {/if}
+  {#if !refuel?.low}{@render fuel()}{/if}
   {#if panel.found.length}
     <section>
       <h3>On the map</h3>

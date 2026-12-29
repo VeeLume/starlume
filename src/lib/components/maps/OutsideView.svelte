@@ -22,6 +22,7 @@
     node,
     about,
     here,
+    now,
     onleave,
     ongo,
     onpick,
@@ -34,6 +35,8 @@
     /** What the map knows of it. */
     about: { facts: Fact[]; offer: Offer; lit: Service[] };
     here: Node | null;
+    /** Unix ms. */
+    now: number;
     /** Back to the star map as it was. */
     onleave: () => void;
     ongo: (to: At) => void;
@@ -77,7 +80,7 @@
       {/if}
     </div>
   {/if}
-  <PlacePane {atlas} {node} {marks} {about} {here} {sel} bind:over onshow={show} {ongo} {onpick} {onopen} />
+  <PlacePane {atlas} {node} {marks} {about} {here} {now} {sel} bind:over onshow={show} {ongo} {onpick} {onopen} />
 </div>
 
 <style>

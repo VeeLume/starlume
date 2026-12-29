@@ -64,7 +64,8 @@
   }
   .figs {
     display: flex;
-    gap: 22px;
+    flex-wrap: wrap;
+    gap: 6px 22px;
     padding-bottom: 6px;
   }
   .figs div {
@@ -80,6 +81,7 @@
     color: var(--text-strong);
   }
   .figs span {
+    white-space: nowrap;
     font-size: 0.75rem;
     color: var(--text-dim);
   }
