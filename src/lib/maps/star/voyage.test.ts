@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { InSpace } from "$lib/bindings";
+import type { CourseView, InSpace } from "$lib/bindings";
 import { axesOf, framing, towards, wholeSystem } from "./camera";
 import { atlas, node } from "./fixture";
 import { home } from "./nav";
@@ -39,6 +39,24 @@ describe("where your ship is", () => {
   it("is there already on the hop from a Lagrange point to its station", () => {
     const v = voyageOf(atlas, { ...nowhere, system: "One", place: "Harbor", at: [10, 0, 0], jump: { ...jump(0.015)!, from: "Harbor", to: "Harbor" } }, null)!;
     expect([v.jump, v.node?.id]).toEqual([null, "Harbor"]);
+  });
+});
+
+describe("the course that is set", () => {
+  const at = (space: Partial<InSpace>, set: CourseView) => voyageOf(atlas, { ...nowhere, system: "One", place: "Rock", at: [10, 0, 0], ...space }, null, set)!.course;
+  const trip = { far: 41.2, quickest: 200, slowest: 200 };
+  it("says how far and how long, also where nobody knows the place", () => {
+    expect(at({}, { to: "Ice", trip })).toMatchObject({ to: { id: "Ice" }, all: 41.2, takes: [200, 200] });
+    expect(at({}, { to: null, trip: { far: null, quickest: 180, slowest: 200 } })).toEqual({ to: null, all: null, takes: [180, 200] });
+  });
+  it("has no time while the drive is not known, and is nothing around the planet", () => {
+    expect(at({}, { to: "Ice", trip: null })).toMatchObject({ takes: null });
+    expect(at({}, { to: "Ice", trip: null })?.all).toBeCloseTo(41.23, 1);
+    expect(at({}, { to: "Rock", trip: null })).toBeNull();
+    expect(at({}, { to: null, trip: null })).toBeNull();
+  });
+  it("is the jump's once that begins", () => {
+    expect(at({ jump: jump(10) }, { to: "Ice", trip })).toBeNull();
   });
 });
 

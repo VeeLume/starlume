@@ -2,7 +2,7 @@
 // and where you have been. The state lives Rust-side; while the map is open
 // the page asks for it a few times a second, and announces nothing itself.
 
-import { commands, type FlownView, type Here, type InSpace, type StayView, type Target, type TelemetryStatus, type Way } from "$lib/bindings";
+import { commands, type CourseView, type FlownView, type Here, type InSpace, type StayView, type Target, type TelemetryStatus, type Way } from "$lib/bindings";
 import type { Vec } from "$lib/maps/star/vec";
 import { settingsStore } from "./settings.svelte";
 import { loadTelemetry, telemetryStore } from "./telemetry.svelte";
@@ -25,6 +25,7 @@ let _pace = 0;
 /** The way flown that ended last: the trail has one more then. */
 let _ended = $state(0);
 let _pad = $state<string | null>(null);
+let _course = $state.raw<CourseView | null>(null);
 
 export const navStore = {
   /** `null`: nothing says where your ship is. */
@@ -60,6 +61,10 @@ export const navStore = {
   get pad() {
     return _pad;
   },
+  /** The course that is set, until its jump begins. */
+  get course() {
+    return _course;
+  },
   /** What is left of the jump by now, Gm: it goes on between two readings. */
   left(): number {
     const left = _space?.jump?.left ?? 0;
@@ -86,6 +91,7 @@ async function read(): Promise<void> {
   if (JSON.stringify(v.way) !== JSON.stringify(_way)) _way = v.way;
   _missed = v.missed;
   _pad = v.pad;
+  if (JSON.stringify(v.course) !== JSON.stringify(_course)) _course = v.course;
   const now = performance.now();
   const [was, jump] = [_space?.jump, v.space.jump];
   _pace = was && jump && was.all === jump.all && now > _read ? Math.max(0, (was.left - jump.left) / (now - _read)) : 0;

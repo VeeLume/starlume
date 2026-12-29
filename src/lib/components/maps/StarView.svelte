@@ -237,7 +237,7 @@
     else go({ ...home(body.system), sel: body.id, globe: true });
   }
   // ── The map stays on it ───────────────────────────────────────────────────
-  const voyage = $derived(voyageOf(atlas, navStore.space, mapStore.here));
+  const voyage = $derived(voyageOf(atlas, navStore.space, mapStore.here, navStore.course));
   const lead = $derived(voyage && followAt(voyage, (navStore.here && atlas.nodes.get(navStore.here.body)) || null));
   const leadKey = $derived(lead ? `${lead.system}|${lead.sel}|${lead.globe}` : "");
   /** Unless the map was opened for something else. */

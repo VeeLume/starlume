@@ -3,7 +3,7 @@
 // (svc-nav's `space`); positions are Gm from the star. Worked out here without
 // a canvas, so it can be tested; `paintVoyage` paints it.
 
-import type { InSpace } from "$lib/bindings";
+import type { CourseView, InSpace } from "$lib/bindings";
 import type { Inks } from "../paint";
 import { isBody, type Atlas, type Node } from "./atlas";
 import { focusOf, home, type At } from "./nav";
@@ -24,21 +24,35 @@ export interface Leg {
   /** s. */
   arrival: number | null;
 }
+/** A course that is set, before its jump. */
+export interface Course {
+  /** `null` where nobody knows. */
+  to: Node | null;
+  /** Gm. */
+  all: number | null;
+  /** How long its jumps take, s: `[least, most]` while the ship could have
+   *  several drives, `null` while nobody knows. */
+  takes: [number, number] | null;
+}
 export interface Voyage {
   system: string;
   /** The place it is at. */
   node: Node | null;
   pos: Vec | null;
   jump: Leg | null;
+  course: Course | null;
   /** Of the quantum tank, 0 to 1. */
   fuel: number | null;
   /** How far that goes, Gm. */
   range: number | null;
 }
 
+/** Not a way through the system, Gm. */
+const NEARBY = 0.1;
+
 /** `last`: where you were by the Session Log, for when the telemetry says
  *  nothing. */
-export function voyageOf(atlas: Atlas, space: InSpace | null, last: Node | null): Voyage | null {
+export function voyageOf(atlas: Atlas, space: InSpace | null, last: Node | null, set: CourseView | null = null): Voyage | null {
   const known = (id: string | null | undefined) => (id && atlas.nodes.get(id)) || null;
   // A station at a Lagrange point is reached in two parts: the hop from the
   // point to it is no jump of its own.
@@ -50,14 +64,24 @@ export function voyageOf(atlas: Atlas, space: InSpace | null, last: Node | null)
   const system = node?.system ?? space?.system;
   if (!system || !atlas.systems.has(system)) return null;
   const start = jump?.start ?? (jump && last?.system === system ? last.pos : null);
+  const pos = space?.at ?? node?.pos ?? null;
   return {
     system,
     node: jump ? null : node,
-    pos: space?.at ?? node?.pos ?? null,
+    pos,
+    course: jump ? null : courseOf(set, known(set?.to), pos, system),
     jump: jump && { from: known(jump.from), to: known(jump.to), goal: known(jump.goal) ?? known(jump.to), start, end: jump.end, all: jump.all, left: jump.left, arrival: jump.arrival },
     fuel: space?.fuel ?? null,
     range: space?.range ?? null,
   };
+}
+
+function courseOf(set: CourseView | null, to: Node | null, pos: Vec | null, system: string): Course | null {
+  const trip = set?.trip;
+  const all = trip?.far ?? (to && pos && to.system === system ? len(sub(to.pos, pos)) : null);
+  // Around the planet one is at there is nothing to say.
+  if (!trip && (all ?? 0) < NEARBY) return null;
+  return { to, all, takes: trip ? [trip.quickest, trip.slowest] : null };
 }
 
 /** Where a jump has got to with so much left, Gm. */

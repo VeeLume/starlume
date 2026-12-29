@@ -219,5 +219,10 @@ export function clock(s: number): string {
   const [h, m, rest] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, String(all % 60).padStart(2, "0")];
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
+/** The least and the most it can be; one time when they are the same. */
+export function clocks([least, most]: [number, number]): string {
+  const [a, b] = [clock(least), clock(most)];
+  return a === b ? a : `${a} to ${b}`;
+}
 /** Which way to turn; close enough to ahead it is just that. */
 export const turn = (deg: number): string => (Math.abs(deg) < 1.5 ? "Straight on" : `${Math.round(Math.abs(deg))}° ${deg > 0 ? "right" : "left"}`);

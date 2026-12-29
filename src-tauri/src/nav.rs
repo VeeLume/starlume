@@ -20,7 +20,8 @@
 //! Game.log and the telemetry together (`svc_nav::Numbers`), and kept in
 //! `destinations.json`. The log's part needs that opt-in, not the telemetry's.
 //! What a ship's drive burns per Gm, which tells how far a course goes, is in
-//! `burns.json`.
+//! `burns.json`; what was seen of the drive itself, which tells how long a
+//! course takes (`svc_nav::Drives`), in `fitted.json`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -31,8 +32,8 @@ use svc_data::CookedData;
 use svc_data::names::AreaKind;
 use svc_log::{LogEvent, LogEventKind, WatchSignal};
 use svc_nav::{
-    Flown, Ground, Here, InSpace, Known, Numbers, Place, Places, Routes, Shard, Space, Spot,
-    Target, Tracker, Way, is_number,
+    CourseTrip, Drive, Drives, Flown, Ground, Here, InSpace, Known, Numbers, Place, Places, Routes,
+    Seen, Shard, Space, Spot, Target, Tracker, Way, is_number,
 };
 use tauri::{AppHandle, Manager};
 
@@ -151,6 +152,8 @@ struct Nav {
     space: Space,
     numbers: Numbers,
     routes: Routes,
+    drives: Drives,
+    course: Option<Course>,
     /// The landing pad a ship needs, by its class name.
     pads: HashMap<String, String>,
     /// The ship whose drive is being looked up.
@@ -161,6 +164,17 @@ struct Nav {
     place: Option<String>,
     names: Option<Names>,
     reading: bool,
+}
+
+/// A jump so short was broken off as it began: the course is still set. Gm.
+const BROKEN_OFF: f64 = 0.001;
+
+/// The course that was set last and not flown yet.
+struct Course {
+    ship: String,
+    to: String,
+    /// In millionths of an SCU.
+    fuel: f64,
 }
 
 static NAV: LazyLock<Mutex<Nav>> = LazyLock::new(Mutex::default);
@@ -185,17 +199,31 @@ impl Nav {
             LogEventKind::QuantumTargetSelected {
                 vehicle_class,
                 destination,
-            } => numbers.course(at, destination, vehicle_class.as_deref()),
+            } => {
+                numbers.course(at, destination, vehicle_class.as_deref());
+                self.course = None;
+            }
             // Of an old one nobody knows where the ship was then.
             LogEventKind::QuantumFuelEstimated {
                 vehicle_class: Some(ship),
                 destination,
                 fuel,
-            } if !replay && is_number(destination) => {
-                self.routes.route(&self.space, ship, destination, *fuel);
-                self.reckon();
+            } if !replay => {
+                if is_number(destination) {
+                    self.routes.route(&self.space, ship, destination, *fuel);
+                    self.reckon();
+                }
+                // A crew's other ships get the course too.
+                if self.space.ship() == ship && self.space.state().jump.is_none() {
+                    self.course = Some(Course {
+                        ship: ship.clone(),
+                        to: destination.clone(),
+                        fuel: *fuel,
+                    });
+                }
             }
             LogEventKind::QuantumArrived { vehicle_class } => {
+                self.course = None;
                 numbers.arrived(at, vehicle_class.as_deref());
                 self.reckon();
             }
@@ -212,12 +240,56 @@ impl Nav {
         };
         let number = number.to_owned();
         if let Some(known @ Known::Named(_)) = self.numbers.get(&number) {
-            if let Some(entry) = names.entry(known) {
-                self.routes.went_to(&names.places, entry);
+            if let Some(entry) = names.entry(known)
+                && let Some((ship, burns)) = self.routes.went_to(&names.places, entry)
+            {
+                self.drives.burns(&ship, burns);
             }
         } else if let Some(place) = self.routes.place(&names.places) {
             self.numbers.far(&number, &place.id);
         }
+    }
+
+    /// The drive says how far its fuel goes, so where a course leads.
+    fn drive(&mut self, ms: i64, frame: &svc_telemetry::Frame) {
+        self.drives.frame(ms, frame);
+        if !self.drives.changed() {
+            return;
+        }
+        let ship = self.space.ship().to_owned();
+        let burns = self.drives.drive(&ship).map(|d| d.burns);
+        if let Some(times) = burns.and_then(|b| self.routes.fitted(&ship, b)) {
+            self.space.fitted(&ship, times);
+        }
+    }
+
+    /// The course of the ship one flies, until it jumps.
+    fn course(&self) -> Option<CourseView> {
+        let course = (self.course.as_ref()).filter(|c| c.ship == self.space.ship())?;
+        let names = self.names.as_ref();
+        let to = names.and_then(|names| {
+            if is_number(&course.to) {
+                names.entry(self.numbers.bound(&course.ship)?)
+            } else {
+                let place = names.places.get(&svc_data::names::record_of(&course.to))?;
+                Some(&place.id)
+            }
+        });
+        let now = self.space.state();
+        let way = (names.zip(to))
+            .and_then(|(names, to)| Some((&names.places, names.places.of(to)?)))
+            .zip(now.at);
+        let legs = |far: f64| match way {
+            Some(((places, to), from)) => {
+                let at = now.place.as_deref().and_then(|id| places.of(id));
+                places.legs(from, at, to, far)
+            }
+            None => vec![far],
+        };
+        Some(CourseView {
+            to: to.map(str::to_owned),
+            trip: self.drives.trip(&course.ship, course.fuel, legs),
+        })
     }
 }
 
@@ -229,7 +301,11 @@ fn with<T>(f: impl FnOnce(&mut Nav) -> T) -> T {
     let burnt = nav.space.take_learned();
     let shards = nav.numbers.take_changed();
     let burns = nav.routes.take_learned();
+    let fitted = nav.drives.take_changed();
     drop(nav);
+    if let Some(fitted) = fitted {
+        std::thread::spawn(move || keep_fitted(&fitted));
+    }
     if let Some(burns) = burns {
         std::thread::spawn(move || keep_burns(&burns));
     }
@@ -269,6 +345,10 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
             let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
             let goal = (ship.and_then(|ship| nav.numbers.bound(ship))).and_then(|k| names.entry(k));
             nav.space.frame(&names.places, frame, goal);
+        }
+        nav.drive(ms, frame);
+        if (nav.space.state().jump).is_some_and(|j| j.all > BROKEN_OFF) {
+            nav.course = None;
         }
         let ship = nav.space.asks().filter(|_| !nav.asking).map(str::to_owned);
         nav.asking |= ship.is_some();
@@ -353,7 +433,20 @@ fn pad_of(app: &AppHandle, cooked: &Arc<CookedData>, class: &str) -> Option<Stri
     svc_uex::Index::new(&snap).vehicle(&guid, &names).pad
 }
 
-/// How far the ship's quantum tank takes it, as it is sold, and its pad.
+/// The quantum drives a ship can have, by its class name.
+fn drives_of(cooked: &CookedData, class: &str) -> Vec<Drive> {
+    (mod_ships::quantum_drives(cooked, class).into_iter())
+        .map(|d| Drive {
+            name: d.name.clone(),
+            burns: d.burns,
+            spool: d.spool,
+            time: Arc::new(move |m| d.time(m)),
+        })
+        .collect()
+}
+
+/// How far the ship's quantum tank takes it, as it is sold, the drives it can
+/// have, and its pad.
 async fn read_drive(app: AppHandle, ship: String) {
     let cooked = match crate::session_names::default_channel(&app).await {
         Some(channel) => cooked_for(&app, &channel).await.ok(),
@@ -363,8 +456,10 @@ async fn read_drive(app: AppHandle, ship: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let range = (cooked.as_ref()).and_then(|c| mod_ships::quantum_range(c, &ship));
         let burns = (cooked.as_ref()).and_then(|c| mod_ships::quantum_burns(c, &ship));
+        let drives = (cooked.as_ref()).map_or_else(Vec::new, |c| drives_of(c, &ship));
         with(|nav| {
             nav.asking = false;
+            nav.drives.fit(ship.clone(), drives);
             if let Some(burns) = burns {
                 nav.routes.stock(ship.clone(), burns);
             }
@@ -393,11 +488,15 @@ async fn read_spots(app: AppHandle, stream: u32) {
         None => Names::default(),
     };
     release_if_hidden(&app);
-    let burnt = tauri::async_runtime::spawn_blocking(|| app_kit::load_json(&drives_path()))
-        .await
-        .unwrap_or_default();
+    let (burnt, fitted) = tauri::async_runtime::spawn_blocking(|| {
+        let fitted: HashMap<String, Seen> = app_kit::load_json(&fitted_path());
+        (app_kit::load_json(&drives_path()), fitted)
+    })
+    .await
+    .unwrap_or_default();
     with(|nav| {
         nav.space.remember(burnt);
+        nav.drives.remember(fitted);
         if nav.stream == stream {
             nav.reading = false;
             nav.names = Some(names);
@@ -414,6 +513,7 @@ pub(crate) fn on_stream_ended() {
         nav.tracker.lose();
         nav.tracker.entered(None);
         nav.space.lose();
+        nav.course = None;
         nav.stream += 1;
         nav.place = None;
         nav.names = None;
@@ -487,6 +587,17 @@ fn keep_burns(burns: &HashMap<String, f64>) {
     }
 }
 
+fn fitted_path() -> PathBuf {
+    app_kit::app_data_root().join("fitted.json")
+}
+
+fn keep_fitted(fitted: &HashMap<String, Seen>) {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = app_kit::save_json(&fitted_path(), fitted) {
+        tracing::warn!("nav: what the drives are is not kept: {e}");
+    }
+}
+
 fn keep_shards(shards: &[Shard]) {
     let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
     if let Err(e) = app_kit::save_json(&shards_path(), &shards) {
@@ -526,6 +637,16 @@ pub struct NavView {
     pub space: InSpace,
     /// The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
     pub pad: Option<String>,
+    /// The course that is set, until the jump begins.
+    pub course: Option<CourseView>,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CourseView {
+    /// The star map entry it goes to; `None`: nobody knows.
+    pub to: Option<String>,
+    /// `None` while nothing says which drive it is.
+    pub trip: Option<CourseTrip>,
 }
 
 /// Where the ship is and what it flew since. The page says which way it has
@@ -545,6 +666,7 @@ pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
             missed: t.miss().map(|m| m.off),
             space: nav.space.state(),
             pad: nav.pads.get(nav.space.ship()).cloned(),
+            course: nav.course(),
         }
     })
 }
@@ -690,19 +812,16 @@ mod tests {
         assert_eq!(kept.points.last(), Some(&[1499, 0, 0]));
     }
 
-    /// Every jump of recorded sessions: where it went, by the telemetry and by
-    /// its length alone, and the range after it.
-    /// Real logs and the captures of the same evenings, in the order it all
-    /// came in: what each course was taken for as it was set, and where it
-    /// went. `STARLUME_LOGS` and `STARLUME_CAPTURES`, each `a;b`.
-    #[test]
-    #[ignore = "needs the game data, real logs and captures"]
-    fn courses_are_named_by_their_fuel() {
-        enum Came {
-            Log(LogEvent),
-            Frame(Box<svc_telemetry::Frame>),
-        }
-        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    enum Came {
+        Log(LogEvent),
+        Frame(Box<svc_telemetry::Frame>),
+    }
+
+    fn env(name: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| panic!("set {name}"))
+    }
+
+    fn game_data() -> Arc<CookedData> {
         let install = svc_data::InstallRef {
             channel_key: "live".into(),
             p4k_path: env("STARLUME_REAL_P4K").into(),
@@ -710,8 +829,12 @@ mod tests {
             version: env("STARLUME_REAL_VERSION"),
         };
         let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
-        let cooked = service.load(&install, |_| {}).expect("read the game data");
-        let map = cooked.star_map();
+        service.load(&install, |_| {}).expect("read the game data")
+    }
+
+    /// Real logs and the captures of the same evenings, in the order it all
+    /// came in. `STARLUME_LOGS` and `STARLUME_CAPTURES`, each `a;b`.
+    fn sessions() -> Vec<(i64, Came)> {
         let mut all: Vec<(i64, Came)> = Vec::new();
         for log in env("STARLUME_LOGS").split(';') {
             for event in svc_log::read_log(std::path::Path::new(log)).unwrap() {
@@ -724,14 +847,96 @@ mod tests {
             all.extend((frames.into_iter()).map(|(ms, f)| (ms, Came::Frame(Box::new(f)))));
         }
         all.sort_by_key(|(at, _)| *at);
+        all
+    }
 
+    /// Which drives real flights tell, and how long each course was said to
+    /// take against what the game said as the jump began.
+    #[test]
+    #[ignore = "needs the game data, real logs and captures"]
+    fn flights_tell_the_drive_and_how_long_a_course_takes() {
+        let cooked = game_data();
+        let mut nav = Nav {
+            names: Some(names_of(&cooked)),
+            ..Nav::default()
+        };
+        let mut said: Option<CourseView> = None;
+        let mut is: HashMap<String, String> = HashMap::new();
+        let (mut right, mut wrong, mut jumps, mut way) = (0, 0, false, (0.0, 0.0));
+        for (ms, came) in sessions() {
+            let frame = match came {
+                Came::Log(event) => {
+                    nav.note(&event, false);
+                    if let LogEventKind::QuantumFuelEstimated { .. } = event.event {
+                        (said, way) = (nav.course(), (0.0, 0.0));
+                        println!("{} {:?}", event.ts, said.as_ref().map(|c| (&c.to, c.trip)));
+                    }
+                    continue;
+                }
+                Came::Frame(frame) => frame,
+            };
+            nav.numbers.frame(ms, &frame);
+            let names = nav.names.as_ref().unwrap();
+            nav.space.frame(&names.places, &frame, None);
+            if let Some(ship) = nav.space.asks().map(str::to_owned) {
+                if let Some(burns) = mod_ships::quantum_burns(&cooked, &ship) {
+                    nav.routes.stock(ship.clone(), burns);
+                }
+                let drives = drives_of(&cooked, &ship);
+                println!("{ship}: {} drives fit", drives.len());
+                nav.drives.fit(ship.clone(), drives);
+                nav.space.stock(ship, None);
+            }
+            nav.drive(ms, &frame);
+            let new = nav.drives.take_changed();
+            let ship = nav.space.ship().to_owned();
+            let now = nav.drives.drive(&ship).and_then(|d| d.name.clone());
+            if now.as_ref() != is.get(&ship) {
+                println!(
+                    "  {ms} {ship} has {now:?}, {:?}",
+                    new.map(|n| n[&ship].clone())
+                );
+                match now {
+                    Some(now) => is.insert(ship, now),
+                    None => is.remove(&ship),
+                };
+            }
+            let jump = nav.space.state().jump;
+            if let Some((jump, false)) = jump.as_ref().map(|j| (j, jumps)) {
+                // A way can have several jumps.
+                if let Some((trip, eta)) = (said.as_ref().and_then(|c| c.trip))
+                    .zip(jump.arrival)
+                    .filter(|_| jump.all > BROKEN_OFF)
+                {
+                    nav.course = None;
+                    way = (way.0 + jump.all, way.1 + eta);
+                    if trip.far.is_some_and(|far| (way.0 - far).abs() < 0.005) {
+                        let fits = way.1 > trip.quickest - 0.5 && way.1 < trip.slowest + 0.5;
+                        println!("  took {:.1} s, said {trip:.1?}: {fits}", way.1);
+                        *(if fits { &mut right } else { &mut wrong }) += 1;
+                        said = None;
+                    }
+                }
+            }
+            jumps = jump.is_some();
+        }
+        println!("{right} right, {wrong} wrong, {is:?}");
+        assert!(right > 0 && wrong == 0);
+    }
+
+    /// What each course was taken for as it was set, and where it went.
+    #[test]
+    #[ignore = "needs the game data, real logs and captures"]
+    fn courses_are_named_by_their_fuel() {
+        let cooked = game_data();
+        let map = cooked.star_map();
         let mut nav = Nav {
             names: Some(names_of(&cooked)),
             ..Nav::default()
         };
         let mut taken: HashMap<String, String> = HashMap::new();
         let (mut right, mut wrong) = (0, 0);
-        for (ms, came) in all {
+        for (ms, came) in sessions() {
             let event = match came {
                 Came::Frame(frame) => {
                     nav.numbers.frame(ms, &frame);
@@ -786,18 +991,12 @@ mod tests {
         assert_eq!(wrong, 0);
     }
 
+    /// Every jump of recorded sessions: where it went, by the telemetry and by
+    /// its length alone, and the range after it.
     #[test]
     #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE and STARLUME_CAPTURES"]
     fn recorded_jumps_go_where_they_are_long_enough_for() {
-        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
-        let install = svc_data::InstallRef {
-            channel_key: "live".into(),
-            p4k_path: env("STARLUME_REAL_P4K").into(),
-            build_id: "None".into(),
-            version: env("STARLUME_REAL_VERSION"),
-        };
-        let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
-        let cooked = service.load(&install, |_| {}).expect("read the game data");
+        let cooked = game_data();
         let index = cooked.star_map();
         let called: HashMap<&str, &str> = (index.map.systems.iter())
             .flat_map(|s| {
