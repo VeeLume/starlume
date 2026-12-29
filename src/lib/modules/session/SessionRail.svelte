@@ -120,8 +120,8 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--good);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent);
+    background: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   }
   .days {
     flex: 1;
@@ -176,7 +176,7 @@
     white-space: nowrap;
   }
   .v.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .quiet .t,
   .quiet .d,

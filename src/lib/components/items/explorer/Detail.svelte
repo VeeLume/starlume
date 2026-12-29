@@ -366,10 +366,10 @@
     color: var(--text-dim);
   }
   .warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .num {
     font-family: var(--font-mono);

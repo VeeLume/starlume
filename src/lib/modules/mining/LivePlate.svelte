@@ -68,13 +68,13 @@
     fill: currentColor;
   }
   .h-up {
-    --h: color-mix(in srgb, var(--text-strong) 90%, var(--warn) 10%);
+    --h: color-mix(in srgb, var(--text-strong) 90%, var(--warning) 10%);
   }
   .h-good {
-    --h: var(--good);
+    --h: var(--success);
   }
   .h-warn {
-    --h: color-mix(in srgb, var(--bad) 60%, var(--hue-apricot));
+    --h: color-mix(in srgb, var(--destructive) 60%, var(--hue-apricot));
   }
   .charge {
     margin-left: auto;
@@ -126,15 +126,15 @@
     --tone: color-mix(in srgb, var(--text) 22%, transparent);
   }
   .t-good {
-    --tone: color-mix(in srgb, var(--good) 75%, transparent);
+    --tone: color-mix(in srgb, var(--success) 75%, transparent);
   }
   .t-warn1 {
-    --tone: color-mix(in srgb, var(--bad) 40%, transparent);
+    --tone: color-mix(in srgb, var(--destructive) 40%, transparent);
   }
   .t-warn2 {
-    --tone: color-mix(in srgb, var(--bad) 70%, transparent);
+    --tone: color-mix(in srgb, var(--destructive) 70%, transparent);
   }
   .t-bad {
-    --tone: color-mix(in srgb, var(--bad) 90%, transparent);
+    --tone: color-mix(in srgb, var(--destructive) 90%, transparent);
   }
 </style>

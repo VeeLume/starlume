@@ -47,7 +47,7 @@
   </div>
   <span class="grow"></span>
   <span class="updated">{updated ? `Read from the game ${updated}` : "Not read yet"}</span>
-  <Button variant="outline" onclick={onrefresh} disabled={refreshing}>{refreshing ? "Reading…" : "Refresh"}</Button>
+  <Button variant="secondary" onclick={onrefresh} disabled={refreshing}>{refreshing ? "Reading…" : "Refresh"}</Button>
 </header>
 
 <style>

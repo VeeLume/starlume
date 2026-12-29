@@ -365,7 +365,7 @@
   .ores .g i {
     display: block;
     height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .ores b {
     width: 24px;

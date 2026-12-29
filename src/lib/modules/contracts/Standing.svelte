@@ -8,7 +8,8 @@
   // three charts: missions per rank (blueprint share), median pay per rank,
   // and the kinds of work it gives.
   import { onMount } from "svelte";
-  import { Button, Expand, createExpansion } from "@veelume/ui";
+  import { Button, createExpansion } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { MissionEntryView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -113,7 +114,7 @@
       <span class="note">Your rank with each faction is not read yet</span>
     {/if}
     <span class="grow"></span>
-    <Button variant={standingStore.known ? "outline" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
+    <Button variant={standingStore.known ? "secondary" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
       {standingStore.refreshing ? "Reading…" : standingStore.known ? "Read again" : "Read your standing"}
     </Button>
   </div>
@@ -266,7 +267,7 @@
     color: var(--text-dim);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
     font-size: var(--text-small);
     margin: 0;
   }
@@ -348,7 +349,7 @@
     display: block;
   }
   .key.open i {
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
   }
   .kinds {
     list-style: none;
@@ -382,7 +383,7 @@
     background: color-mix(in srgb, var(--text-dim) 28%, transparent);
   }
   .kb i.o {
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
   }
   .kc {
     text-align: right;
@@ -404,7 +405,7 @@
     fill: color-mix(in srgb, var(--text-dim) 28%, transparent);
   }
   .chart .bar.you {
-    fill: color-mix(in srgb, var(--accent) 45%, transparent);
+    fill: color-mix(in srgb, var(--primary) 45%, transparent);
   }
   .chart .bar.bp {
     fill: color-mix(in srgb, var(--hue-rose) 45%, transparent);
@@ -428,7 +429,7 @@
   }
   .lk {
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .lk:hover {

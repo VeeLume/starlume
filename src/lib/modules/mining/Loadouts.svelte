@@ -693,7 +693,7 @@
     text-overflow: ellipsis;
   }
   .nm small.bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .on {
     margin-left: 4px;
@@ -704,7 +704,7 @@
     font-weight: var(--weight-medium);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: color-mix(in srgb, var(--accent) 85%, var(--text));
+    color: color-mix(in srgb, var(--primary) 85%, var(--text));
     border: 1px solid var(--accent-border);
   }
   .mo {
@@ -789,7 +789,7 @@
   }
   .hh.sort.on :global(svg) {
     opacity: 1;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   /* The comfort zone's mass scale, over the charts below it. */
   .hh.zh {
@@ -838,7 +838,7 @@
     font-size: 0.62rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .n5 {
     display: flex;
@@ -860,22 +860,22 @@
     opacity: 0.8;
   }
   .g {
-    color: var(--good);
+    color: var(--success-text);
   }
   .w {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .zone {
     min-width: 0;
@@ -1043,10 +1043,10 @@
     font-size: 0.78rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .danger {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .error {
     margin: 0;

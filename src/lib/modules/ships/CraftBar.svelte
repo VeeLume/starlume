@@ -125,7 +125,7 @@
   function effectOf(s: (typeof slots)[number], q: number): { text: string; tone: string } {
     const e = s.slot.modifiers.map((m) => effectText(m, q)).find((x) => x && x.up !== null);
     if (!e) return { text: "stock", tone: "var(--text-faint)" };
-    return { text: e.pct == null ? e.factor : fmtPct(e.pct), tone: e.up ? "var(--good)" : "var(--bad)" };
+    return { text: e.pct == null ? e.factor : fmtPct(e.pct), tone: e.up ? "var(--success)" : "var(--destructive)" };
   }
 
   const planWhat = $derived(

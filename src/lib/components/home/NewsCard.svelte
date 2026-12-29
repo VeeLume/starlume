@@ -53,7 +53,7 @@
     min-width: 0;
   }
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
     border-radius: var(--radius);
   }
@@ -95,7 +95,7 @@
   }
   .lead:hover .lead-title,
   .row:hover .row-title {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .rows {
     display: flex;

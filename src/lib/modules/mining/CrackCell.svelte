@@ -43,7 +43,7 @@
   .bar i {
     display: block;
     height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .n {
     font-family: var(--font-mono);
@@ -56,10 +56,10 @@
     margin-left: 3px;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .faint {
     color: var(--text-faint);

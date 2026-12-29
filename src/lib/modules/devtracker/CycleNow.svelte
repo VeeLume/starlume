@@ -207,7 +207,7 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .timeline button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .date {
     font-size: var(--text-small);

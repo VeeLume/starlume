@@ -111,7 +111,7 @@
     color: var(--text-dim);
   }
   a.note {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .build {
     font-family: var(--font-mono);

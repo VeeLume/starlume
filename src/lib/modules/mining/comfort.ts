@@ -118,5 +118,5 @@ export const topOf = (bins: number[][]) => Math.max(1e-9, ...bins.map((b) => b.r
 
 /** Class colours in the solve's order, and the order a chart stacks them
  *  (easy at the bottom, can't break on top). */
-export const BIN_HUES = ["var(--hue-apricot)", "var(--good)", "var(--warn)", "var(--bad)", "var(--text-faint)"];
+export const BIN_HUES = ["var(--hue-apricot)", "var(--success)", "var(--warning)", "var(--destructive)", "var(--text-faint)"];
 export const STACK = [1, 2, 3, 0, 4];

@@ -109,8 +109,8 @@
     max-width: 360px;
   }
   .primary {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--primary);
+    color: var(--primary-text);
   }
   .dim {
     color: var(--text-dim);
@@ -121,9 +121,9 @@
     font-size: 12px;
   }
   .manual-url code {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

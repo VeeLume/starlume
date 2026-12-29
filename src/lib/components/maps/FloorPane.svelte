@@ -63,7 +63,7 @@
   <section>
     <h3>Inside</h3>
     {#each parts as s (s.id)}
-      <button type="button" class="row" class:on={s === site} aria-pressed={s === site} style="--hue: var(--accent)" onclick={() => onopen(s)}>
+      <button type="button" class="row" class:on={s === site} aria-pressed={s === site} style="--hue: var(--primary)" onclick={() => onopen(s)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={LAYER.floors.icon} /></svg>
         <span class="what">{s.part ?? s.name}</span>
       </button>
@@ -120,11 +120,11 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .what {

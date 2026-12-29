@@ -383,7 +383,7 @@
     font-weight: var(--weight-medium);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: color-mix(in srgb, var(--accent) 85%, var(--text));
+    color: color-mix(in srgb, var(--primary) 85%, var(--text));
     border: 1px solid var(--accent-border);
   }
   .later {
@@ -444,10 +444,10 @@
     font-size: 0.78rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .danger {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .error {
     margin: 0;

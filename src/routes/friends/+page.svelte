@@ -155,7 +155,7 @@
     font-size: var(--text-small);
   }
   .late {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .search {
     width: min(100%, 280px);
@@ -265,10 +265,10 @@
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
   .bell.on {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .bell:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .server {
     margin-top: 24px;

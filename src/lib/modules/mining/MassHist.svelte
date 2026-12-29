@@ -152,7 +152,7 @@
     cursor: ew-resize;
   }
   .plot:has(input:focus-visible) .bubble {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .snaps {

@@ -21,9 +21,9 @@
     { id: "missiles", label: "Missiles", hue: "var(--hue-sand)", icon: Rocket },
     { id: "countermeasures", label: "Countermeasures", hue: "var(--hue-sand)", icon: Sparkles },
     { id: "shields", label: "Shields", hue: "var(--hue-sky)", icon: Shield },
-    { id: "powerPlants", label: "Power plants", hue: "var(--accent)", icon: Zap },
+    { id: "powerPlants", label: "Power plants", hue: "var(--primary)", icon: Zap },
     { id: "coolers", label: "Coolers", hue: "var(--hue-teal)", icon: Fan },
-    { id: "quantum", label: "Quantum", hue: "var(--accent)", icon: Sparkles },
+    { id: "quantum", label: "Quantum", hue: "var(--primary)", icon: Sparkles },
     { id: "radar", label: "Radar", hue: "var(--hue-sky)", icon: Radar },
     { id: "lifeSupport", label: "Life support", hue: "var(--hue-teal)", icon: HeartPulse },
     { id: "fuel", label: "Fuel", hue: "var(--hue-sand)", icon: Fuel },
@@ -641,7 +641,7 @@
   }
   .sline .warn,
   .sline .warn b {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   /* A figure's change against stock, after it: small, toned. */
   .chg {
@@ -650,10 +650,10 @@
     white-space: nowrap;
   }
   .chg.good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .chg.bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   /* A group inside a shared panel (Pilot, Turrets): who controls the
    * parts under it, and what they deal. */
@@ -699,10 +699,10 @@
     display: block;
     height: 100%;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .need .tr i.short {
-    background: var(--warn);
+    background: var(--warning);
   }
   .need b {
     font: 600 0.8rem var(--font-mono);
@@ -710,10 +710,10 @@
   }
   .need small {
     font: 600 0.8rem var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .need small.short {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   /* A part line: chevron, size, name (and grade), figure, power. Every
    * line shares the columns, so sizes, names and figures align down a
@@ -732,7 +732,7 @@
   }
   .ln.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .ln.off .nm,
   .ln.off .fig,
@@ -815,7 +815,7 @@
   .crafted {
     font: 600 0.66rem var(--font-mono);
     letter-spacing: 0.04em;
-    color: var(--accent);
+    color: var(--primary-text);
     white-space: nowrap;
   }
   .fig {
@@ -832,7 +832,7 @@
     width: 24px;
     height: 24px;
     border-radius: var(--radius);
-    color: var(--good);
+    color: var(--success-text);
     cursor: pointer;
   }
   .pw:hover {
@@ -863,7 +863,7 @@
     border-color: color-mix(in srgb, var(--hue) 50%, var(--border));
   }
   .slotchip.sel {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .slotchip small {
     font: 0.6rem var(--font-mono);
@@ -881,7 +881,7 @@
     align-self: flex-end;
     padding: 2px 0 4px;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .all:hover {

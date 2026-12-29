@@ -96,7 +96,7 @@
     inset: 0;
   }
   .name:focus-visible::after {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .row.member {
@@ -108,8 +108,8 @@
   }
   .row.on,
   .row.member.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -166,7 +166,7 @@
   .held {
     text-align: right;
     font-size: 0.875rem;
-    color: var(--good);
+    color: var(--success-text);
     font-variant-numeric: tabular-nums;
   }
   .end {
@@ -185,7 +185,7 @@
     display: grid;
   }
   .planned {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .marked {
     color: var(--hue-sand);

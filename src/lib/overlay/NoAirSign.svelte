@@ -24,7 +24,7 @@
     gap: calc(var(--s) * 14px);
     padding: calc(var(--s) * 12px) calc(var(--s) * 18px);
     background: color-mix(in srgb, var(--bg) 88%, transparent);
-    border: calc(var(--s) * 2px) solid var(--bad);
+    border: calc(var(--s) * 2px) solid var(--destructive);
     border-radius: calc(var(--s) * 10px);
     color: var(--text);
     font-family: var(--font-body);
@@ -36,7 +36,7 @@
     flex: none;
     width: calc(var(--s) * 42px);
     height: calc(var(--s) * 42px);
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .icon :global(svg) {
     display: block;
@@ -55,7 +55,7 @@
   .words b {
     font-size: calc(var(--s) * 30px);
     font-weight: 600;
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .health {
     align-items: flex-end;

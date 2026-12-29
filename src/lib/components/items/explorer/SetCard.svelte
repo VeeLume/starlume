@@ -56,7 +56,7 @@
   }
   .full {
     font-size: var(--text-small);
-    color: var(--good);
+    color: var(--success-text);
     white-space: nowrap;
   }
   .pieces {

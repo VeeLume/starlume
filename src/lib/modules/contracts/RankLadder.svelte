@@ -115,25 +115,25 @@
   }
   .row i.in.ok,
   .named .in i {
-    background: color-mix(in srgb, var(--good) 40%, transparent);
-    border-color: color-mix(in srgb, var(--good) 50%, transparent);
+    background: color-mix(in srgb, var(--success) 40%, transparent);
+    border-color: color-mix(in srgb, var(--success) 50%, transparent);
   }
   .row i.you,
   .named:not(.own) .you i {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   /* A faction's own ladder: a progress bar, --p of each cell filled. */
   .own i {
     background: linear-gradient(
       to right,
-      color-mix(in srgb, var(--good) 40%, transparent) var(--p),
+      color-mix(in srgb, var(--success) 40%, transparent) var(--p),
       var(--bg-sunk) var(--p)
     );
   }
   .row.own i.passed,
   .named.own .passed i {
-    border-color: color-mix(in srgb, var(--good) 50%, transparent);
+    border-color: color-mix(in srgb, var(--success) 50%, transparent);
   }
   .named .cell {
     position: relative;
@@ -149,7 +149,7 @@
     left: 0;
     font-size: 0.68rem;
     font-weight: 600;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .named span {
     font-size: 0.68rem;
@@ -173,11 +173,11 @@
     color: var(--text-strong);
   }
   .named .picked i {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
   }
   .named .pick:focus-visible i {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .named .you span {

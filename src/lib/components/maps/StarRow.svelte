@@ -86,12 +86,12 @@
     background: none;
   }
   .row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .row.open {
     border-radius: var(--radius) var(--radius) 0 0;
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .what {
@@ -122,7 +122,7 @@
     width: 18px;
     height: 18px;
     border-radius: 999px;
-    background: var(--accent);
+    background: var(--primary);
     font: 700 11px/1 var(--font-mono);
     color: var(--on-accent);
   }
@@ -131,7 +131,7 @@
     margin-bottom: 6px;
     padding: 8px 8px 8px 34px;
     border-radius: 0 0 var(--radius) var(--radius);
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
   }
   .acts {
     display: flex;

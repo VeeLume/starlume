@@ -119,11 +119,11 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .n {
@@ -134,7 +134,7 @@
     width: 16px;
     height: 16px;
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 70%, var(--text));
+    stroke: color-mix(in srgb, var(--primary) 70%, var(--text));
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;

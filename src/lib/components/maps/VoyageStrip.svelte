@@ -213,7 +213,7 @@
     background: color-mix(in srgb, var(--text) 7%, transparent);
   }
   .next button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .next button::before {
@@ -269,7 +269,7 @@
     right: 0;
     height: 3px;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--accent) 42%, var(--bg-raised));
+    background: color-mix(in srgb, var(--primary) 42%, var(--bg-raised));
   }
   .line.done {
     background: color-mix(in srgb, var(--text) 32%, var(--bg-raised));
@@ -290,7 +290,7 @@
     width: 17px;
     height: 17px;
     margin-left: -8.5px;
-    border: 3px solid var(--accent);
+    border: 3px solid var(--primary);
     border-radius: 999px;
     background: var(--bg-raised);
   }
@@ -327,7 +327,7 @@
   }
   .stop:focus-visible,
   .cell > button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .ship {

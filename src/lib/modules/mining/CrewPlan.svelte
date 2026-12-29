@@ -193,8 +193,8 @@
     color: var(--text);
   }
   .role.lead {
-    color: color-mix(in srgb, var(--good) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--good) 40%, transparent);
+    color: color-mix(in srgb, var(--success) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--success) 40%, transparent);
   }
   .cl {
     display: flex;
@@ -252,10 +252,10 @@
     margin-right: 3px;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .zero {
     color: var(--text-faint);
@@ -273,16 +273,16 @@
     background: color-mix(in srgb, var(--text) 12%, transparent);
   }
   .s-good {
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .s-warn1 {
-    background: color-mix(in srgb, var(--bad) 32%, transparent);
+    background: color-mix(in srgb, var(--destructive) 32%, transparent);
   }
   .s-warn2 {
-    background: color-mix(in srgb, var(--bad) 50%, transparent);
+    background: color-mix(in srgb, var(--destructive) 50%, transparent);
   }
   .s-bad {
-    background: color-mix(in srgb, var(--bad) 70%, transparent);
+    background: color-mix(in srgb, var(--destructive) 70%, transparent);
   }
   .c {
     font-size: 0.86rem;
@@ -292,14 +292,14 @@
     min-width: 0;
   }
   .t-good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .t-warn1,
   .t-warn2 {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .t-bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .all {
     grid-column: 2 / -1;

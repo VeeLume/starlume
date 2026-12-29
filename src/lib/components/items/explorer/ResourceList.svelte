@@ -149,7 +149,7 @@
     background: var(--bg-raised);
   }
   .row.on {
-    border-color: var(--accent);
+    border-color: var(--primary);
     background: var(--accent-fill-faint);
   }
   .row.head {

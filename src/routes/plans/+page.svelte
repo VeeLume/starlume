@@ -646,7 +646,7 @@
         <div class="band-sec">
           <span class="band-lab">Crafts in this project</span>
           <span class="grow"></span>
-          <Button variant="outline" onclick={() => (addingTo = d)}><Plus size={14} /> Add a craft</Button>
+          <Button variant="secondary" onclick={() => (addingTo = d)}><Plus size={14} /> Add a craft</Button>
         </div>
       {/if}
       {#each d.crafts as c (c.blueprint)}
@@ -729,8 +729,8 @@
         </p>
         <div class="empty-actions">
           <Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button>
-          {#if on("ships")}<Button variant="outline" href="/ships">Save a loadout on Ships</Button>{/if}
-          {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+          {#if on("ships")}<Button variant="secondary" href="/ships">Save a loadout on Ships</Button>{/if}
+          {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
         </div>
       </section>
     {:else}
@@ -989,10 +989,10 @@
       </p>
     {/if}
     <div class="new-foot">
-      <Button variant="outline" onclick={() => void newProject()}>New project</Button>
+      <Button variant="secondary" onclick={() => void newProject()}>New project</Button>
       <span class="grow"></span>
-      {#if on("ships")}<Button variant="outline" href="/ships">Save a loadout on Ships</Button>{/if}
-      {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+      {#if on("ships")}<Button variant="secondary" href="/ships">Save a loadout on Ships</Button>{/if}
+      {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
     </div>
   </div>
 </Dialog>
@@ -1015,7 +1015,7 @@
       </p>
     {/if}
     <div class="new-foot">
-      {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+      {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
     </div>
   </div>
 </Dialog>
@@ -1181,11 +1181,11 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--bad);
+    background: var(--destructive);
     transform: translateY(-1px);
   }
   .slot-mat i.held {
-    background: var(--good);
+    background: var(--success);
   }
   .slot-mat .mono {
     font-size: var(--text-small);
@@ -1237,7 +1237,7 @@
     color: var(--text);
   }
   .opt:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .opt.on {
@@ -1431,7 +1431,7 @@
     min-width: 0;
   }
   .earn-lk {
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .earn-lk:hover {
@@ -1452,7 +1452,7 @@
     color: var(--text-faint);
   }
   .hue-chip.wait {
-    --hue: var(--bad);
+    --hue: var(--destructive);
   }
   .pright {
     display: flex;
@@ -1541,7 +1541,7 @@
     color: var(--text);
   }
   .grip:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   [data-list] {
     touch-action: pan-x;
@@ -1693,7 +1693,7 @@
     text-overflow: ellipsis;
   }
   .plan-note.waits {
-    color: var(--warn);
+    color: var(--warning-text);
   }
 
   .mat {
@@ -1739,13 +1739,13 @@
     white-space: nowrap;
   }
   .mat-figure .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .mat-figure .warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .mat-figure .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .unit {
     margin-left: 4px;
@@ -1907,10 +1907,10 @@
     background: color-mix(in srgb, var(--text) 8%, transparent);
   }
   .tool.bad:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .tool:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .band-meta {
     display: flex;
@@ -1932,7 +1932,7 @@
     color: color-mix(in srgb, var(--hue) 80%, var(--text));
   }
   .next.waits {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .note-row {
     display: flex;
@@ -2058,10 +2058,10 @@
   .side-tab.active {
     color: var(--text-strong);
     font-weight: var(--weight-semibold);
-    border-bottom-color: var(--accent);
+    border-bottom-color: var(--primary);
   }
   .side-tab:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .side-tab .n {
     font-family: var(--font-mono);

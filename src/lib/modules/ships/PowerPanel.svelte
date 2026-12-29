@@ -210,10 +210,10 @@
   }
   .mfd-h b {
     font: 700 1.15rem var(--font-mono);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .mfd-h b.over {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .of {
     font: 0.8rem var(--font-mono);
@@ -228,7 +228,7 @@
     gap: 8px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--border);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .sig span {
     display: flex;
@@ -288,7 +288,7 @@
     grid-template-columns: 16px 72px minmax(0, 1fr) 64px;
     gap: 8px;
     align-items: center;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .tr {
     height: 6px;
@@ -300,10 +300,10 @@
     display: block;
     height: 100%;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .tr i.hot {
-    background: var(--warn);
+    background: var(--warning);
   }
   .cool b {
     font: 700 0.95rem var(--font-mono);
@@ -350,19 +350,19 @@
     cursor: pointer;
   }
   .blk:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .blk.on {
-    background: color-mix(in srgb, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--primary) 70%, transparent);
     border-color: transparent;
     color: var(--bg);
   }
   .blk.min {
-    background: color-mix(in srgb, var(--accent) 30%, var(--bg-sunk));
+    background: color-mix(in srgb, var(--primary) 30%, var(--bg-sunk));
     color: var(--text-strong);
   }
   .blk.min.on {
-    background: color-mix(in srgb, var(--accent) 55%, var(--bg-sunk));
+    background: color-mix(in srgb, var(--primary) 55%, var(--bg-sunk));
   }
   .blk.hollow {
     height: 11px;
@@ -386,7 +386,7 @@
     width: 34px;
     height: 30px;
     border-radius: var(--radius);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .ico:hover {

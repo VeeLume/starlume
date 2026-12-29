@@ -65,7 +65,7 @@ export function paintSky(ctx: Ctx, scene: Scene, sel: string, inks: Inks, dpr: n
   for (const q of scene.dots) {
     if (q.out) arrow(ctx, q.x, q.y, q.out, inks);
     if (!isBody(q.node)) glyph(ctx, q, q.node.id === sel, inks);
-    else if (q.node.id === sel && q.r < GLOBE) ring(ctx, q.x, q.y, q.r + 5, inks.clear(100, "--accent"), 1.6);
+    else if (q.node.id === sel && q.r < GLOBE) ring(ctx, q.x, q.y, q.r + 5, inks.clear(100, "--primary"), 1.6);
   }
 }
 
@@ -322,7 +322,7 @@ function grid(ctx: Ctx, scene: Scene, q: Dot, middle: Vec, inks: Inks): void {
 
 /** Straight lines, as quantum travel flies them. */
 function legs(ctx: Ctx, lines: Line[], inks: Inks): void {
-  const ink = inks.clear(100, "--accent");
+  const ink = inks.clear(100, "--primary");
   stroke(ctx, lines, ink, 2);
   stroke(
     ctx,
@@ -366,9 +366,9 @@ function glyph(ctx: Ctx, q: Dot, picked: boolean, inks: Inks): void {
     return;
   }
   if (picked) {
-    ctx.fillStyle = inks.clear(26, "--accent");
+    ctx.fillStyle = inks.clear(26, "--primary");
     disc(ctx, x, y, 13);
-    ring(ctx, x, y, 13, inks.clear(100, "--accent"), 1.6);
+    ring(ctx, x, y, 13, inks.clear(100, "--primary"), 1.6);
   }
   const p = pathsOf(glyphOf(n));
   const size = (SIZE[n.kind] ?? 0.75) * (picked ? 1.2 : 1);

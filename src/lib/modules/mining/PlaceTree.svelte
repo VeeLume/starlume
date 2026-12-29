@@ -221,13 +221,13 @@
   }
   .sc {
     font-weight: var(--weight-semibold);
-    color: var(--good);
+    color: var(--success-text);
   }
   .sc.w {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .sc.b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .kids {
     margin-left: 14px;

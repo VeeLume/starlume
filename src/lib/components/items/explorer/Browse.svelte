@@ -356,7 +356,7 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .rail-row.on {
-    border-left-color: var(--accent);
+    border-left-color: var(--primary);
     color: var(--text-strong);
   }
   .rail-row.off {

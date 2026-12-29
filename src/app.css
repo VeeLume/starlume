@@ -12,13 +12,12 @@
  * fonts are self-hosted under static/fonts/ — no webfont CDN at runtime (the
  * online-policy invariant forbids ungated network calls). */
 
-/* ── Tailwind + @veelume/ui (migration, 2026-08) ──────────────────────────
- * Full Tailwind, PREFLIGHT INCLUDED — the ground truth @veelume/ui is built
- * on (decided 2026-08-29 after two preflight-assumption bugs in one evening;
- * drift on unmigrated pages is acceptable, they are all being replaced by
- * kit surfaces anyway). Unlayered rules below still outrank layered
- * preflight/utilities, so this file's element rules keep winning where they
- * exist. Token bridge lives in theme.css. */
+/* ── Tailwind + @veelume/ui ───────────────────────────────────────────────
+ * Full Tailwind with preflight, the ground the kit is built on. The colours
+ * come from theme.css, which the kit's `veelume-theme` writes: change one by
+ * running the command in its head again, never by hand. This file gives them
+ * Starlume's own names, and adds what only Starlume has. Unlayered rules here
+ * outrank layered utilities, so styling a control stays opt-in. */
 @import "tailwindcss";
 @import "./theme.css";
 
@@ -117,26 +116,17 @@ main ol {
 }
 
 :root {
-  color-scheme: dark;
-  /* Native radios/checkboxes (kit RadioGroup, .check) in the accent instead
-   * of the webview's default blue. Inherited theming, not an element rule. */
-  accent-color: var(--accent);
+  /* Native radios and checkboxes in the accent, not the webview's blue. */
+  accent-color: var(--primary);
 
-  /* ── Base palette ─────────────────────────────────────────────────── */
-  --bg: #141319; /* app ground — graphite with a violet bias */
-  --bg-raised: #1c1a23; /* raised surface: controls, panels, cards-on-hover */
-  --bg-sunk: #0f0e13; /* inset surface: quotes, image wells */
-  --border: #2b2934; /* hairline dividers + control outlines */
-  --text: #e7e6ec; /* primary text (off-white) */
-  --text-dim: #a19eac; /* secondary/muted text, labels, metadata */
-
-  --accent: #a996ff; /* Starlume violet — the one interactive accent */
+  /* ── Starlume's names for the kit's colours (theme.css) ───────────── */
+  --bg: var(--background); /* app ground */
+  --bg-raised: var(--card); /* raised surface: panels, cards on hover */
+  --bg-sunk: var(--sunk); /* inset surface: quotes, image wells */
+  --text: var(--foreground);
+  --text-dim: var(--muted-foreground); /* secondary text, labels, metadata */
   --accent-dim: #7b66e0; /* deeper violet for the identity gradient */
-  --on-accent: #15112a; /* text/glyphs on a solid violet fill */
-
-  --good: #6cc49a; /* success / verified / loaded */
-  --warn: #e0b25a; /* warning / caution */
-  --bad: #ec6f7a; /* error / danger / destructive */
+  --on-accent: var(--primary-foreground); /* glyphs on a solid violet fill */
 
   --discord: #5865f2; /* Discord blurple — the one non-palette brand color */
   --em-link: #6cb6e3; /* SC in-text link/highlight blue (mission <EM4> runs) */
@@ -146,12 +136,7 @@ main ol {
    * job) and never good/warn/bad. One small palette mapped per domain: a
    * hue may mean different things on different pages, but always the same
    * thing within one. Components take a role alias, not a raw hue, and
-   * tint with color-mix (see `.hue-chip`). */
-  --hue-sky: #63b4e3;
-  --hue-apricot: #ec9a63;
-  --hue-rose: #e485b2;
-  --hue-teal: #48bfb6;
-  --hue-sand: #cbb37c;
+   * tint with color-mix (see `.hue-chip`). The hues are in theme.css. */
 
   /* Game channels — everywhere a channel shows (Home, News, catalogs). */
   --hue-live: var(--hue-sky);
@@ -175,34 +160,34 @@ main ol {
   --surface-card-hover: var(--bg-raised);
 
   --text-body: var(--text);
-  --text-strong: #f4f3f8; /* headings / handles / emphasis */
+  --text-strong: var(--foreground); /* headings / handles / emphasis */
   --text-muted: var(--text-dim);
-  --text-faint: #6f6c7b; /* micro-labels, tertiary */
-  --text-accent: var(--accent);
+  --text-faint: var(--faint); /* micro-labels, tertiary */
+  --text-accent: var(--primary);
   --text-on-accent: var(--on-accent);
 
   --border-default: var(--border);
-  --border-strong: var(--accent); /* focus / hover / active outline */
+  --border-strong: var(--primary); /* focus / hover / active outline */
   --border-soft: color-mix(in srgb, var(--border) 55%, transparent);
 
   /* Tinted accent fills — the signature "quiet highlight". */
-  --accent-fill: color-mix(in srgb, var(--accent) 15%, transparent);
-  --accent-fill-weak: color-mix(in srgb, var(--accent) 11%, transparent);
-  --accent-fill-faint: color-mix(in srgb, var(--accent) 8%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent) 30%, transparent);
+  --accent-fill: color-mix(in srgb, var(--primary) 15%, transparent);
+  --accent-fill-weak: color-mix(in srgb, var(--primary) 11%, transparent);
+  --accent-fill-faint: color-mix(in srgb, var(--primary) 8%, transparent);
+  --accent-line: color-mix(in srgb, var(--primary) 30%, transparent);
 
-  --danger-border: color-mix(in srgb, var(--bad) 45%, transparent);
-  --accent-border: color-mix(in srgb, var(--accent) 50%, transparent);
+  --danger-border: color-mix(in srgb, var(--destructive) 45%, transparent);
+  --accent-border: color-mix(in srgb, var(--primary) 50%, transparent);
 
   /* App backdrop — flat graphite with a whisper of violet glow from the top.
    * Applied to <body>; the shell/main are transparent over it. */
   --app-backdrop:
-    radial-gradient(1200px 520px at 50% -20%, color-mix(in srgb, var(--accent) 6%, transparent), transparent),
+    radial-gradient(1200px 520px at 50% -20%, color-mix(in srgb, var(--primary) 6%, transparent), transparent),
     var(--bg);
 
   /* ── Corner radii ─────────────────────────────────────────────────── */
-  --radius: 7px; /* controls: buttons, inputs, selects, nav items */
-  --radius-lg: 9px; /* cards, panels */
+  --radius: 6px; /* controls: buttons, inputs, selects, nav items */
+  --radius-lg: 8px; /* cards, panels */
   --radius-pill: 999px;
   --radius-chip: 4px; /* badges */
 
@@ -261,6 +246,13 @@ main ol {
   --label-tracking: 0.14em;
 }
 
+/* The three faces, for the kit's utilities. */
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Lekton", ui-monospace, monospace;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -313,17 +305,17 @@ h3 {
   color: var(--text-dim);
 }
 .dim a {
-  color: var(--accent);
+  color: var(--primary-text);
 }
 /* An inline note for background work in progress ("⟳ Parsing DataCore…")
  * beside the thing it is about — langpatch install row, Settings → Game
  * data. Fed by the activity store. */
 .activity-note {
   font-size: 0.8rem;
-  color: var(--accent);
+  color: var(--primary-text);
 }
 .error {
-  color: var(--bad);
+  color: var(--destructive-text);
   font-size: var(--text-control);
 }
 .mono {
@@ -364,7 +356,7 @@ h3 {
     color var(--transition-fast);
 }
 .btn:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--primary);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -372,8 +364,8 @@ h3 {
 }
 .btn.primary {
   background: var(--accent-fill);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--weight-bold);
 }
 .btn.subtle {
@@ -402,7 +394,7 @@ h3 {
 }
 .input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--primary);
 }
 
 .select {
@@ -448,15 +440,15 @@ h3 {
     border-color var(--transition-fast);
 }
 .checkbox:hover {
-  border-color: var(--accent);
+  border-color: var(--primary);
 }
 .checkbox:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
   outline-offset: 1px;
 }
 .checkbox:checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 .checkbox:checked::after {
   content: "";
@@ -600,11 +592,11 @@ table.data tr.selected {
   padding: 0 4px;
 }
 .badge.accent {
-  color: var(--accent);
+  color: var(--primary-text);
   border-color: var(--accent-border);
 }
 .badge.danger {
-  color: var(--bad);
+  color: var(--destructive-text);
   border-color: var(--danger-border);
 }
 
@@ -672,20 +664,20 @@ table.data tr.selected {
   background: var(--dot);
 }
 .status-pill.good {
-  --dot: var(--good);
+  --dot: var(--success);
 }
 .status-pill.warn {
-  --dot: var(--warn);
-  color: color-mix(in srgb, var(--warn) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  --dot: var(--warning);
+  color: color-mix(in srgb, var(--warning) 85%, var(--text));
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
 }
 .status-pill.bad {
-  --dot: var(--bad);
-  color: color-mix(in srgb, var(--bad) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  --dot: var(--destructive);
+  color: color-mix(in srgb, var(--destructive) 85%, var(--text));
+  border-color: color-mix(in srgb, var(--destructive) 35%, transparent);
 }
 .status-pill.busy {
-  --dot: var(--accent);
+  --dot: var(--primary);
 }
 
 /* Stat tiles — figures as a row of small tiles instead of a sentence
@@ -745,7 +737,7 @@ table.data tr.selected {
 }
 .count-badge.owned {
   border-color: var(--accent-border);
-  color: var(--accent);
+  color: var(--primary-text);
 }
 /* Unowned single-item case — an empty checkbox square (click to mark owned). */
 .count-box {
@@ -861,7 +853,7 @@ table.data tr.selected {
 .pill.active {
   background: var(--accent-fill);
   border-color: var(--accent-border);
-  color: var(--accent);
+  color: var(--primary-text);
 }
 .pill:disabled {
   opacity: 0.5;
@@ -873,7 +865,7 @@ table.data tr.selected {
   font-weight: var(--weight-medium);
 }
 .pill.active .count {
-  color: var(--accent);
+  color: var(--primary-text);
   font-weight: var(--weight-semibold);
 }
 
@@ -916,7 +908,7 @@ table.data tr.selected {
 }
 .tabs .tab.active {
   color: var(--text-strong);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--primary);
   font-weight: var(--weight-semibold);
 }
 .tabs .tab .n {
@@ -966,7 +958,7 @@ table.data tr.selected {
 }
 .pitch li::before {
   content: "·";
-  color: var(--accent);
+  color: var(--primary-text);
   font-weight: var(--weight-bold);
   text-align: center;
 }
@@ -979,8 +971,8 @@ table.data tr.selected {
   gap: 10px;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
-  border: 1px solid color-mix(in srgb, var(--warn) 28%, var(--border));
-  background: color-mix(in srgb, var(--warn) 5%, var(--bg-raised));
+  border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--border));
+  background: color-mix(in srgb, var(--warning) 5%, var(--bg-raised));
 }
 .consent > p {
   margin: 0;
@@ -988,5 +980,5 @@ table.data tr.selected {
   max-width: 68ch;
 }
 .consent > .label {
-  color: color-mix(in srgb, var(--warn) 80%, var(--text));
+  color: color-mix(in srgb, var(--warning) 80%, var(--text));
 }

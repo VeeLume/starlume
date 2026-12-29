@@ -87,7 +87,7 @@
         Mark all read
       </Button>
       <Button
-        variant="outline"
+        variant="secondary"
         disabled={devtrackerStore.refreshing}
         title="Check for new posts"
         onclick={() => void refreshDevtracker()}
@@ -209,7 +209,7 @@
     color: var(--text-dim);
   }
   .chip button:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .hidden {
     display: none;

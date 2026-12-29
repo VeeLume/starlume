@@ -142,7 +142,7 @@
           </Button>
         {/if}
         {#if latest}
-          <Button variant="outline" onclick={() => void openPatchNote(latest.article_url)}>
+          <Button variant="secondary" onclick={() => void openPatchNote(latest.article_url)}>
             Patch notes <ExternalLink size={14} />
           </Button>
         {/if}

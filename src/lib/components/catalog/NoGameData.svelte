@@ -168,7 +168,7 @@
   }
   li.done .dot {
     border: 0;
-    background: var(--good);
+    background: var(--success);
   }
   .dot.run {
     width: 12px;

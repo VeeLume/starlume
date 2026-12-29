@@ -134,7 +134,7 @@
   .add i {
     display: block;
     height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   b {
     font-family: var(--font-mono);
@@ -147,10 +147,10 @@
     margin-left: 4px;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .acts {
     display: flex;

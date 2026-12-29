@@ -145,7 +145,7 @@
     background: none;
     font: inherit;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .gauge {
@@ -187,17 +187,17 @@
     display: block;
   }
   .pw {
-    background: color-mix(in srgb, var(--good) 45%, transparent);
+    background: color-mix(in srgb, var(--success) 45%, transparent);
   }
   .fade {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--good) 45%, transparent), transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--success) 45%, transparent), transparent);
   }
   .band > i.back {
     top: -4px;
     height: calc(100% + 8px);
     border-radius: 5px;
-    border: 1.5px solid var(--accent);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border: 1.5px solid var(--primary);
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
   }
   .blast {
     position: absolute;
@@ -205,10 +205,10 @@
     height: 10px;
   }
   .cl {
-    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--bad) 85%, transparent) 0 3px, transparent 3px 6px);
+    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--destructive) 85%, transparent) 0 3px, transparent 3px 6px);
   }
   .ov {
-    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--bad) 35%, transparent) 0 2px, transparent 2px 6px);
+    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--destructive) 35%, transparent) 0 2px, transparent 2px 6px);
   }
   .lab {
     position: absolute;
@@ -222,7 +222,7 @@
   }
   .lab.acc {
     transform: translateX(-50%);
-    color: var(--accent);
+    color: var(--primary-text);
     font-weight: var(--weight-semibold);
   }
   .lab.in {
@@ -297,10 +297,10 @@
     color: var(--text-dim);
   }
   .say .warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .say .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .btn {
     padding: 3px 10px;

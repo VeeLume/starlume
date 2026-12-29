@@ -3,7 +3,8 @@
   // rows (nothing to expand); search covers both.
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { onMount } from "svelte";
-  import { Surface, Expand, createBrowseState, type Status } from "@veelume/ui";
+  import { Surface, createBrowseState, type Status } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { ManufacturerRowView } from "$lib/bindings";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { getManufacturers } from "$lib/state/catalog.svelte";

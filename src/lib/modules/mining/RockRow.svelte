@@ -108,14 +108,14 @@
     color: var(--text-dim);
   }
   .n.g {
-    color: var(--good);
+    color: var(--success-text);
     font-weight: var(--weight-semibold);
   }
   .n.g.w {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .n.g.b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .mrow {
     grid-column: 1 / -1;

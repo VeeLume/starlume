@@ -220,17 +220,17 @@
     background: var(--bg-raised);
   }
   .line.ok {
-    border-left-color: color-mix(in srgb, var(--good) 55%, transparent);
+    border-left-color: color-mix(in srgb, var(--success) 55%, transparent);
   }
   .line.off {
-    border-left-color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 6%, transparent);
+    border-left-color: var(--warning);
+    background: color-mix(in srgb, var(--warning) 6%, transparent);
   }
   .line.unknown {
     border-left-color: var(--border);
   }
   .line.sel {
-    box-shadow: inset 0 0 0 1px var(--accent);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .size {
     flex: 0 0 auto;
@@ -254,7 +254,7 @@
   }
   .emptied {
     font-weight: 500;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .diff {
     display: flex;
@@ -264,7 +264,7 @@
     font-size: 0.72rem;
   }
   .diff.warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .where {
     display: inline-flex;
@@ -281,10 +281,10 @@
     padding-top: 1px;
   }
   .ok .mark {
-    color: var(--good);
+    color: var(--success-text);
   }
   .off .mark {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .unknown .mark {
     color: var(--text-faint);

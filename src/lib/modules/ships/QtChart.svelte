@@ -87,7 +87,7 @@
   }
   .ln {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--primary);
     stroke-width: 2;
     stroke-linejoin: round;
   }
@@ -102,7 +102,7 @@
     stroke-dasharray: 3 3;
   }
   .pt {
-    fill: var(--accent);
+    fill: var(--primary);
     stroke: var(--bg-raised);
     stroke-width: 2;
   }

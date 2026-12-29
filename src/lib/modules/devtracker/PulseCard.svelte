@@ -90,7 +90,7 @@
     padding-top: 0;
   }
   .line:hover .what {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .txt {
     display: flex;

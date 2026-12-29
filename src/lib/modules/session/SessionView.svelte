@@ -21,12 +21,13 @@
   import { goto } from "$app/navigation";
   import {
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
+    sampleRows,
     type FacetDef,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import type { Session } from "$lib/bindings";
   import GraphTip from "./GraphTip.svelte";
@@ -67,6 +68,10 @@
     sort: { kind: "one", default: "", narrows: false },
   });
   const expanded = createExpansion("many");
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(8).map(
+    ({ key, title }): LogRow => ({ key, title, at: 0, kind: "other", meta: [], took: null, running: false, amount: null, facets: [], steps: [], facts: [], sources: [], search: [] }),
+  );
 
   const pastId = $derived(id ?? "");
   /** `undefined` = not read yet, `null` = none. */
@@ -474,7 +479,7 @@
   {/if}
 
   <Surface.Root {descriptor} {browse} class="min-h-0 flex-1">
-    <Surface.List {status}>
+    <Surface.List {status} sample={SAMPLE}>
       {#snippet headerLeading()}
         <div class="pills ss-pills" role="group" aria-label="Show">
           <button
@@ -639,7 +644,7 @@
   }
   .ss-replay-lab {
     font-weight: var(--weight-semibold);
-    color: var(--accent);
+    color: var(--primary-text);
     margin-right: 6px;
   }
   .ss-replay-at {
@@ -684,8 +689,8 @@
     background: var(--text-faint);
   }
   .ss-mark.on i {
-    background: var(--good);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent);
+    background: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   }
   .ss-now {
     flex-wrap: wrap;
@@ -748,7 +753,7 @@
   .ss-note {
     min-width: 0;
     font-size: 0.72rem;
-    color: var(--warn);
+    color: var(--warning-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -815,7 +820,7 @@
   }
   a.ss-sm,
   .ss-wal a.unit {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .ss-wal {
     display: flex;
@@ -860,11 +865,11 @@
     vector-effect: non-scaling-stroke;
   }
   .ss-graph .area {
-    fill: color-mix(in srgb, var(--accent) 9%, transparent);
+    fill: color-mix(in srgb, var(--primary) 9%, transparent);
   }
   .ss-graph .step {
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+    stroke: color-mix(in srgb, var(--primary) 70%, transparent);
     stroke-width: 1.5;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
@@ -950,14 +955,14 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--good);
+    background: var(--success);
   }
   .ss-v {
     font-size: 0.84rem;
     color: var(--text);
   }
   .ss-v.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .ss-detail {
     display: flex;

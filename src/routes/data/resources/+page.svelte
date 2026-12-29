@@ -6,11 +6,11 @@
   import { onMount } from "svelte";
   import {
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { ResourceRowView } from "$lib/bindings";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { getResources } from "$lib/state/catalog.svelte";
@@ -127,7 +127,7 @@
     font-size: 0.82rem;
   }
   .danger-text {
-    color: var(--bad);
+    color: var(--destructive-text);
     font-weight: var(--weight-medium);
   }
 </style>

@@ -17,13 +17,15 @@
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import {
+    Icon,
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
+    sampleRows,
     type FacetDef,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import {
     Boxes,
     CalendarClock,
@@ -93,6 +95,54 @@
     /** What the mission is to you; null until your standing is read. */
     standing: Standing | null;
   };
+
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(10).map(
+    ({ key, title }): MissionRow => ({
+      key,
+      title,
+      mission_id: key,
+      debug_name: "",
+      description: null,
+      category: null,
+      faction: null,
+      difficulty: null,
+      payout: { calculated: false, fixed: 100_000, estimate: null, buy_in: 0, time_to_complete: 0 },
+      once_only: false,
+      shareable: false,
+      illegal: false,
+      cooldown_seconds: null,
+      abandon_cooldown_seconds: null,
+      scrip: [],
+      reputation: [],
+      item_rewards: [],
+      blueprint_rewards: [],
+      event_rewards: [],
+      rep_required: [],
+      chain_required: [],
+      chain_gates: [],
+      locations: [],
+      encounters: [],
+      cargo: [],
+      placeholders: [],
+      instance_count: 1,
+      facts: {
+        shareable_mixed: false,
+        once_only_mixed: false,
+        illegal_mixed: false,
+        cooldowns_mixed: false,
+        scrip_mixed: false,
+        rep_mixed: false,
+        encounters_mixed: false,
+        crimestat: "none",
+        crimestat_mixed: false,
+      },
+      contracts: [],
+      ladder: null,
+      you: -1,
+      standing: null,
+    }),
+  );
 
   let missions = $state<MissionEntryView[]>([]);
   let browseError = $state("");
@@ -619,7 +669,7 @@
 
   <div class="flex h-full min-h-0 flex-col">
     <Surface.Root {descriptor} {browse} class="min-h-0 flex-1">
-      <Surface.List {status}>
+      <Surface.List {status} sample={SAMPLE}>
         {#snippet header()}
           <CatalogBar {browse} {blueprints} {rankNames} total={missions.length} />
         {/snippet}
@@ -633,7 +683,7 @@
           <Expand.Row title={r.title} open={expanded.has(r.key)} ontoggle={() => toggleRow(r.key)}>
             {#snippet gutter()}
               <span class="tile" style:--hue={cat.hue} title={r.category?.name ?? "Mission"}>
-                <cat.icon size={16} aria-hidden="true" />
+                <Icon icon={cat.icon} />
               </span>
             {/snippet}
             {#snippet meta()}
@@ -872,7 +922,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .cols {
     display: grid;
@@ -933,8 +983,8 @@
     box-sizing: border-box;
   }
   .bigl .in i {
-    background: color-mix(in srgb, var(--good) 40%, transparent);
-    border-color: color-mix(in srgb, var(--good) 50%, transparent);
+    background: color-mix(in srgb, var(--success) 40%, transparent);
+    border-color: color-mix(in srgb, var(--success) 50%, transparent);
   }
   @media (max-width: 1180px) {
     .cols {
@@ -1041,13 +1091,13 @@
   .chain-h .link {
     all: unset;
     cursor: pointer;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .chain-h .link:hover {
     text-decoration: underline;
   }
   .chain-h .link:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .chain-h b {
@@ -1057,7 +1107,7 @@
     color: var(--text);
   }
   .chain-h.open b {
-    color: var(--good);
+    color: var(--success-text);
   }
   .chain {
     list-style: none;
@@ -1075,18 +1125,18 @@
   .chain .link {
     all: unset;
     cursor: pointer;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .chain .link:hover {
     text-decoration: underline;
   }
   .chain .link:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .chain small {
     margin-left: auto;
-    color: var(--good);
+    color: var(--success-text);
   }
   .chain .runs {
     margin-left: auto;
@@ -1148,7 +1198,7 @@
     all: unset;
     cursor: pointer;
     font-size: 0.75rem;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .enc-h {
     margin: 0 0 8px;
@@ -1197,7 +1247,7 @@
     white-space: nowrap;
   }
   .ships button {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .u-need {
     margin: 0 0 12px;
@@ -1230,12 +1280,12 @@
   .ulegend .k2 {
     background: var(--bg-sunk);
     border: 1px solid var(--border);
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .ulegend .k1 {
-    background: color-mix(in srgb, var(--good) 40%, transparent);
-    border: 1px solid color-mix(in srgb, var(--good) 50%, transparent);
+    background: color-mix(in srgb, var(--success) 40%, transparent);
+    border: 1px solid color-mix(in srgb, var(--success) 50%, transparent);
   }
   .pool {
     list-style: none;

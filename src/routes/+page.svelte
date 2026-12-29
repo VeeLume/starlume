@@ -151,7 +151,7 @@
   /* Customize: every card outlined, its controls in place. */
   .customizing .home-card,
   .customizing .frameless {
-    outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+    outline: 1px dashed color-mix(in srgb, var(--primary) 45%, transparent);
     outline-offset: 3px;
   }
   .overlay {
@@ -167,7 +167,7 @@
     background: color-mix(in srgb, var(--bg) 80%, transparent);
   }
   .badge-count {
-    --hue: var(--accent);
+    --hue: var(--primary);
   }
   .home-card.hidden-card {
     opacity: 0.55;
@@ -190,7 +190,7 @@
     align-items: center;
     gap: 4px;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .open:hover {

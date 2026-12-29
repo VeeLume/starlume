@@ -74,14 +74,14 @@
     stroke-width: 1.5;
   }
   .lo {
-    fill: color-mix(in srgb, var(--accent) 18%, transparent);
-    stroke: color-mix(in srgb, var(--accent) 55%, white);
+    fill: color-mix(in srgb, var(--primary) 18%, transparent);
+    stroke: color-mix(in srgb, var(--primary) 55%, white);
     stroke-width: 2;
     stroke-linejoin: round;
   }
   .hi {
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 80%, black);
+    stroke: color-mix(in srgb, var(--primary) 80%, black);
     stroke-width: 2;
     stroke-dasharray: 5 3;
     stroke-linejoin: round;

@@ -42,10 +42,10 @@
     align-items: inherit;
   }
   .good {
-    color: color-mix(in srgb, var(--good) 85%, var(--text));
+    color: color-mix(in srgb, var(--success) 85%, var(--text));
   }
   .bad {
-    color: color-mix(in srgb, var(--bad) 85%, var(--text));
+    color: color-mix(in srgb, var(--destructive) 85%, var(--text));
   }
   .none {
     color: var(--text-faint);

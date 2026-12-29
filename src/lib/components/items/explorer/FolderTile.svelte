@@ -92,7 +92,7 @@
     background: var(--bg-raised);
   }
   .tile.on {
-    border-color: var(--accent);
+    border-color: var(--primary);
     background: var(--accent-fill-faint);
   }
   .top {
@@ -134,7 +134,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .num {
     font-family: var(--font-mono);

@@ -190,7 +190,7 @@
     background: var(--text-faint);
   }
   .dc-mark.on i {
-    background: var(--good);
+    background: var(--success);
   }
   .note {
     margin: 6px 0 0;
@@ -201,7 +201,7 @@
     color: var(--text-dim);
   }
   .note a {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .prev {
     display: flex;
@@ -277,7 +277,7 @@
   }
   .time {
     font-family: var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .btn {
     padding: 6px;

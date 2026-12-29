@@ -56,7 +56,7 @@
       {:else}
         <div class="dim">Recognized from the RSI launcher · not yet verified</div>
         {#if settings?.online_enabled}
-          <Button variant="outline" onclick={verify} disabled={verifying}>
+          <Button variant="secondary" onclick={verify} disabled={verifying}>
             {verifying ? "Verifying…" : "Verify with RSI profile"}
           </Button>
         {:else}
@@ -126,7 +126,7 @@
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--accent);
+    color: var(--primary-text);
     margin-left: 6px;
   }
 
@@ -138,6 +138,6 @@
     color: var(--text-dim);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

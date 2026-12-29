@@ -507,7 +507,7 @@
     color: var(--text-faint);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   /* Over the window, not the page: wherever the card sits, the picker
    * opens in view, its list scrolling inside it; a light veil keeps the

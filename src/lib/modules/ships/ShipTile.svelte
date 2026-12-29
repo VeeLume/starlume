@@ -169,12 +169,12 @@
   }
   .note.new {
     color: var(--on-accent);
-    background: var(--accent);
+    background: var(--primary);
     border-color: transparent;
   }
   .note.rent {
-    color: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+    color: var(--warning-text);
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
   }
   .body {
     display: flex;
@@ -274,10 +274,10 @@
   .avail::before {
     content: "●";
     margin-right: 5px;
-    color: var(--good);
+    color: var(--success-text);
   }
   .avail.rent::before {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .usd {
     font: 0.74rem var(--font-mono);

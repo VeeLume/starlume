@@ -317,7 +317,7 @@
     background: var(--accent-fill);
   }
   .r:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .r .m,
   .r .t {
@@ -342,13 +342,13 @@
     width: 16px;
     height: 16px;
     fill: none;
-    stroke: var(--good);
+    stroke: var(--success);
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
   .c.no svg {
-    stroke: var(--warn);
+    stroke: var(--warning);
   }
   .c b {
     font-weight: 500;
@@ -360,7 +360,7 @@
     font-size: 0.8rem;
   }
   .c.no {
-    background: color-mix(in srgb, var(--warn) 8%, transparent);
+    background: color-mix(in srgb, var(--warning) 8%, transparent);
     border-radius: var(--radius);
     border-top-color: transparent;
     padding: 10px;

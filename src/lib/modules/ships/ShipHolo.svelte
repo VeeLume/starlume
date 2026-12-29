@@ -425,7 +425,7 @@
     color: var(--text-strong);
   }
   .view button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .more:hover,
@@ -433,7 +433,7 @@
     color: var(--text-strong);
   }
   .more:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 </style>

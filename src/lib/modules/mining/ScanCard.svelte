@@ -231,7 +231,7 @@
     font-size: var(--text-small);
   }
   .raised {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .weighs {
     display: flex;
@@ -253,7 +253,7 @@
     background: none;
     font: inherit;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .link:hover {
@@ -311,8 +311,8 @@
     font-size: var(--text-small);
   }
   .read.bad {
-    background: color-mix(in srgb, var(--warn) 6%, var(--bg-sunk));
-    border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+    background: color-mix(in srgb, var(--warning) 6%, var(--bg-sunk));
+    border-color: color-mix(in srgb, var(--warning) 30%, transparent);
   }
   .read img {
     max-height: 220px;
@@ -354,7 +354,7 @@
     cursor: pointer;
   }
   .ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .from {
     display: inline-flex;

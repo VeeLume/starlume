@@ -201,7 +201,7 @@
   };
   const ready = $derived(filled ? detail!.slots.filter((_, i) => stateOf(i) === "good").length : 0);
 
-  const HUE: Record<Readiness, string> = { good: "var(--good)", short: "var(--warn)", none: "var(--bad)" };
+  const HUE: Record<Readiness, string> = { good: "var(--success)", short: "var(--warning)", none: "var(--destructive)" };
 
   /** Stat rows under their sections, in sheet order. */
   const sections = $derived.by(() => {
@@ -214,13 +214,13 @@
     return out;
   });
 
-  const tone = (improved: boolean | null) => (improved == null ? "var(--text-faint)" : improved ? "var(--good)" : "var(--bad)");
+  const tone = (improved: boolean | null) => (improved == null ? "var(--text-faint)" : improved ? "var(--success)" : "var(--destructive)");
 
   /** A slot's effect, judged by the stat it moves: recoil is better down. */
   function effectTone(property: string | null, up: boolean | null) {
     if (up == null) return "var(--text-faint)";
     const better = detail?.stats.find((s) => s.property === property)?.higherIsBetter;
-    return better == null ? "var(--text-dim)" : up === better ? "var(--good)" : "var(--bad)";
+    return better == null ? "var(--text-dim)" : up === better ? "var(--success)" : "var(--destructive)";
   }
 
   /** Where stock quality sits on a slider: along its stops when it has
@@ -580,20 +580,20 @@
     cursor: pointer;
   }
   .own:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: var(--primary);
     color: var(--text);
   }
   .own:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .own:disabled {
     cursor: default;
   }
   .own.set {
-    color: var(--good);
-    border-color: color-mix(in srgb, var(--good) 45%, transparent);
-    background: color-mix(in srgb, var(--good) 12%, transparent);
+    color: var(--success-text);
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+    background: color-mix(in srgb, var(--success) 12%, transparent);
   }
   .step {
     flex: 0 0 auto;
@@ -650,7 +650,7 @@
     cursor: pointer;
   }
   .sb.main {
-    background: var(--accent);
+    background: var(--primary);
     color: var(--accent-foreground, var(--bg));
   }
   .sb.quiet {
@@ -660,7 +660,7 @@
     color: var(--text);
   }
   .sb:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   section {
@@ -752,7 +752,7 @@
     top: -4px;
     bottom: -4px;
     width: 2px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .held {
     display: flex;

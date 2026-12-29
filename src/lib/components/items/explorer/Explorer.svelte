@@ -469,7 +469,7 @@
     padding: 2px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--primary-text);
     font: inherit;
     font-size: var(--text-small);
     cursor: pointer;

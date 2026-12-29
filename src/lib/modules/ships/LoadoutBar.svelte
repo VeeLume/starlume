@@ -344,7 +344,7 @@
     border-color: var(--accent-border);
   }
   .trigger:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .cur {
@@ -406,7 +406,7 @@
   }
   .row.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .name {
     all: unset;
@@ -477,11 +477,11 @@
     text-decoration: none;
   }
   .jump:hover {
-    color: var(--accent);
+    color: var(--primary-text);
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .jump:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .row.sel .name {
@@ -519,10 +519,10 @@
     background: var(--border);
   }
   .icon.bad:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .icon:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .row .icon:disabled {
     cursor: default;
@@ -560,6 +560,6 @@
     margin: 0;
     padding: 0 6px 4px;
     font-size: var(--text-small);
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

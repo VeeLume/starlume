@@ -3,6 +3,7 @@
   // the user allowed, how Starlume runs, and that later changes come as a
   // short guide (the What's-new page, Settings → About).
   import { onMount } from "svelte";
+  import { Icon } from "@veelume/ui";
   import { House, Newspaper, Sparkles } from "lucide-svelte";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import type { ModuleDescriptor } from "$lib/modules/types";
@@ -34,8 +35,7 @@
       <div>
         <p class="label">In the sidebar</p>
         {#each nav as n (n.label)}
-          {@const Icon = n.icon}
-          <span class="nav"><Icon size={16} />{n.label}</span>
+          <span class="nav"><Icon icon={n.icon} />{n.label}</span>
         {/each}
       </div>
       <div>
@@ -108,11 +108,11 @@
     gap: 10px;
     padding: 12px 14px;
     border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
-    border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+    background: color-mix(in srgb, var(--primary) 7%, var(--bg-raised));
+    border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
     color: var(--text-dim);
   }
   .next :global(svg) {
-    color: var(--accent);
+    color: var(--primary-text);
   }
 </style>

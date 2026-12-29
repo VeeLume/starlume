@@ -68,9 +68,9 @@ export function difficulty(e: EvalView, guide: GuideView | null): { word: string
 }
 
 export const TONE_HUE: Record<Tone, string> = {
-  good: "var(--good)",
-  warn: "var(--warn)",
-  bad: "var(--bad)",
+  good: "var(--success)",
+  warn: "var(--warning)",
+  bad: "var(--destructive)",
   faint: "var(--text-faint)",
   power: "var(--hue-apricot)",
 };
@@ -80,9 +80,9 @@ export const TONE_HUE: Record<Tone, string> = {
  *  little. */
 export const CLASSES: { id: RockClassView; label: string; hue: string }[] = [
   { id: "tooMuchPower", label: "too much power", hue: "var(--hue-apricot)" },
-  { id: "easy", label: "easy", hue: "var(--good)" },
-  { id: "manageable", label: "manageable", hue: "var(--warn)" },
-  { id: "hard", label: "hard", hue: "var(--bad)" },
+  { id: "easy", label: "easy", hue: "var(--success)" },
+  { id: "manageable", label: "manageable", hue: "var(--warning)" },
+  { id: "hard", label: "hard", hue: "var(--destructive)" },
   { id: "impossible", label: "can't break", hue: "var(--text-faint)" },
 ];
 

@@ -125,7 +125,7 @@
           hint={fetchedLabel ? `Updated ${fetchedLabel}` : undefined}
         >
           <Button
-            variant="outline"
+            variant="secondary"
             onclick={refreshOwnedBlueprints}
             disabled={blueprintsStore.refreshing}
           >

@@ -10,7 +10,7 @@
   // the layout's.
   import { onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
-  import { Placeholder, Surface, createBrowseState, createExpansion, type GroupHeader, type Status } from "@veelume/ui";
+  import { Placeholder, Surface, createBrowseState, createExpansion, sampleRows, type GroupHeader, type Status } from "@veelume/ui";
   import ItemPane from "$lib/components/catalog/ItemPane.svelte";
   import ItemRow from "$lib/components/catalog/ItemRow.svelte";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
@@ -25,6 +25,7 @@
     hasSource,
     inScope,
     rowsOf,
+    shelfOf,
     shelfOrder,
     shelvesOf,
     wordsOf,
@@ -47,6 +48,11 @@
   });
   const v = $derived(browse.values);
   const expanded = createExpansion("many");
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(12).map(({ key, title }): CatalogRow => {
+    const item = { guids: [key], name: title, itemType: "Shield", grade: 1, maker: "nnnnnnnnnnnn", stat: "S1", note: "nnnnnnnn", family: key, familyName: title, label: null, sources: [], price: 10_000, asked: false };
+    return { key, title, kind: "item", shelf: shelfOf(item.itemType), item, members: [], sources: [], price: { amount: item.price, asked: false }, held: 0, open: false };
+  });
 
   let sheetOpen = $state(!!browse.values.sel);
   let sheetWidth = $state<number | null>(400);
@@ -235,7 +241,7 @@
     {#snippet main()}
       <div class="listbox">
         <Surface.Root {descriptor} {browse} selected={opened?.key ?? null} class="min-h-0 flex-1">
-          <Surface.List {status} header={columns} group={section} empty={nothing}>
+          <Surface.List {status} sample={SAMPLE} header={columns} group={section} empty={nothing}>
             {#snippet row(r: CatalogRow)}
               <ItemRow row={r} selected={lit(r)} held={showHeld} {plans} onclick={() => pick(r)} />
             {/snippet}
@@ -293,7 +299,7 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .chip:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   /* No bolder text when on: the chips beside it would move. */
@@ -391,14 +397,14 @@
   }
   .link {
     all: unset;
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .link:hover {
     text-decoration: underline;
   }
   .link:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 </style>

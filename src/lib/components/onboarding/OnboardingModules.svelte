@@ -5,7 +5,7 @@
   // it shows up, for the row in focus. All from the registry: a new module
   // appears here with no edit to this file.
   import { onMount } from "svelte";
-  import { Switch } from "@veelume/ui";
+  import { Icon, Switch } from "@veelume/ui";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import { moduleRegistry } from "$lib/modules/registry";
   import type { ModuleDescriptor } from "$lib/modules/types";
@@ -39,10 +39,10 @@
   <div class="mods">
     <div class="list">
       {#each moduleRegistry as m (m.id)}
-        {@const Icon = m.nav?.[0]?.icon}
+        {@const icon = m.nav?.[0]?.icon}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="row" class:focus={m.id === current?.id} onclick={() => (focus = m.id)}>
-          <span class="icon">{#if Icon}<Icon size={17} />{/if}</span>
+          <span class="icon">{#if icon}<Icon {icon} size={17} />{/if}</span>
           <span class="nm">
             <b>{m.name}</b>
             <span class="line">{m.description}</span>
@@ -64,10 +64,10 @@
     </div>
 
     {#if current}
-      {@const Icon = current.nav?.[0]?.icon}
+      {@const icon = current.nav?.[0]?.icon}
       <aside class="sheet">
         <div class="sheet-h">
-          <span class="icon big">{#if Icon}<Icon size={20} />{/if}</span>
+          <span class="icon big">{#if icon}<Icon {icon} size={20} />{/if}</span>
           <div>
             <h3>{current.name}</h3>
             <p>{current.description}</p>
@@ -135,7 +135,7 @@
   }
   .row.focus {
     border-color: var(--accent-border);
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
+    background: color-mix(in srgb, var(--primary) 7%, var(--bg-raised));
   }
   .icon {
     width: 36px;
@@ -182,8 +182,8 @@
     color: var(--text-faint);
   }
   .need.u {
-    color: color-mix(in srgb, var(--warn) 80%, var(--text));
-    border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+    color: color-mix(in srgb, var(--warning) 80%, var(--text));
+    border-color: color-mix(in srgb, var(--warning) 30%, transparent);
   }
   .count {
     margin: 0;
@@ -238,10 +238,10 @@
     color: var(--text-faint);
   }
   .ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .u {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .faint {
     color: var(--text-faint);

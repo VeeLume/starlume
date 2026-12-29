@@ -235,7 +235,7 @@
          some the most important action, so it stays in sight on every step. -->
     <div class="ob-rail-foot">
       {#if at < defs.length - 1}
-        <Button variant="outline" class="w-full" onclick={() => complete({})} disabled={busy}>
+        <Button variant="secondary" class="w-full" onclick={() => complete({})} disabled={busy}>
           Skip setup
         </Button>
       {/if}
@@ -321,7 +321,7 @@
     color: var(--text);
   }
   .ob-st.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .ob-st.sub {
@@ -348,11 +348,11 @@
   .ob-st.done .ob-dot {
     background: var(--accent-fill);
     border-color: var(--accent-line);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .ob-st.on .ob-dot {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--primary);
+    color: var(--primary-text);
   }
   .ob-rail-foot {
     margin-top: auto;

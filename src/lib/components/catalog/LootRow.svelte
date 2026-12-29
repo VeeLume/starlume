@@ -100,7 +100,7 @@
   }
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .thumb {
@@ -132,7 +132,7 @@
     color: var(--text-dim);
   }
   button:hover .name {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   small {
     font-size: 0.75rem;

@@ -418,11 +418,11 @@
     border-color: var(--accent-border);
   }
   .rp-cells button.on {
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
-    border-color: var(--accent);
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
+    border-color: var(--primary);
   }
   .rp-cells button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   /* Fixed width (the longest common rank name), no weight change, and the

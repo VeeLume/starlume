@@ -68,12 +68,12 @@
     border-radius: var(--radius-chip);
   }
   .main {
-    background: var(--accent);
+    background: var(--primary);
     transition: width 240ms var(--easing);
   }
   .rest {
     flex: 1;
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
   }
   .num {
     font-family: var(--font-mono);

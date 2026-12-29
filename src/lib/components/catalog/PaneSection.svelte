@@ -125,7 +125,7 @@
     text-decoration: none;
   }
   .main a:hover {
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: underline;
   }
   .line small {
@@ -151,7 +151,7 @@
     align-items: center;
     gap: 4px;
     font-weight: 500;
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .go:hover,
@@ -162,13 +162,13 @@
     all: unset;
     padding: 6px 0 2px;
     font-size: 0.78rem;
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .main a:focus-visible,
   .go:focus-visible,
   .more:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 </style>

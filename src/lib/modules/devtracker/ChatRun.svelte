@@ -98,7 +98,7 @@
     border-radius: var(--radius-pill);
   }
   .dot.unread {
-    background: var(--accent);
+    background: var(--primary);
   }
   .content {
     display: flex;
@@ -128,6 +128,6 @@
     opacity: 1;
   }
   .open:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
 </style>

@@ -157,7 +157,7 @@
   .crafted {
     font: 600 0.66rem var(--font-mono);
     letter-spacing: 0.04em;
-    color: var(--accent);
+    color: var(--primary-text);
     white-space: nowrap;
   }
   .heads {
@@ -227,7 +227,7 @@
     cursor: pointer;
   }
   .rm:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
     border-color: var(--danger-border);
   }
   .laser,
@@ -320,12 +320,12 @@
   }
   .laser:hover,
   .slot:hover {
-    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+    border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
   }
   .laser.on,
   .slot.on {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .chg::after {
     content: "";
@@ -335,7 +335,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--warn);
+    background: var(--warning);
   }
   .faint {
     color: var(--text-faint);
@@ -350,7 +350,7 @@
     background: none;
     font: inherit;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
 </style>

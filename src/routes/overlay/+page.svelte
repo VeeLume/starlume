@@ -529,7 +529,7 @@
   }
   .ov-mark.on i,
   .tab .dot.on {
-    background: var(--good);
+    background: var(--success);
   }
   .tab {
     display: inline-flex;
@@ -628,7 +628,7 @@
     color: var(--text-dim);
   }
   .fact.on {
-    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
     background: var(--accent-fill-faint);
     color: var(--text-strong);
   }
@@ -641,7 +641,7 @@
     opacity: 0.8;
   }
   .fact:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .soon {
@@ -660,6 +660,6 @@
     color: var(--text-strong);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

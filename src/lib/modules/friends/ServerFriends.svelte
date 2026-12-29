@@ -106,7 +106,7 @@
   <p class="dim">Loading…</p>
 {:else}
   <section class="actions">
-    <Button variant="outline" onclick={mint}>My friend code</Button>
+    <Button variant="secondary" onclick={mint}>My friend code</Button>
     <form onsubmit={(e) => { e.preventDefault(); void add(); }}>
       <input class="input" type="text" placeholder="Friend code" bind:value={friendCode} />
       <Button type="submit">Add friend</Button>
@@ -154,7 +154,7 @@
           <span class="group-name">{g.name}</span>
           <span class="dim">{g.members.length} member{g.members.length === 1 ? "" : "s"}</span>
           <span class="spacer"></span>
-          <Button variant="outline" onclick={() => invite(g.id)}>Invite</Button>
+          <Button variant="secondary" onclick={() => invite(g.id)}>Invite</Button>
           <Button variant="ghost" onclick={() => leave(g)}>Leave</Button>
         </div>
         {#if inviteCodes[g.id]}
@@ -214,7 +214,7 @@
   }
 
   .invite code {
-    color: var(--accent);
+    color: var(--primary-text);
     font-size: 14px;
   }
 

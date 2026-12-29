@@ -83,7 +83,7 @@
   }
   .more {
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   p {
     margin: 0;

@@ -20,7 +20,7 @@
   i {
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 16%, transparent), transparent);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 16%, transparent), transparent);
     transform: translateX(-100%);
     animation: sweep 1.4s ease-in-out infinite;
   }

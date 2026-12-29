@@ -182,9 +182,9 @@
     color: var(--text-strong);
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

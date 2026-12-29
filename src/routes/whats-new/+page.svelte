@@ -205,7 +205,7 @@
               {/if}
             </div>
             {#if c.href}
-              <Button variant="outline" onclick={() => goto(c.href!)}>{c.action ?? "Open"}</Button>
+              <Button variant="secondary" onclick={() => goto(c.href!)}>{c.action ?? "Open"}</Button>
             {/if}
           </div>
         {/each}
@@ -272,7 +272,7 @@
       <div class="page one">
         <div class="main">
           <div class="guide-head"><h1>You're up to date</h1><p>Nothing new since your last look.</p></div>
-          <Button variant="outline" onclick={() => goto("/settings/about")}>Earlier releases</Button>
+          <Button variant="secondary" onclick={() => goto("/settings/about")}>Earlier releases</Button>
         </div>
       </div>
     {/if}
@@ -330,7 +330,7 @@
   }
   .tabs-u button.on {
     color: var(--text);
-    border-bottom-color: var(--accent);
+    border-bottom-color: var(--primary);
     font-weight: var(--weight-semibold);
   }
   .x {
@@ -400,7 +400,7 @@
     gap: 16px;
     align-items: center;
     padding: 8px 0;
-    border-top: 1px solid color-mix(in srgb, var(--warn) 18%, var(--border));
+    border-top: 1px solid color-mix(in srgb, var(--warning) 18%, var(--border));
   }
   .feature.off {
     opacity: 0.5;
@@ -419,7 +419,7 @@
     color: var(--text-dim);
   }
   .hint.warn {
-    color: color-mix(in srgb, var(--warn) 85%, var(--text));
+    color: color-mix(in srgb, var(--warning) 85%, var(--text));
   }
   .state {
     margin: 0;
@@ -450,10 +450,10 @@
     color: var(--text-faint);
   }
   .ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .u {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .faint {
     color: var(--text-faint);

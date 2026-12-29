@@ -5,7 +5,8 @@
   // counts; older articles (not parsed) are lines with only the link.
   // Expansion is page-local (frontend rule 7), never the URL.
   import { onDestroy, onMount } from "svelte";
-  import { Button, Expand, createExpansion } from "@veelume/ui";
+  import { Button, createExpansion } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import { ExternalLink } from "lucide-svelte";
   import { openPatchNote, patchNotesStore, watchPatchNotes } from "$lib/state/patchnotes.svelte";
   import Highlights from "./Highlights.svelte";

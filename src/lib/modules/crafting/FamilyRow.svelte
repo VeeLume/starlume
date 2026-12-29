@@ -17,7 +17,7 @@
     [family.maker, family.shelf.sized ? `S${rep.size}` : "", classText(rep)].filter(Boolean).join(" · "),
   );
 
-  const DOT: Record<Readiness, string> = { good: "var(--good)", short: "var(--warn)", none: "var(--text-faint)" };
+  const DOT: Record<Readiness, string> = { good: "var(--success)", short: "var(--warning)", none: "var(--text-faint)" };
   const WORD: Record<Readiness, string> = { good: "you have enough", short: "you have too little", none: "you have none" };
   const stateOf = (m: (typeof rep.materials)[number]) => readiness(craftingStore.stock.get(m.name), m, m.minQuality);
 </script>
@@ -76,8 +76,8 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -129,7 +129,7 @@
     gap: 4px;
     font-family: var(--font-mono);
     font-size: var(--text-small);
-    color: var(--good);
+    color: var(--success-text);
   }
   .marks {
     display: inline-flex;
@@ -140,7 +140,7 @@
     color: var(--hue-teal);
   }
   .planned {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .marked {
     color: var(--hue-sand);

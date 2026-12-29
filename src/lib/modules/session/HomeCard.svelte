@@ -168,7 +168,7 @@
 
 <style>
   .hero {
-    --hue: var(--accent);
+    --hue: var(--primary);
     position: relative;
     display: flex;
     flex: 1;
@@ -185,7 +185,7 @@
     overflow: hidden;
   }
   .live {
-    --hue: var(--good);
+    --hue: var(--success);
   }
   img {
     position: absolute;
@@ -227,7 +227,7 @@
     border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--bg-sunk) 62%, transparent);
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .lead {
@@ -290,7 +290,7 @@
     color: var(--text-strong);
   }
   .facts dd.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .facts small {
     font-family: var(--font-sans);
@@ -316,7 +316,7 @@
     color: var(--text);
   }
   .ground b.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .graph {
     position: relative;
@@ -330,11 +330,11 @@
     height: 100%;
   }
   .area {
-    fill: color-mix(in srgb, var(--accent) 16%, transparent);
+    fill: color-mix(in srgb, var(--primary) 16%, transparent);
   }
   .line {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--primary);
     stroke-width: 2;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;

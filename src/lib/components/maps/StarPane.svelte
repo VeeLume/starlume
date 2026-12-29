@@ -305,7 +305,7 @@
   .kinds button:focus-visible,
   .find:focus-visible,
   .all:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .find .what {
@@ -360,7 +360,7 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .errand:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .errand .what {

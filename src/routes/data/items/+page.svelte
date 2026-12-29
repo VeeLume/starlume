@@ -8,13 +8,13 @@
   import { onMount } from "svelte";
   import {
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
     type FacetDef,
     type Fact,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { ItemDetailView, ItemRowView } from "$lib/bindings";
   import { dataStore, ensureChannel, itemDetail } from "$lib/state/data.svelte";
   import { getItemsAll } from "$lib/state/catalog.svelte";

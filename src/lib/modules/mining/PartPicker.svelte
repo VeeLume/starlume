@@ -257,7 +257,7 @@
     padding: 12px 16px 14px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border));
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg-sunk) 85%, transparent);
   }
   .ph {
@@ -383,10 +383,10 @@
     white-space: nowrap;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);

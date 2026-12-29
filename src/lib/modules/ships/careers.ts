@@ -27,12 +27,12 @@ const LOOKS: Record<string, CareerLook> = {
   Exploration: { hue: "var(--hue-sky)", icon: Compass },
   Industrial: { hue: "var(--hue-apricot)", icon: Pickaxe },
   Support: { hue: "var(--hue-teal)", icon: Wrench },
-  Competition: { hue: "var(--accent)", icon: Flag },
-  "Multi-Role": { hue: "var(--accent)", icon: Layers },
+  Competition: { hue: "var(--primary)", icon: Flag },
+  "Multi-Role": { hue: "var(--primary)", icon: Layers },
   Starter: { hue: "var(--hue-teal)", icon: Sparkles },
   Ground: { hue: "var(--hue-sand)", icon: Truck },
 };
 
 export function careerLook(career: string | null | undefined): CareerLook {
-  return (career && LOOKS[career]) || { hue: "var(--accent)", icon: Rocket };
+  return (career && LOOKS[career]) || { hue: "var(--primary)", icon: Rocket };
 }

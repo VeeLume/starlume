@@ -111,7 +111,7 @@
     color: var(--text);
   }
   .ib:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .ib:disabled {
@@ -119,7 +119,7 @@
     opacity: 0.45;
   }
   .plan.lit {
-    color: var(--accent);
+    color: var(--primary-text);
     border-color: var(--accent-line);
     background: var(--accent-fill);
   }

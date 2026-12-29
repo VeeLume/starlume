@@ -102,7 +102,7 @@
 
 <svelte:window bind:innerHeight={viewHeight} />
 
-<NowCard hue="var(--good)" chip="▲ HOW TO CRACK" version="">
+<NowCard hue="var(--success)" chip="▲ HOW TO CRACK" version="">
   {#snippet top()}
     {#if crew}
       <span class="for">for</span>
@@ -218,10 +218,10 @@
     font-weight: var(--weight-bold);
     font-size: 1.9rem;
     line-height: 1;
-    color: color-mix(in srgb, var(--good) 70%, var(--text));
+    color: color-mix(in srgb, var(--success) 70%, var(--text));
   }
   .big.warn {
-    color: color-mix(in srgb, var(--warn) 75%, var(--text));
+    color: color-mix(in srgb, var(--warning) 75%, var(--text));
   }
   .sub {
     font-weight: var(--weight-medium);
@@ -236,8 +236,8 @@
     border-radius: 9px;
     font-size: var(--text-small);
     color: var(--text-dim);
-    background: color-mix(in srgb, var(--warn) 7%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warn) 26%, transparent);
+    background: color-mix(in srgb, var(--warning) 7%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 26%, transparent);
   }
   .fix b {
     color: var(--text);
@@ -259,7 +259,7 @@
   }
   .gn {
     font-family: var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .fly {
     display: grid;

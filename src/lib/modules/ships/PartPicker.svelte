@@ -564,7 +564,7 @@
     padding: 0 6px;
     border-radius: var(--radius-chip);
     border: 1px solid var(--accent-border);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   /* The fitted part as crafted: a quiet strip under the header. */
   .ph .input {
@@ -633,7 +633,7 @@
     overflow-wrap: break-word;
   }
   .hc.on {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .nm {
     display: flex;
@@ -652,14 +652,14 @@
     font: 600 0.6rem var(--font-mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   /* Free copies in your storage (My Items): one you can fit right away. */
   .own {
     font: 600 0.6rem var(--font-mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--good);
+    color: var(--success-text);
   }
   /* Where those copies are. In a narrow name column the place gives way
    * first, then the name; the marks never do. */
@@ -688,7 +688,7 @@
     white-space: nowrap;
   }
   .v.best {
-    color: var(--good);
+    color: var(--success-text);
   }
   /* Crafted at the bar's qualities: the figure in the quality hue, its
    * change from as sold beside it. */
@@ -715,17 +715,17 @@
     color: var(--text-faint);
   }
   .imp small.good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .imp small.bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .faint {
     font-size: 0.78rem;
     color: var(--text-faint);
   }
   .err {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .pf {
     display: flex;

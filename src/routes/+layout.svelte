@@ -17,7 +17,7 @@
   import { maybeOpenGuide } from "$lib/state/guide.svelte";
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
-  import { Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
+  import { Icon, Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
   import { House, Layers, Library, Map as MapIcon, Newspaper, PackageSearch, Settings } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
@@ -243,7 +243,6 @@
       </div>
     {/snippet}
     {#snippet item({ item: nav, active, showLabels })}
-      {@const Icon = nav.icon}
       {@const count = navBadge.get(nav.path)}
       <a
         href={nav.path}
@@ -253,7 +252,7 @@
         aria-current={active ? "page" : undefined}
         title={showLabels ? undefined : nav.label}
       >
-        {#if Icon}<Icon size={16} />{/if}
+        {#if nav.icon}<Icon icon={nav.icon} />{/if}
         {#if showLabels}<span class="truncate">{nav.label}</span>{/if}
         {#if count}<span class="nav-count">{count}</span>{/if}
       </a>
@@ -346,7 +345,7 @@
     color: var(--text);
   }
   .nav-row.active {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .nav-row.icon-only {
@@ -359,7 +358,7 @@
     margin-left: auto;
     font-family: var(--font-mono);
     font-size: var(--text-small);
-    color: var(--good);
+    color: var(--success-text);
   }
   /* On the icon rail the count sits on the icon's corner. */
   .icon-only {
@@ -379,7 +378,7 @@
     justify-content: center;
     border-radius: 999px;
     background: var(--accent-fill);
-    color: var(--accent);
+    color: var(--primary-text);
     font-size: 0.8rem;
     font-weight: 700;
   }

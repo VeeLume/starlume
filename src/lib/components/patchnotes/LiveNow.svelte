@@ -54,7 +54,7 @@
       </div>
     {/if}
     {#snippet action()}
-      <Button variant="outline" onclick={() => void openPatchNote(live.article_url)}>
+      <Button variant="secondary" onclick={() => void openPatchNote(live.article_url)}>
         Read on RSI <ExternalLink size={14} />
       </Button>
     {/snippet}

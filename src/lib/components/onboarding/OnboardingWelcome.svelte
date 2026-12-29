@@ -114,13 +114,13 @@
     word-break: break-all;
   }
   .mark.ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .mark.faint {
     color: var(--text-faint);
   }
   .mark.busy {
-    color: var(--accent);
+    color: var(--primary-text);
     display: inline-block;
     animation: spin 1.6s linear infinite;
   }

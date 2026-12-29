@@ -188,10 +188,10 @@
     font-size: 0.78rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .crew {
     display: flex;
@@ -224,7 +224,7 @@
     cursor: pointer;
   }
   .x:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
     border-color: var(--danger-border);
   }
   .bring {
@@ -248,13 +248,13 @@
     cursor: pointer;
   }
   .bn:hover {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .bn b {
     font-family: var(--font-mono);
     color: var(--text-dim);
   }
   .bn b.good {
-    color: var(--good);
+    color: var(--success-text);
   }
 </style>

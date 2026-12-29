@@ -95,7 +95,7 @@
     height: 6px;
     flex: none;
     border-radius: var(--radius-pill);
-    background: var(--accent);
+    background: var(--primary);
   }
   .where {
     font-size: var(--text-small);
@@ -127,7 +127,7 @@
     border-radius: var(--radius-chip);
   }
   .open:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   h3 {
     margin: 0;

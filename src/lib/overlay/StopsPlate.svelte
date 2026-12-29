@@ -58,7 +58,7 @@
     font-weight: 500;
   }
   b.best {
-    color: var(--accent);
+    color: var(--primary-text);
     font-weight: 600;
   }
   .f-nose {

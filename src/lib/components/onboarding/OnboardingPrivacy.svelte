@@ -67,7 +67,7 @@
           {#if verified}
             <span class="status-pill good"><i></i>Verified</span>
           {:else}
-            <Button variant="outline" onclick={verify} disabled={offline || verifying}>
+            <Button variant="secondary" onclick={verify} disabled={offline || verifying}>
               {verifying ? "Verifying…" : "Verify"}
             </Button>
           {/if}
@@ -130,7 +130,7 @@
   .group {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid color-mix(in srgb, var(--warn) 18%, var(--border));
+    border-top: 1px solid color-mix(in srgb, var(--warning) 18%, var(--border));
   }
   .mod {
     margin: 0;
@@ -162,7 +162,7 @@
     color: var(--text-dim);
   }
   .hint.warn {
-    color: color-mix(in srgb, var(--warn) 85%, var(--text));
+    color: color-mix(in srgb, var(--warning) 85%, var(--text));
   }
   .state {
     margin: 0;

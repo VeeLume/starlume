@@ -73,8 +73,8 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -105,7 +105,7 @@
     color: color-mix(in srgb, var(--text-faint) 45%, transparent);
   }
   .piece.own {
-    color: var(--good);
+    color: var(--success-text);
   }
   .n {
     margin-left: 6px;
@@ -120,14 +120,14 @@
     gap: 4px;
     font-family: var(--font-mono);
     font-size: var(--text-small);
-    color: var(--good);
+    color: var(--success-text);
   }
   .marks {
     display: inline-flex;
     gap: 6px;
   }
   .planned {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .marked {
     color: var(--hue-sand);

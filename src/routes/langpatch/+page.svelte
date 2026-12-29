@@ -166,7 +166,7 @@
             {#if install.selected}
               <div class="acts">
                 <Button
-                  variant={install.state === "foreign" ? "primary" : "outline"}
+                  variant={install.state === "foreign" ? "primary" : "secondary"}
                   disabled={langpatchStore.busy}
                   onclick={() => applyLangpatch(install.channel_key)}
                   title={install.state === "foreign" ? "Patch it with your settings again" : undefined}
@@ -228,7 +228,7 @@
             bind:value={packInput}
           />
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={langpatchStore.busy}
             onclick={() => mutate((u) => (u.language_pack = packInput.trim() || null))}
           >
@@ -401,7 +401,7 @@
     color: var(--text-strong);
   }
   .why b.warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .acts {
     display: flex;
@@ -429,11 +429,11 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .pitem:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .pitem.sel {
-    background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    background: color-mix(in srgb, var(--primary) 10%, var(--bg-raised));
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   }
   .pitem :global(svg) {
     color: var(--text-faint);
@@ -501,7 +501,7 @@
     margin-left: 8px;
     font-size: var(--text-small);
     font-weight: var(--weight-normal);
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .detail.off .opts {
     opacity: 0.55;

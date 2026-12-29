@@ -203,7 +203,7 @@
     transition: border-color var(--transition-fast);
   }
   .field.focus {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .anchor {
     position: relative;
@@ -338,11 +338,11 @@
     color: var(--text);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row.cur {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row.off {

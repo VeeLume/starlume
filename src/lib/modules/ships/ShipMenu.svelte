@@ -255,7 +255,7 @@
   }
   .hull.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .hull.pic {
     justify-content: flex-start;
