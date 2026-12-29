@@ -7,6 +7,7 @@ const flying = (fuel: number, range: number, left?: number): Voyage => ({
   system: "One",
   node: null,
   pos: null,
+  course: null,
   fuel,
   range,
   jump: left === undefined ? null : { from: null, to: null, goal: null, start: null, end: null, all: 50, left, arrival: null },

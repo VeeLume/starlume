@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aroundBody, facing, turner, type View } from "./camera";
 import { atlas, node } from "./fixture";
-import { between, clock, far, flightIn, onGround, stepped, trailOf, turn, waysOf, type Flight } from "./flight";
+import { between, clock, clocks, far, flightIn, onGround, stepped, trailOf, turn, waysOf, type Flight } from "./flight";
 import { sceneOf } from "./scene";
 import { len, sub, type Vec } from "./vec";
 
@@ -95,6 +95,7 @@ describe("in words", () => {
   it("says how far, how long and which way", () => {
     expect([far(42), far(640), far(12_340), far(250_000)]).toEqual(["40 m", "640 m", "12.3 km", "250 km"]);
     expect([clock(8), clock(95), clock(3725)]).toEqual(["0:08", "1:35", "1:02:05"]);
+    expect([clocks([95, 95.2]), clocks([134, 153])]).toEqual(["1:35", "2:14 to 2:33"]);
     expect([turn(0.4), turn(-32.2), turn(178)]).toEqual(["Straight on", "32° left", "178° right"]);
   });
   it("flies over the ground to outposts and cities only", () => {
