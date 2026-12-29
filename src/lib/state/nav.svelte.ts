@@ -25,7 +25,6 @@ let _pace = 0;
 /** The way flown that ended last: the trail has one more then. */
 let _ended = $state(0);
 let _pad = $state<string | null>(null);
-let _drive = $state<string | null>(null);
 let _course = $state.raw<CourseView | null>(null);
 
 export const navStore = {
@@ -62,10 +61,6 @@ export const navStore = {
   get pad() {
     return _pad;
   },
-  /** The quantum drive it has fitted; `null`: not known yet, or crafted. */
-  get drive() {
-    return _drive;
-  },
   /** The course that is set, until its jump begins. */
   get course() {
     return _course;
@@ -96,7 +91,6 @@ async function read(): Promise<void> {
   if (JSON.stringify(v.way) !== JSON.stringify(_way)) _way = v.way;
   _missed = v.missed;
   _pad = v.pad;
-  _drive = v.drive;
   if (JSON.stringify(v.course) !== JSON.stringify(_course)) _course = v.course;
   const now = performance.now();
   const [was, jump] = [_space?.jump, v.space.jump];

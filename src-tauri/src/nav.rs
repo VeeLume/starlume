@@ -637,8 +637,6 @@ pub struct NavView {
     pub space: InSpace,
     /// The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
     pub pad: Option<String>,
-    /// The quantum drive it has fitted; `None`: not known yet, or crafted.
-    pub drive: Option<String>,
     /// The course that is set, until the jump begins.
     pub course: Option<CourseView>,
 }
@@ -668,7 +666,6 @@ pub(crate) fn nav_state(track: u32, have: u32) -> NavView {
             missed: t.miss().map(|m| m.off),
             space: nav.space.state(),
             pad: nav.pads.get(nav.space.ship()).cloned(),
-            drive: (nav.drives.drive(nav.space.ship())).and_then(|d| d.name.clone()),
             course: nav.course(),
         }
     })

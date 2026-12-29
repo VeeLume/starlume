@@ -13,7 +13,6 @@
   let {
     atlas,
     voyage,
-    drive,
     next,
     loading,
     sel,
@@ -22,8 +21,6 @@
   }: {
     atlas: Atlas;
     voyage: Voyage | null;
-    /** The name of its quantum drive, once that is known. */
-    drive: string | null;
     /** The nearest places with something to do. */
     next: NextStop[];
     /** The plans are still being worked out. */
@@ -95,7 +92,7 @@
   </div>
   {/if}
   <div class="cell range" class:low={low !== null}>
-    <span>{low === null ? (drive ? `Range with ${drive}` : "Range") : low ? `${low} ${low === 1 ? "station" : "stations"} in range` : "No station in range"}<span>{fuel === null ? "" : `${Math.round(fuel * 100)}%`}</span></span>
+    <span>{low === null ? "Range" : low ? `${low} ${low === 1 ? "station" : "stations"} in range` : "No station in range"}<span>{fuel === null ? "" : `${Math.round(fuel * 100)}%`}</span></span>
     <b>{range === null ? "–" : far(range)}</b>
     <div class="gauge" aria-hidden="true"><i class="now" style="width: {(fuel ?? 0) * 100}%"></i><i style="width: {(after ?? 0) * 100}%"></i></div>
   </div>

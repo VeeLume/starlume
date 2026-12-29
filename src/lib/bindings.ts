@@ -4655,10 +4655,6 @@ space: InSpace;
  */
 pad: string | null; 
 /**
- * The quantum drive it has fitted; `None`: not known yet, or crafted.
- */
-drive: string | null; 
-/**
  * The course that is set, until the jump begins.
  */
 course: CourseView | null }

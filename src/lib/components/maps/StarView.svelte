@@ -501,7 +501,7 @@
   {/if}
 </div>
 {#if settingsStore.current?.telemetry_enabled}
-  <VoyageStrip {atlas} {voyage} drive={navStore.drive} {next} loading={plansStore.loading} {sel} low={low ? reached.length : null} onshow={(n) => pick(n, null)} />
+  <VoyageStrip {atlas} {voyage} {next} loading={plansStore.loading} {sel} low={low ? reached.length : null} onshow={(n) => pick(n, null)} />
 {/if}
 
 <style>
