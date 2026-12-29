@@ -61,6 +61,9 @@
       </Settings.Row>
     </Settings.Section>
 
+    <!-- The kit's own choices: kept on this device, at work at once. -->
+    <Settings.Accessibility />
+
     {#if error}
       <p class="text-sm text-destructive">{error}</p>
     {/if}
