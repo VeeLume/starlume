@@ -6,6 +6,8 @@
   // from RSI. Everything opens on RSI in the browser, videos on YouTube
   // once the refresh looked up which one they embed. Times are when
   // Starlume first saw the item (estimated from its age on the first fill).
+  import { type Tone } from "@veelume/ui";
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { Play } from "lucide-svelte";
@@ -26,9 +28,9 @@
 
   // Comm-link channels in the category hues (app.css): the two that carry
   // most posts; the rest stay neutral.
-  const CHANNEL_HUES: Record<string, string> = {
-    transmission: "var(--hue-sand)",
-    engineering: "var(--hue-teal)",
+  const CHANNEL_TONES: Record<string, Tone> = {
+    transmission: "hue-sand",
+    engineering: "hue-teal",
   };
   const channelName = (slug: string | null) =>
     slug ? slug.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()) : null;
@@ -45,9 +47,10 @@
 </script>
 
 {#snippet chips(c: CommLinkView)}
-  {#if c.kind === "video"}<span class="hue-chip" style:--hue="var(--hue-video)">Video</span>{/if}
-  {#if channelName(c.channel)}
-    <span class="hue-chip" style:--hue={CHANNEL_HUES[c.channel ?? ""]}>{channelName(c.channel)}</span>
+  {#if c.kind === "video"}<Pill label="Video" tone="hue-video" />{/if}
+  {@const name = channelName(c.channel)}
+  {#if name}
+    <Pill label={name} tone={CHANNEL_TONES[c.channel ?? ""]} />
   {/if}
 {/snippet}
 
@@ -56,7 +59,7 @@
 
 {#if featured}
   <div class="commlinks">
-    <button type="button" class="featured" title={openTitle(featured)} onclick={() => open(featured)}>
+    <button type="button" class="featured" data-tip={openTitle(featured)} onclick={() => open(featured)}>
       <div class="media">
         {#if src(featured)}<img src={src(featured)} alt="" />{/if}
         {#if featured.kind === "video"}<span class="play"><Play size={20} /></span>{/if}
@@ -71,7 +74,7 @@
     {#if cards.length}
       <div class="cards">
         {#each cards as c (c.id)}
-          <button type="button" class="card" title={openTitle(c)} onclick={() => open(c)}>
+          <button type="button" class="card" data-tip={openTitle(c)} onclick={() => open(c)}>
             <div class="media">
               {#if src(c)}<img src={src(c)} alt="" />{/if}
               {#if c.kind === "video"}<span class="play small"><Play size={14} /></span>{/if}
@@ -86,7 +89,7 @@
     {#if rows.length}
       <div class="rows">
         {#each rows as c (c.id)}
-          <button type="button" class="row" title={openTitle(c)} onclick={() => open(c)}>
+          <button type="button" class="row" data-tip={openTitle(c)} onclick={() => open(c)}>
             <span class="thumb">{#if src(c)}<img src={src(c)} alt="" />{/if}</span>
             <span class="row-text">
               <span class="row-title">{c.title}</span>

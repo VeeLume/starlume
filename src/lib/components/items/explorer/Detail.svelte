@@ -3,6 +3,7 @@
   // beside the cards while something is picked (design pass). Sections fill
   // in as the game data grows; a material gets its own read
   // (ResourceDetail).
+  import { Button } from "@veelume/ui";
   import { Dot, Paperclip } from "lucide-svelte";
   import { kitOf } from "../model/classify";
   import { avgIngredientQuality, statDeltas } from "../model/crafted";
@@ -22,7 +23,7 @@
   import Delta from "./Delta.svelte";
   import Quality from "./Quality.svelte";
   import ResourceDetail from "./ResourceDetail.svelte";
-  import Tag from "./Tag.svelte";
+  import Pill from "$lib/components/Pill.svelte";
   import { fmtN, nodeIcon, rentalEnd, SOURCE } from "./ui";
   import { categoryOf } from "../model/classify";
   import { untrack } from "svelte";
@@ -133,10 +134,10 @@
   </div>
   {#if item}
     <div class="tags">
-      {#if item.item.fitted && container(item)?.type === "ship"}<Tag label="fitted" />{/if}
-      {#if item.item.ownership === "rented"}<Tag label="rented" tone="warning" />{/if}
-      {#if item.item.ownership === "bricked"}<Tag label="bricked" tone="destructive" />{/if}
-      {#if item.item.ammo != null}<Tag label={`${item.item.ammo} rds`} />{/if}
+      {#if item.item.fitted && container(item)?.type === "ship"}<Pill label="fitted" />{/if}
+      {#if item.item.ownership === "rented"}<Pill label="rented" tone="warning" />{/if}
+      {#if item.item.ownership === "bricked"}<Pill label="bricked" tone="destructive" />{/if}
+      {#if item.item.ammo != null}<Pill label={`${item.item.ammo} rds`} />{/if}
     </div>
   {/if}
 
@@ -159,12 +160,9 @@
       {/if}
     </dl>
     {#if shipsOn && copy}
-      <button
-        type="button"
-        class="btn jump"
-        disabled={!inShips}
-        title={inShips ? "Plan a loadout from this ship's saved one" : "Not a ship the Ships page lists"}
-        onclick={openInShips}>Open in Ships<ArrowUpRight size={14} /></button
+      <!-- The tip sits around it: a disabled button takes no pointer. -->
+      <span class="jump" data-tip={inShips ? "Plan a loadout from this ship's saved one" : "Not a ship the Ships page lists"}
+        ><Button variant="secondary" class="w-full" disabled={!inShips} onclick={openInShips}>Open in Ships<ArrowUpRight size={14} /></Button></span
       >
     {/if}
   {/if}
@@ -201,7 +199,7 @@
         <span class="slot">{k.slot}</span>
         <span class="att-name" class:added={k.state === "added"}>{k.part.item.kind.name}</span>
         {#if k.part.item.ammo != null}<span class="num dim">{k.part.item.ammo} rds</span>{/if}
-        {#if k.state === "stock"}<span class="dim">stock</span>{:else if k.state === "added"}<Tag label="added" tone="primary" />{/if}
+        {#if k.state === "stock"}<span class="dim">stock</span>{:else if k.state === "added"}<Pill label="added" tone="primary" />{/if}
       </div>
     {/each}
     {#each attached as a (a.id)}
@@ -280,11 +278,7 @@
     text-align: right;
   }
   .jump {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    width: 100%;
+    display: block;
     margin-top: 10px;
   }
   .deltas {

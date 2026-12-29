@@ -10,6 +10,7 @@
   // itself), or "Running" while the game runs; an install whose build the
   // launcher's library has moved past gets an "Update in launcher" pill.
   // Reads stores only; fetches nothing itself.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { Button } from "@veelume/ui";
@@ -22,7 +23,7 @@
   import { installStatuses } from "$lib/home/installStatus";
   import { openPatchNote, patchNotesStore, watchPatchNotes } from "$lib/state/patchnotes.svelte";
   import { installChangelist, installVersion, upToDate, type UpToDate } from "$lib/home/version";
-  import { channelHue } from "$lib/channels";
+  import { channelHue, channelTone } from "$lib/channels";
 
   const installs = $derived(scStore.status?.installs ?? []);
   const decorations = $derived(installStatuses(settingsStore.current?.enabled_modules ?? []));
@@ -97,7 +98,7 @@
       {@const work = activityFor("data-load", row.key)}
       <div class="install" class:primary={i === 0} style:--hue={channelHue(row.key)}>
         <div class="line">
-          <span class="hue-chip">{row.channel}</span>
+          <Pill label={row.channel} tone={channelTone(row.key)} />
           <span class="version">{row.version}</span>
           {#if row.key === "live" && latest?.name && row.patch !== "behind"}
             <span class="name">{latest.name}</span>
@@ -105,23 +106,22 @@
         </div>
         <div class="pills">
           {#if work}
-            <span class="status-pill busy"><i></i>{activityLabel(work)}</span>
+            <Pill label={activityLabel(work)} tone="primary" />
           {:else if row.ready != null}
-            <span class="status-pill" class:good={row.ready}><i></i>{row.ready ? "Game data ready" : "Game data not prepared yet"}</span>
+            <Pill label={row.ready ? "Game data ready" : "Game data not prepared yet"} tone={row.ready ? "success" : "neutral"} />
           {/if}
           <!-- The launcher knows of newer builds; the notes only of versions. -->
           {#if row.patch && !(row.patch === "current" && updateNeeded(row.key, row.label))}
-            <span
-              class="status-pill"
-              class:good={row.patch === "current"}
-              class:warn={row.patch === "behind"}><i></i>{patchText(row.patch)}</span
-            >
+            <Pill
+              label={patchText(row.patch)}
+              tone={row.patch === "current" ? "success" : row.patch === "behind" ? "warning" : "neutral"}
+            />
           {/if}
           {#each decorations as d (d.key)}
             {#if d.component}<d.component channelKey={row.key} />{/if}
           {/each}
           {#if updateNeeded(row.key, row.label)}
-            <span class="status-pill warn" title="The launcher has a newer build for this channel"><i></i>Update in launcher</span>
+            <Pill label="Update in launcher" tone="warning" tip="The launcher has a newer build for this channel" />
           {/if}
           {#if row.build}<span class="build">build {row.build}</span>{/if}
         </div>
@@ -135,7 +135,7 @@
     {#if launcherStore.status?.launcher_found || latest}
       <div class="footer">
         {#if launcherStore.status?.game_running}
-          <span class="status-pill good"><i></i>Star Citizen is running</span>
+          <Pill label="Star Citizen is running" tone="success" />
         {:else if launcherStore.status?.launcher_found}
           <Button onclick={launch} title="Start the RSI launcher (or bring it forward), then press Play there">
             <Play size={14} /> Open launcher

@@ -8,6 +8,7 @@
   // For now a crew loadout is a static copy you keep yourself. With a
   // backend it becomes a friend's shared loadout, kept in sync and read-only
   // here.
+  import { Button } from "@veelume/ui";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, SavedLoadoutView } from "$lib/bindings";
   import Monogram from "$lib/components/Monogram.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
@@ -196,7 +197,7 @@
         <p class="label">Crew</p>
         <small class="faint">what each adds beside your {shipName}</small>
         <span class="grow"></span>
-        <button type="button" class="btn" onclick={startNew}>+ Crew mate</button>
+        <Button variant="secondary" onclick={startNew}>+ Crew mate</Button>
       </div>
       <small class="faint sub">{rock ? `on the calculator's rock: ${rock}` : "scan or roll a rock to measure them"}</small>
       {#each crew as s (s.id)}
@@ -254,18 +255,16 @@
         {#if error}<p class="error">{error}</p>{/if}
         {#snippet action()}
           {#if isNew}
-            <button type="button" class="btn subtle" onclick={() => (selected = "")}>Cancel</button>
-            <button type="button" class="btn primary" disabled={!draftName.trim() || !draft.length} onclick={() => void save(null, draftName)}
-              >Save</button
-            >
+            <Button variant="ghost" onclick={() => (selected = "")}>Cancel</Button>
+            <Button disabled={!draftName.trim() || !draft.length} onclick={() => void save(null, draftName)}>Save</Button>
           {:else if sel}
-            <button type="button" class="btn subtle danger" onclick={() => void remove()}>Delete</button>
-            <button type="button" class="btn" onclick={() => void duplicate()}>Duplicate</button>
+            <Button variant="ghost" class="text-destructive! hover:text-destructive!" onclick={() => void remove()}>Delete</Button>
+            <Button variant="secondary" onclick={() => void duplicate()}>Duplicate</Button>
             <span class="grow"></span>
             {#if aboard.has(sel.id)}
-              <button type="button" class="btn" onclick={() => sel.owner && void removeSupport(sel.id, sel.owner)}>Take off the rock</button>
+              <Button variant="secondary" onclick={() => sel.owner && void removeSupport(sel.id, sel.owner)}>Take off the rock</Button>
             {:else}
-              <button type="button" class="btn primary" onclick={() => void addSupport(sel.id)}>Bring along</button>
+              <Button onclick={() => void addSupport(sel.id)}>Bring along</Button>
             {/if}
           {/if}
         {/snippet}
@@ -311,9 +310,6 @@
   }
   .gh small {
     font-size: 0.78rem;
-  }
-  .gh .btn {
-    padding: 3px 10px;
   }
   .grow {
     flex: 1;
@@ -445,9 +441,6 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--warning-text);
-  }
-  .danger {
-    color: var(--destructive-text);
   }
   .error {
     margin: 0;

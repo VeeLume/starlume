@@ -53,7 +53,7 @@
     {:else}
       <div class="line" class:best={best && i === 0}>
         <span class="main">
-          {#if l.href}<a href={l.href} title={l.main}>{l.main}</a>{:else}<span title={l.main}>{l.main}</span>{/if}
+          {#if l.href}<a href={l.href} data-tip={l.main}>{l.main}</a>{:else}<span data-tip={l.main}>{l.main}</span>{/if}
           {#if l.under}<small>{l.under}</small>{/if}
         </span>
         {#if l.go}

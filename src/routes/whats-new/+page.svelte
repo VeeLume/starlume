@@ -9,10 +9,11 @@
   //
   // `?v=0.2.0` shows one release's changes from Settings → About, without
   // module pages and without marking anything.
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { Button, Settings, Switch, Wizard, type WizardHeaderProps, type WizardStep } from "@veelume/ui";
+  import { Tag, Button, Settings, Switch, Wizard, type WizardHeaderProps, type WizardStep } from "@veelume/ui";
   import { X } from "lucide-svelte";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import type { ModuleDescriptor } from "$lib/modules/types";
@@ -114,7 +115,7 @@
   {@const on = isOn(m.id)}
   <div class="page">
     <div class="main">
-      <span class="hue-chip" style:--hue="var(--hue-teal)">New module</span>
+      <Pill class="self-start" label="New module" tone="hue-teal" />
       <div class="guide-head">
         <h1>{m.name}</h1>
         <p>{m.description}</p>
@@ -138,7 +139,7 @@
             <div class="feature" class:off={!settings?.online_enabled}>
               <div>
                 <b>{f?.name ?? u.feature}</b>
-                <span class="tag">{u.required ? "needed" : "optional"}</span>
+                <Tag class="ml-1.5" label={u.required ? "needed" : "optional"} />
                 {#if f}<span class="hint">{f.description}</span>{/if}
                 {#if u.required && !allowed(u.feature)}
                   <span class="hint warn">{m.name} stays empty without it.</span>
@@ -251,7 +252,7 @@
     {#if skip}
       <Button variant="ghost" onclick={skip}>Later</Button>
     {:else}
-      <button class="x" title="Close" onclick={() => goto("/settings/about")}><X size={16} /></button>
+      <button class="x" data-tip="Close" aria-label="Close" onclick={() => goto("/settings/about")}><X size={16} /></button>
     {/if}
   </header>
 {/snippet}
@@ -364,9 +365,6 @@
     min-width: 0;
     max-width: 680px;
   }
-  .main > .hue-chip {
-    align-self: flex-start;
-  }
   .turn {
     display: flex;
     align-items: center;
@@ -407,11 +405,6 @@
   }
   .feature b {
     font-weight: var(--weight-medium);
-  }
-  .tag {
-    margin-left: 6px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
   }
   .hint {
     display: block;

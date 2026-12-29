@@ -163,7 +163,7 @@
           <span class="under">
             <span>{tile.under}</span>
             {#if tile.change}
-              <span class="change" title="Against the same time before">
+              <span class="change" data-tip="Against the same time before">
                 {tile.change.up ? "▲" : "▼"} {tile.change.text}
               </span>
             {/if}

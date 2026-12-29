@@ -4,7 +4,7 @@
   // are made from the player's own game files. Which one shows is in the
   // address, and so is where one is on it.
   import { onMount, untrack } from "svelte";
-  import { Loading } from "@veelume/ui";
+  import { Button, Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import FloorView from "$lib/components/maps/FloorView.svelte";
@@ -97,7 +97,7 @@
         <div class="empty">
           {#if mapStore.atlasError}
             <p class="error">{mapStore.atlasError}</p>
-            <button type="button" class="btn" onclick={refresh}>Try again</button>
+            <Button variant="secondary" onclick={refresh}>Try again</Button>
           {:else}
             <Loading label="Reading the star map" />
           {/if}
@@ -147,10 +147,6 @@
     align-items: center;
     gap: 12px;
     min-height: 40px;
-  }
-  .page :global(.line .input) {
-    flex: none;
-    width: 280px;
   }
   .page > :global(.chips) {
     display: flex;

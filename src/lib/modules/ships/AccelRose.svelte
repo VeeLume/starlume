@@ -43,9 +43,9 @@
     {#each AXES as [k, label], i (k)}
       <span class="k" class:on={on === i} onmouseenter={() => (on = i)} onmouseleave={() => (on = null)} role="presentation"
         >{label}</span
-      ><span class="v" title={normal?.[k] ? undefined : "Not known"}>{shown(normal?.[k] ?? 0)}</span><span
+      ><span class="v" data-tip={normal?.[k] ? undefined : "Not known"}>{shown(normal?.[k] ?? 0)}</span><span
         class="v"
-        title={boosted?.[k] ? undefined : "Not known"}>{shown(boosted?.[k] ?? 0)}</span
+        data-tip={boosted?.[k] ? undefined : "Not known"}>{shown(boosted?.[k] ?? 0)}</span
       >
     {/each}
   </div>

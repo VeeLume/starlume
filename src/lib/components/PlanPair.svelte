@@ -74,10 +74,10 @@
 
 {#if on}
   <span class="pair" class:small>
-    <button type="button" class="ib plan" class:lit={planned} disabled={off} title={planTip} aria-label={planTip} aria-pressed={planned} onclick={onPlan}>
+    <button type="button" class="ib plan" class:lit={planned} disabled={off} data-tip={planTip} aria-label={planTip} aria-pressed={planned} onclick={onPlan}>
       <Target size={small ? 14 : 15} />
     </button>
-    <button type="button" class="ib mark" class:lit={marked} disabled={off || !!markOff} title={markTip} aria-label={markTip} aria-pressed={marked} onclick={onMark}>
+    <button type="button" class="ib mark" class:lit={marked} disabled={off || !!markOff} data-tip={markTip} aria-label={markTip} aria-pressed={marked} onclick={onMark}>
       <Bookmark size={small ? 14 : 15} fill={marked ? "currentColor" : "none"} />
     </button>
   </span>

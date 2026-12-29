@@ -9,7 +9,7 @@
   // switch says where the rock is: the distance drifts differently on a
   // surface (the ship hovers) and in space (the rock turns), and the
   // simulated cracks include that drift.
-  import { Segmented } from "@veelume/ui";
+  import { Button, Segmented } from "@veelume/ui";
   import type { YourSetupView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
   import { miningStore, setDistance, setSurface } from "$lib/state/mining.svelte";
@@ -130,7 +130,7 @@
       <p class="say"><b class={wn.tone}>{wn.head}</b> {wn.text}</p>
     {/each}
     {#if back && offBand}
-      <div><button type="button" class="btn" onclick={() => void setDistance(back.bestM)}>Sit at {m(back.bestM)}</button></div>
+      <div><Button variant="secondary" onclick={() => void setDistance(back.bestM)}>Sit at {m(back.bestM)}</Button></div>
     {/if}
   </NowCard>
 {/if}

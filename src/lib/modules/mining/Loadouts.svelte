@@ -17,7 +17,7 @@
   // try-outs. The rows are the comparison: name, scores and comfort zone on
   // one line each, the parts in the sheet.
   import { untrack } from "svelte";
-  import { Segmented, Select, type SelectOption } from "@veelume/ui";
+  import { Button, Segmented, Select, type SelectOption } from "@veelume/ui";
   import { ArrowDown } from "lucide-svelte";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, SavedLoadoutView } from "$lib/bindings";
   import Monogram from "$lib/components/Monogram.svelte";
@@ -476,7 +476,7 @@
           {#if all}<Select label="System" options={systemOptions} value={miningUi.measureSys} onchange={(v) => (miningUi.measureSys = v)} />{/if}
         </span>
         <span class="grow"></span>
-        <button type="button" class="btn" onclick={startNew}>+ Loadout</button>
+        <Button variant="secondary" onclick={startNew}>+ Loadout</Button>
       </div>
       {#if all}
         <div class="arow h">
@@ -488,11 +488,11 @@
               class="hh sort"
               class:on={sortBy === k}
               aria-pressed={sortBy === k}
-              title="{hint} · sort by it"
+              data-tip="{hint} · sort by it"
               onclick={() => (sortBy = k)}>{label}<ArrowDown size={11} strokeWidth={2.25} /></button
             >
           {/each}
-          <span class="hh zh" title="Comfort zone: every rock you'd meet by mass, coloured by the class it has">
+          <span class="hh zh" data-tip="Comfort zone: every rock you'd meet by mass, coloured by the class it has">
             {#each MASS_SCALE.ticks as [m, l] (m)}<span style:left="{massAt(m)}%">{l}</span>{/each}
           </span>
         </div>
@@ -563,9 +563,7 @@
             <div class="th">
               <p class="label">Tried this session</p>
               <span class="grow"></span>
-              {#if partsChanged}<button type="button" class="btn subtle" onclick={keep}
-                  >{miningUi.kept.includes(keyOf($state.snapshot(draft) as LaserInputView[])) ? "★ kept" : "☆ keep"}</button
-                >{/if}
+              {#if partsChanged}<Button variant="ghost" onclick={keep}>{miningUi.kept.includes(keyOf($state.snapshot(draft) as LaserInputView[])) ? "★ kept" : "☆ keep"}</Button>{/if}
             </div>
             {#each [sel?.loadout.lasers ?? [], ...tries] as t, k (k)}
               {@const tm = measure(t)}
@@ -581,16 +579,16 @@
         {#if error}<p class="error">{error}</p>{/if}
         {#snippet action()}
           {#if isNew}
-            <button type="button" class="btn subtle" onclick={() => (selected = "")}>Cancel</button>
-            <button type="button" class="btn primary" disabled={!draftName.trim() || !draft.length} onclick={() => void save(null, draftName)}>Save</button>
+            <Button variant="ghost" onclick={() => (selected = "")}>Cancel</Button>
+            <Button disabled={!draftName.trim() || !draft.length} onclick={() => void save(null, draftName)}>Save</Button>
           {:else if sel}
-            <button type="button" class="btn subtle danger" onclick={() => void remove()}>Delete</button>
-            <button type="button" class="btn" onclick={() => void duplicate()}>Duplicate</button>
+            <Button variant="ghost" class="text-destructive! hover:text-destructive!" onclick={() => void remove()}>Delete</Button>
+            <Button variant="secondary" onclick={() => void duplicate()}>Duplicate</Button>
             <span class="grow"></span>
             {#if onCalc(sel)}
-              <button type="button" class="btn" onclick={() => (miningUi.view = "calc")}>Open the calculator</button>
+              <Button variant="secondary" onclick={() => (miningUi.view = "calc")}>Open the calculator</Button>
             {:else}
-              <button type="button" class="btn primary" onclick={() => void useLoadout(sel.id)}>Use on the calculator</button>
+              <Button onclick={() => void useLoadout(sel.id)}>Use on the calculator</Button>
             {/if}
           {/if}
         {/snippet}
@@ -636,9 +634,6 @@
   }
   .gh small {
     font-size: 0.78rem;
-  }
-  .gh .btn {
-    padding: 3px 10px;
   }
   .grow {
     flex: 1;
@@ -1044,9 +1039,6 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--warning-text);
-  }
-  .danger {
-    color: var(--destructive-text);
   }
   .error {
     margin: 0;

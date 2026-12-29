@@ -20,7 +20,7 @@
 </script>
 
 <div class="ctl" data-panel style="right: {right}px">
-  <button type="button" title={whole} aria-label={whole} onclick={onwhole}>
+  <button type="button" data-tip={whole} aria-label={whole} onclick={onwhole}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
   </button>
   {@render children?.()}

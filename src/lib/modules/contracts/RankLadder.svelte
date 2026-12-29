@@ -58,7 +58,7 @@
           class="cell pick"
           class:picked={i === picked}
           style:--p={fill(i)}
-          title="Pick {name} to plan"
+          data-tip="Pick {name} to plan"
           onclick={() => onpick(i)}
         >
           <i></i><span>{name}</span><small>{counts ? counts[i] : fmt(ladder.reps[i])}</small>

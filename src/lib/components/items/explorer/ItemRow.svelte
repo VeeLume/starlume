@@ -8,7 +8,7 @@
   import { variantsText, type ModelRow } from "../model/rows";
   import Delta from "./Delta.svelte";
   import Quality from "./Quality.svelte";
-  import Tag from "./Tag.svelte";
+  import Pill from "$lib/components/Pill.svelte";
   import Weight from "./Weight.svelte";
   import { CATEGORY_ICON, fmtN } from "./ui";
 
@@ -51,8 +51,8 @@
       <span class="name">{row.label}</span>
       {#if row.n > 1}<span class="n">×{fmtN(row.n)}</span>{/if}
       {#if category === "Armour"}<Weight weight={weightOf(n)} />{/if}
-      {#if bricked}<Tag label="bricked" tone="destructive" />{/if}
-      {#if rented}<Tag label="rented" tone="warning" />{/if}
+      {#if bricked}<Pill label="bricked" tone="destructive" />{/if}
+      {#if rented}<Pill label="rented" tone="warning" />{/if}
     </span>
     {#if row.cared}
       <span class="detail">
@@ -61,10 +61,10 @@
         {#if parts.length}<span class="parts">{parts.join(" · ")}</span>{/if}
       </span>
     {:else if words}
-      <span class="variants" title={words}>{words}</span>
+      <span class="variants" data-tip={words}>{words}</span>
     {/if}
   </span>
-  {#if where}<span class="where" title={where}>{where}</span>{/if}
+  {#if where}<span class="where" data-tip={where}>{where}</span>{/if}
 </button>
 
 <style>

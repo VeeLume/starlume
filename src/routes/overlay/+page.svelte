@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Slider } from "@veelume/ui/lab";
   // The Overlay page (decision 01a21715, board OverlayPage on the Starlume
   // Design canvas): the overlay over the game as a feature of its own, like
   // Discord. Its switch and how it behaves beside other windows; a tab per
@@ -7,7 +8,7 @@
   // navigation layer's one, the thirst and hunger chips, the "No air" sign and the stopping distances. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
-  import { Segmented, Settings, Switch } from "@veelume/ui";
+  import { Button, Segmented, Settings, Switch } from "@veelume/ui";
   import { goto } from "$app/navigation";
   import { commands, type OverlayDebugMode, type NoAirSettings, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
@@ -142,12 +143,8 @@
 </script>
 
 {#snippet volume(value: number, set: (volume: number) => void, test: () => void)}
-  <label class="volume">
-    <span>Volume</span>
-    <input type="range" min="10" max="100" step="5" {value} onchange={(e) => set(e.currentTarget.valueAsNumber)} />
-    <output>{value} %</output>
-  </label>
-  <button class="btn" disabled={playing} onclick={test}>Hear it</button>
+  <Slider class="flex-1" label="Volume" min={10} max={100} step={5} {value} text={(v) => `${v} %`} onsettle={set} />
+  <Button variant="secondary" disabled={playing} onclick={test}>Hear it</Button>
 {/snippet}
 
 <div class="ov-page">
@@ -192,13 +189,10 @@
           <b>Mining</b>
           <span>Reads the game's scan panel and the charge, and solves the rock with your Calculator loadout.</span>
         </span>
-        <button
-          class="btn"
-          onclick={() => {
+        <Button variant="secondary" onclick={() => {
             miningUi.view = "calc";
             void goto("/mining");
-          }}>Open the Calculator</button
-        >
+          }}>Open the Calculator</Button>
         <Switch label="Mining layer" checked={miningOn} onchange={(v) => toggleLayer("mining", v)} />
       </div>
 
@@ -253,7 +247,7 @@
             {#if settings.telemetry_enabled}
               <Switch label="Only in mining ships" checked={mining.ships_only} onchange={(v) => applyMining({ ships_only: v })} />
             {:else}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
             {/if}
           </div>
         </section>
@@ -272,7 +266,7 @@
           <b>Navigation</b>
           <span>The way to the point you fly to. Pick one on the Map: open an outpost, or right-click the ground.</span>
         </span>
-        <a class="btn" href="/map">Open the Map</a>
+        <Button variant="secondary" href="/map">Open the Map</Button>
         <Switch label="Navigation layer" checked={navOn} onchange={(v) => toggleLayer("nav", v)} />
       </div>
       <NavPreview settings={nav} on={shown.nav} />
@@ -303,7 +297,7 @@
               </span>
             </span>
             {#if !settings.telemetry_enabled}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
             {/if}
           </div>
           {#if settings.telemetry_enabled}
@@ -332,7 +326,7 @@
               {#if settings.telemetry_enabled}
                 <Switch label="Say pull up" checked={pullUp.on} onchange={(v) => applyPullUp({ on: v })} />
               {:else}
-                <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+                <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
               {/if}
             </div>
             {#if settings.telemetry_enabled}
@@ -388,7 +382,7 @@
               </span>
             </span>
             {#if !settings.telemetry_enabled}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
             {/if}
           </div>
         </section>
@@ -416,7 +410,7 @@
               </span>
             </span>
             {#if !settings.telemetry_enabled}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
             {/if}
           </div>
         </section>
@@ -446,7 +440,7 @@
             {#if settings.telemetry_enabled}
               <Switch label="Say no air" checked={noAir.on} onchange={(v) => applyNoAir({ on: v })} />
             {:else}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+              <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</Button>
             {/if}
           </div>
           {#if settings.telemetry_enabled}
@@ -587,28 +581,6 @@
     padding: 14px 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-  }
-  .volume {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: var(--text-small);
-    color: var(--text-dim);
-  }
-  .part-head .btn {
-    flex: none;
-    white-space: nowrap;
-  }
-  .volume input {
-    flex: 1;
-    min-width: 0;
-  }
-  .volume output {
-    min-width: 5ch;
-    text-align: right;
-    font-family: var(--font-mono);
   }
   .facts {
     display: flex;

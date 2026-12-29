@@ -209,13 +209,13 @@
   }
 
   .invite {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-dim);
   }
 
   .invite code {
     color: var(--primary-text);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   ul {
@@ -242,12 +242,12 @@
 
 
   h2 {
-    font-size: 16px;
+    font-size: 1rem;
     margin: 24px 0 2px;
   }
 
   .hint {
     margin: 0 0 12px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 </style>

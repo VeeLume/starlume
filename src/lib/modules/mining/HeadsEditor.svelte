@@ -87,7 +87,7 @@
             <input value={l.who ?? ""} placeholder={seat(l, i)} aria-label="Who works this head" onchange={(e) => rename(i, e.currentTarget.value)} />
           {:else}<span>{seat(l, i)}</span>{/if}
           {#if ontoggle}
-            <span class="fire" title={!l.off && firing === 1
+            <span class="fire" data-tip={!l.off && firing === 1
                 ? "One head stays on"
                 : l.off
                   ? "Not on the rock: nobody in the seat, no power, or the beam off"
@@ -102,14 +102,14 @@
             </span>
           {/if}
           {#if structure}
-            <button type="button" class="rm" onclick={() => removeHead(i)} title="Remove this head" aria-label="Remove head"><X size={13} /></button>
+            <button type="button" class="rm" onclick={() => removeHead(i)} data-tip="Remove this head" aria-label="Remove head"><X size={13} /></button>
           {/if}
         </div>
       {/if}
       <button type="button" class="laser" class:on={open === `L${i}`} class:chg={laserChanged(i)} data-part onclick={() => onopen(`L${i}`)}>
         <span class="l">
           <b>{laser ? laserShort(laser.name) : "Unknown laser"}</b>
-          {#if laser && l.quality != null}<span class="crafted" title="Tried as crafted, every material at this quality">crafted Q{l.quality}</span>{/if}
+          {#if laser && l.quality != null}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{l.quality}</span>{/if}
           {#if laser}
             <small
               >S{laser.size} · {Math.round(powerOf(l, laser.power)).toLocaleString("en-US")}{#if laser.optimalRangeM !== null && laser.maxRangeM !== null}

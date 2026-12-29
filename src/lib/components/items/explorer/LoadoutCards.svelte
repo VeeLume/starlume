@@ -8,7 +8,7 @@
   import { LOADOUT_SECTIONS, loadoutOf, type LoadoutLine } from "../model/loadout";
   import { ancestors, container, isBricked, pathLabel, type Node, type ShipNode, type Tree } from "../model/tree";
   import ChipButton from "./ChipButton.svelte";
-  import Tag from "./Tag.svelte";
+  import Pill from "$lib/components/Pill.svelte";
   import { SECTION_ICON } from "./ui";
   import { FITTED, NO_READ } from "$lib/ownedShips";
 
@@ -66,8 +66,8 @@
 {:else}
   <div class="bar">
     {#if loadout.compared}
-      <Tag label={loadout.off ? `${loadout.off} fitted ≠ saved` : "Fitted matches saved"} tone={loadout.off ? "warning" : "success"} />
-      <Tag label={`${loadout.custom} saved ≠ stock`} />
+      <Pill label={loadout.off ? `${loadout.off} fitted ≠ saved` : "Fitted matches saved"} tone={loadout.off ? "warning" : "success"} />
+      <Pill label={`${loadout.custom} saved ≠ stock`} />
       <span class="grow"></span>
       <ChipButton on={showStock} onclick={() => (showStock = !showStock)}>Stock</ChipButton>
       <ChipButton on={onlyDiffs} onclick={() => (onlyDiffs = !onlyDiffs)}>Only differences</ChipButton>
@@ -116,7 +116,7 @@
                           class="where"
                           role="link"
                           tabindex="-1"
-                          title={pathLabel(w.c)}
+                          data-tip={pathLabel(w.c)}
                           onclick={(e) => {
                             e.stopPropagation();
                             ongo(w.c);
@@ -129,7 +129,7 @@
                   {#if l.status === "unknown"}<span class="diff dim">Saved; fitted state not in the inventory data</span>{/if}
                   {#if showStock && l.custom}<span class="diff dim">Stock: {l.stock?.name ?? "Empty"}</span>{/if}
                 </span>
-                <span class="mark" title={l.status === "ok" ? "Fitted as saved" : l.status === "off" ? "Differs from saved" : "Unknown"}>
+                <span class="mark" data-tip={l.status === "ok" ? "Fitted as saved" : l.status === "off" ? "Differs from saved" : "Unknown"} role="img" aria-label={l.status === "ok" ? "Fitted as saved" : l.status === "off" ? "Differs from saved" : "Unknown"}>
                   {#if l.status === "ok"}<Check size={13} />{:else if l.status === "off"}<TriangleAlert size={13} />{:else}<CircleQuestionMark
                       size={13}
                     />{/if}

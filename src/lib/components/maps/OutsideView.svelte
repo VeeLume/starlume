@@ -2,7 +2,7 @@
   // A place from outside, over the star map: the hologram with where one
   // lands and the ways in, and the panel that lists the same.
   import { untrack } from "svelte";
-  import { Loading } from "@veelume/ui";
+  import { Button, Loading } from "@veelume/ui";
   import type { MapSiteView, Service } from "$lib/bindings";
   import { marksOf } from "$lib/maps/outside/model";
   import { shortName, type Atlas, type Node } from "$lib/maps/star/atlas";
@@ -74,7 +74,7 @@
     <div class="empty">
       {#if mapStore.outsideError(node.id)}
         <p class="error">{mapStore.outsideError(node.id)}</p>
-        <button type="button" class="btn" onclick={() => loadOutside(channel, node.id)}>Try again</button>
+        <Button variant="secondary" onclick={() => loadOutside(channel, node.id)}>Try again</Button>
       {:else}
         <Loading label="Reading {shortName(node)}" detail="It is made from your game files once per patch, in about ten seconds." />
       {/if}

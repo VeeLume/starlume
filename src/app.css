@@ -140,18 +140,38 @@ main ol {
 
   /* Game channels — everywhere a channel shows (Home, News, catalogs). */
   --hue-live: var(--hue-sky);
+  --hue-live-tint: var(--hue-sky-tint);
+  --hue-live-text: var(--hue-sky-text);
   --hue-hotfix: var(--hue-sand);
+  --hue-hotfix-tint: var(--hue-sand-tint);
+  --hue-hotfix-text: var(--hue-sand-text);
   --hue-ptu: var(--hue-apricot);
+  --hue-ptu-tint: var(--hue-apricot-tint);
+  --hue-ptu-text: var(--hue-apricot-text);
   --hue-eptu: var(--hue-rose);
+  --hue-eptu-tint: var(--hue-rose-tint);
+  --hue-eptu-text: var(--hue-rose-text);
   --hue-tech-preview: var(--hue-teal);
+  --hue-tech-preview-tint: var(--hue-teal-tint);
+  --hue-tech-preview-text: var(--hue-teal-text);
   /* Dev tracker post kinds. */
   --hue-chat: var(--hue-teal);
+  --hue-chat-tint: var(--hue-teal-tint);
+  --hue-chat-text: var(--hue-teal-text);
   --hue-thread: var(--hue-sand);
+  --hue-thread-tint: var(--hue-sand-tint);
+  --hue-thread-text: var(--hue-sand-text);
   --hue-reply: var(--hue-sky);
+  --hue-reply-tint: var(--hue-sky-tint);
+  --hue-reply-text: var(--hue-sky-text);
   /* Comm-links. */
   --hue-video: var(--hue-rose);
+  --hue-video-tint: var(--hue-rose-tint);
+  --hue-video-text: var(--hue-rose-text);
   /* My Items: resource quality (bars, Q chips from the stock line up). */
   --hue-quality: var(--hue-teal);
+  --hue-quality-tint: var(--hue-teal-tint);
+  --hue-quality-text: var(--hue-teal-text);
 
   /* ── Semantic aliases ─────────────────────────────────────────────── */
   --surface-app: var(--bg);
@@ -222,7 +242,7 @@ main ol {
   --font-body: var(--font-sans);
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  --font-size-root: 14px;
+  --font-size-root: 0.875rem; /* 14px, and larger with Settings, Text size */
 
   /* Type scale (observed usage across the app) */
   --text-h1: 1.3rem; /* page title  (~18px) · display */
@@ -268,6 +288,11 @@ body {
 }
 
 /* The overlay window (src/routes/overlay): the game shows through. */
+/* Its plates have their places on the screen: the text size chosen for the app
+ * is not theirs. */
+:root:root.overlay-window {
+  font-size: 100%;
+}
 html.overlay-window,
 html.overlay-window body {
   background: transparent;
@@ -335,51 +360,8 @@ h3 {
 
 /* ── Controls ─────────────────────────────────────────────────────────── */
 
-/* Button styling is OPT-IN (`.btn`), not element-level: an element-level
- * `button {}` rule is unlayered and would out-cascade every utility on
- * @veelume/ui's buttons — it turned the kit Popup's invisible full-viewport
- * click-catcher into an opaque wall. App buttons carry `class="btn"`
- * (plus `primary` / `subtle`); fully self-styled buttons (kit components,
- * scoped one-offs) stay bare. */
-.btn {
-  font: inherit;
-  font-family: var(--font-display);
-  font-size: var(--text-button);
-  background: var(--bg-raised);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 5px 12px;
-  cursor: pointer;
-  transition:
-    border-color var(--transition-fast),
-    color var(--transition-fast);
-}
-.btn:hover:not(:disabled) {
-  border-color: var(--primary);
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.btn.primary {
-  background: var(--accent-fill);
-  border-color: var(--primary);
-  color: var(--primary-text);
-  font-weight: var(--weight-bold);
-}
-.btn.subtle {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-dim);
-}
-.btn.subtle:hover:not(:disabled) {
-  color: var(--text);
-  border-color: transparent;
-}
-
-/* Text-field styling is OPT-IN (`.input`) — same reasoning as `.btn`:
- * element-level rules out-cascade every utility on kit-rendered inputs
+/* Text-field styling is OPT-IN (`.input`), never element-level:
+ * such a rule would out-cascade every utility on kit-rendered inputs
  * (Surface search fields, Picker). */
 .input {
   font: inherit;
@@ -397,18 +379,6 @@ h3 {
   border-color: var(--primary);
 }
 
-.select {
-  font: inherit;
-  font-family: var(--font-sans);
-  font-size: var(--text-control);
-  background: var(--bg-raised);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-  max-width: 260px;
-}
-
 /* Inline checkbox + label row (toolbar filter toggles). For on/off
  * preferences use the Switch component instead. */
 .check {
@@ -419,47 +389,6 @@ h3 {
   color: var(--text-dim);
   cursor: pointer;
   white-space: nowrap;
-}
-
-/* A checkbox, drawn (style guide): for picking rows to act on together —
- * compare, bring along. A setting on or off is a Switch. Opt-in, like
- * `.btn`: kit-rendered inputs keep their own styling. */
-.checkbox {
-  appearance: none;
-  position: relative;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border-radius: 4px;
-  border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent);
-  background: var(--bg);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    border-color var(--transition-fast);
-}
-.checkbox:hover {
-  border-color: var(--primary);
-}
-.checkbox:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
-  outline-offset: 1px;
-}
-.checkbox:checked {
-  background: var(--primary);
-  border-color: var(--primary);
-}
-.checkbox:checked::after {
-  content: "";
-  position: absolute;
-  left: 4.5px;
-  top: 1.5px;
-  width: 4px;
-  height: 8px;
-  border: solid var(--on-accent);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
 }
 
 /* ── Data tables ──────────────────────────────────────────────────────── */
@@ -496,82 +425,11 @@ table.data tr.selected {
 
 /* ── Layout primitives ────────────────────────────────────────────────── */
 
-/* Filter/search row above a list. */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.toolbar input[type="search"] {
-  flex: 1;
-  min-width: 200px;
-  max-width: 380px;
-}
-
-/* List + sticky detail panel side by side. */
-.detail-panel {
-  width: var(--detail-panel-width);
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  position: sticky;
-  top: 0;
-  max-height: calc(100vh - 60px);
-  overflow: auto;
-  font-size: var(--text-control);
-}
-.detail-panel.wide {
-  width: 400px;
-}
 .detail-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-}
-.detail-panel h3 {
-  margin: 0 0 6px;
-  font-size: var(--text-h3);
-}
-.detail-panel h4 {
-  margin: 12px 0 4px;
-  font-family: var(--font-mono);
-  font-size: var(--text-small);
-  font-weight: var(--weight-medium);
-  color: var(--text-dim);
-  text-transform: var(--label-transform);
-  letter-spacing: var(--label-tracking);
-}
-.detail-panel dl {
-  margin: 0;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-}
-.detail-panel dt {
-  color: var(--text-dim);
-}
-.detail-panel dd {
-  margin: 0;
-  min-width: 0;
-}
-.detail-panel ul {
-  margin: 0;
-  padding-left: 18px;
-}
-.detail-panel li {
-  margin: 2px 0;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: center;
-  padding: 10px 0;
 }
 
 /* Bordered surface (status cards, account blocks). */
@@ -581,183 +439,7 @@ table.data tr.selected {
   padding: 12px 14px;
 }
 
-/* Small outlined status chip. */
-.badge {
-  display: inline-block;
-  font-size: var(--text-badge);
-  font-weight: var(--weight-medium);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-chip);
-  padding: 0 4px;
-}
-.badge.accent {
-  color: var(--primary-text);
-  border-color: var(--accent-border);
-}
-.badge.danger {
-  color: var(--destructive-text);
-  border-color: var(--danger-border);
-}
-
-/* Category chip — a pill tinted from one hue. Set `--hue` to a role alias
- * (`style="--hue: var(--hue-live)"`) on it or on any ancestor (a channel
- * card's chip takes the card's hue); with none it is a neutral pill.
- * (Not `.chip`: two components already scope a `.chip` of their own.) */
-.hue-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--text-badge);
-  font-weight: var(--weight-medium);
-  letter-spacing: 0.03em;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  color: color-mix(in srgb, var(--hue, var(--text-dim)) 85%, var(--text));
-  background: color-mix(in srgb, var(--hue, var(--text-dim)) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--hue, var(--text-dim)) 30%, transparent);
-}
-
-/* Tags — short labels in a row (a patch's headline items, a laser's
- * modules). Quiet: no hue, no border. `<div class="tags"><span
- * class="tag">Focus III</span></div>` */
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tag {
-  font-size: var(--text-small);
-  padding: 1px 8px;
-  border-radius: var(--radius-chip);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text-dim);
-}
-
-/* Status pill — one check's state with a tone dot (Home's Game status:
- * game data, build, module decorations). One shape for every check, so a
- * row of them reads evenly; tones: good / warn / bad / busy, or set
- * `--dot` (and a color) for a category hue. `<span class="status-pill
- * good"><i></i>Game data ready</span>` */
-.status-pill {
-  --dot: var(--text-faint);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-small);
-  line-height: 1.5;
-  white-space: nowrap;
-  color: var(--text-dim);
-  background: color-mix(in srgb, var(--bg-sunk) 70%, transparent);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(4px);
-}
-.status-pill > i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--dot);
-}
-.status-pill.good {
-  --dot: var(--success);
-}
-.status-pill.warn {
-  --dot: var(--warning);
-  color: color-mix(in srgb, var(--warning) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
-}
-.status-pill.bad {
-  --dot: var(--destructive);
-  color: color-mix(in srgb, var(--destructive) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--destructive) 35%, transparent);
-}
-.status-pill.busy {
-  --dot: var(--primary);
-}
-
-/* Stat tiles — figures as a row of small tiles instead of a sentence
- * ("89 / fixes"). Flex, so a short last row stretches instead of leaving
- * an empty cell. `<div class="stat-tiles"><div class="stat-tile"><b>89</b>
- * <span>fixes</span></div>…</div>` */
-.stat-tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px;
-  background: var(--border);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.stat-tile {
-  flex: 1 1 84px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  padding: 7px 10px;
-  background: color-mix(in srgb, var(--bg) 70%, var(--bg-raised));
-}
-.stat-tile b {
-  font-family: var(--font-mono);
-  font-size: 1rem;
-  font-weight: var(--weight-bold);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.stat-tile span {
-  font-size: 0.66rem;
-  color: var(--text-faint);
-  text-transform: var(--label-transform);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Owned-progress chip — the Hearth catalog "4/8". Amber once owned ≥ 1. */
-.count-badge {
-  display: inline-block;
-  min-width: 34px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
-  border-radius: var(--radius-chip);
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-}
-.count-badge.owned {
-  border-color: var(--accent-border);
-  color: var(--primary-text);
-}
-/* Unowned single-item case — an empty checkbox square (click to mark owned). */
-.count-box {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  border-radius: 3px;
-  border: 1px solid var(--border);
-  background: transparent;
-  cursor: pointer;
-}
-
 /* ── Catalog rows ─────────────────────────────────────────────────────── */
-
-/* Vertical list of CatalogRow components (see src/lib/components/catalog/). */
-.catalog {
-  display: flex;
-  flex-direction: column;
-}
 
 /* Right-slot readout on a catalog row — a quiet mono metric. */
 .metric {
@@ -768,51 +450,6 @@ table.data tr.selected {
   white-space: nowrap;
 }
 
-/* Custom detail block inside a row expansion (after facts/descriptions),
- * aligned under the title with the same 52px gutter. */
-.catalog-detail {
-  margin: 0 10px 12px 52px;
-  max-width: 72ch;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 0.83rem;
-}
-.catalog-detail h5 {
-  margin: 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--label-tracking);
-  text-transform: var(--label-transform);
-  color: var(--text-faint);
-}
-.catalog-detail ul {
-  margin: 2px 0 0;
-  padding-left: 18px;
-}
-.catalog-detail li {
-  margin: 2px 0;
-}
-
-/* Two-column expansion body — description on the left, the rest on the right;
- * collapses to one column on narrow windows so wide screens aren't wasted.
- * Aligned under the row title with the same 52px gutter. Add `.single` when
- * only one side has content. */
-.catalog-cols {
-  margin: 0 10px 10px 52px;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px 40px;
-  align-items: start;
-}
-.catalog-cols > * {
-  min-width: 0;
-}
-.catalog-cols .catalog-detail {
-  margin: 0;
-  max-width: none;
-}
 @media (min-width: 1100px) {
   .catalog-cols:not(.single) {
     grid-template-columns: minmax(0, 60ch) minmax(0, 1fr);

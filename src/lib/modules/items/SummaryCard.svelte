@@ -2,6 +2,7 @@
   // My Items on Home: what the cached inventory holds and how old it is.
   // The cached read is local and ungated; refreshing stays on the page
   // (the one gated network call).
+  import { Figure, Figures } from "@veelume/ui";
   import { onMount } from "svelte";
   import { itemsStore, loadItems } from "$lib/state/items.svelte";
 
@@ -16,14 +17,14 @@
 </script>
 
 {#if summary?.fetched_at}
-  <div class="stat-tiles">
-    <div class="stat-tile"><b>{summary.items.toLocaleString()}</b><span>items</span></div>
-    <div class="stat-tile"><b>{summary.stashes.toLocaleString()}</b><span>storage spots</span></div>
-    <div class="stat-tile"><b>{summary.entitlements.toLocaleString()}</b><span>entitlements</span></div>
+  <Figures class="grid-cols-2!">
+    <Figure label="Items" value={String(summary.items.toLocaleString())} />
+    <Figure label="Storage spots" value={String(summary.stashes.toLocaleString())} />
+    <Figure label="Entitlements" value={String(summary.entitlements.toLocaleString())} />
     {#if summary.loadouts != null}
-      <div class="stat-tile"><b>{summary.loadouts.toLocaleString()}</b><span>loadouts</span></div>
+      <Figure label="Loadouts" value={String(summary.loadouts.toLocaleString())} />
     {/if}
-  </div>
+  </Figures>
   <p class="dim small">Read from the game {updated}.</p>
 {:else if summary}
   <p class="dim">

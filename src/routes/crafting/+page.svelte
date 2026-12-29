@@ -371,7 +371,7 @@
       </div>
       <span class="grow"></span>
       {#if syncable}
-        <span class="read" title={readAgo ? `What you own was read from the game ${readAgo}` : ""}
+        <span class="read" data-tip={readAgo ? `What you own was read from the game ${readAgo}` : ""}
           >{readAgo ? `Read ${readAgo.split(",")[0]}` : "Not read yet"}</span
         >
         <Button variant="secondary" disabled={blueprintsStore.refreshing} onclick={() => void refreshOwnedBlueprints()}>

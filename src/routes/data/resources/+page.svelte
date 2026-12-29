@@ -2,6 +2,7 @@
   // Resource catalog on the kit surface — every ResourceType with refining
   // edge + density. Small corpus; cached whole in catalog.svelte.ts. Rows
   // expand in place (`many` — a shallow peek) to the full description.
+  import Pill from "$lib/components/Pill.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { onMount } from "svelte";
   import {
@@ -87,12 +88,7 @@
           >
             {#snippet meta()}
               {#if r.legality}
-                <span
-                  class="badge danger"
-                  title="Illegal in {r.legality.jurisdictions.join(', ')}"
-                >
-                  {r.legality.kind}
-                </span>
+                <Pill label={r.legality.kind} tone="destructive" tip="Illegal in {r.legality.jurisdictions.join(', ')}" />
               {/if}
             {/snippet}
             {#snippet right()}

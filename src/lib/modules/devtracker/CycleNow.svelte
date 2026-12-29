@@ -5,6 +5,7 @@
   // release candidates (Patch Notes threads), LIVE releases (RSI's notes)
   // and hotfixes (Hotfix Central), each in its channel's hue and opening
   // its source. cycle.ts holds the rules.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import {
     devtrackerStore,
@@ -75,12 +76,12 @@
       {/each}
     </ol>
     {#if cycle.hotfixOpen}
-      <div><span class="hue-chip" style:--hue="var(--hue-hotfix)">HOTFIX channel open</span></div>
+      <div><Pill label="HOTFIX channel open" tone="hue-hotfix" /></div>
     {/if}
     <ol class="timeline">
       {#each cycle.events.slice(0, MAX_EVENTS) as e (e.key)}
         <li style:--hue={hue(e)}>
-          <button type="button" onclick={() => open(e)} title={e.detail ?? e.title}>
+          <button type="button" onclick={() => open(e)} data-tip={e.detail ?? e.title}>
             <span class="date">{day(e.time_ms)}</span>
             <span class="dot"></span>
             <span class="txt">

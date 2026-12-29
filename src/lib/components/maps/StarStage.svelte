@@ -1317,7 +1317,7 @@
     >
   </StageFoot>
   <StageControls right={covered} whole="Show everything. Drag to turn, right drag or Shift and drag to move" onwhole={whole} onzoom={(k) => zoom(k)}>
-    {#if voyage}<button type="button" aria-pressed={follows} title="Keep the map on your ship" onclick={() => onfollow(!follows)}>Follow</button>{/if}
+    {#if voyage}<button type="button" aria-pressed={follows} data-tip="Keep the map on your ship" onclick={() => onfollow(!follows)}>Follow</button>{/if}
     <button type="button" aria-pressed={flat} onclick={fromAbove}>From above</button>
   </StageControls>
   {@render children?.()}

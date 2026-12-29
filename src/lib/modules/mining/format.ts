@@ -2,6 +2,7 @@
 // difficulty word, the charge bar's steps from the throttle guide, the
 // rock classes in power order, and module effects as chips.
 
+import type { Tone as PillTone } from "@veelume/ui";
 import type {
   EvalView,
   GuideView,
@@ -73,6 +74,15 @@ export const TONE_HUE: Record<Tone, string> = {
   bad: "var(--destructive)",
   faint: "var(--text-faint)",
   power: "var(--hue-apricot)",
+};
+
+/** The same as a pill's tone. */
+export const TONE_PILL: Record<Tone, PillTone> = {
+  good: "success",
+  warn: "warning",
+  bad: "destructive",
+  faint: "neutral",
+  power: "hue-apricot",
 };
 
 /** The rock classes ordered by power: too much, then by how cleanly our

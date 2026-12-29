@@ -1,6 +1,7 @@
 <script lang="ts">
   // The panel of a place seen in 3D: the floor plans inside, where one lands,
   // and what the map knows of it.
+  import { Button } from "@veelume/ui";
   import type { MapSiteView, Service } from "$lib/bindings";
   import { rowsOf, type OutsideMark } from "$lib/maps/outside/model";
   import { shortName, upOf, type Atlas, type Node } from "$lib/maps/star/atlas";
@@ -90,8 +91,8 @@
     <h3>About</h3>
     <div>
       <PlaceAbout {detail} {...about} {offer} {onpick} />
-      {#if onfly && onGround(node)}<button type="button" class="btn" onclick={() => onfly(node)}>Fly here</button>{/if}
-      {#if through}<button type="button" class="btn" onclick={() => onpick(through)}>Go to {through.system}</button>{/if}
+      {#if onfly && onGround(node)}<Button variant="secondary" onclick={() => onfly(node)}>Fly here</Button>{/if}
+      {#if through}<Button variant="secondary" onclick={() => onpick(through)}>Go to {through.system}</Button>{/if}
     </div>
   </section>
 </MapPane>

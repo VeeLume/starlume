@@ -98,7 +98,7 @@
         <p class="showcases">
           Shows
           {#each current.showcases as id, i (id)}
-            <span class:off={!optionOn(id)} title={optionOn(id) ? undefined : "Off"}>{optionLabel(id)}</span
+            <span class:off={!optionOn(id)} data-tip={optionOn(id) ? undefined : "Off"}>{optionLabel(id)}</span
             >{#if i < current.showcases.length - 1}{" · "}{/if}
           {/each}
         </p>
@@ -107,7 +107,7 @@
             type="button"
             class="base"
             class:open={baseOpen}
-            title={baseOpen ? "Shorten" : "Show the whole description"}
+            data-tip={baseOpen ? "Shorten" : "Show the whole description"} aria-label={baseOpen ? "Shorten" : "Show the whole description"}
             onclick={() => (baseOpen = !baseOpen)}
           >
             <RichText text={split.base} />

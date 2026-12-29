@@ -124,12 +124,12 @@
           <div class="body">
             <span class="art">
               {#if picture(activity?.assets?.large_image)}
-                <img class="big" src={picture(activity?.assets?.large_image)} alt="" title={activity?.assets?.large_text ?? ""} />
+                <img class="big" src={picture(activity?.assets?.large_image)} alt="" data-tip={activity?.assets?.large_text ?? ""} />
               {:else}
                 <span class="big empty"></span>
               {/if}
               {#if picture(activity?.assets?.small_image)}
-                <img class="small" src={picture(activity?.assets?.small_image)} alt="" title={activity?.assets?.small_text ?? ""} />
+                <img class="small" src={picture(activity?.assets?.small_image)} alt="" data-tip={activity?.assets?.small_text ?? ""} />
               {/if}
             </span>
             <span class="txt">

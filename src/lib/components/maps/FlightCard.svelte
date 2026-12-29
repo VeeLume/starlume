@@ -40,7 +40,7 @@
 <div class="card" data-panel role="group" aria-label="Your flight">
   <header>
     <button type="button" class="name" onclick={onshow}>{#if target}<small>Fly to</small>{target}{:else}<small>Your ship</small>{on ?? "Not known"}{/if}</button>
-    {#if target}<button type="button" class="stop" aria-label="Stop flying there" title="Stop flying there" onclick={onstop}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>{/if}
+    {#if target}<button type="button" class="stop" aria-label="Stop flying there" data-tip="Stop flying there" onclick={onstop}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>{/if}
   </header>
   {#if figures.length}
     <dl>

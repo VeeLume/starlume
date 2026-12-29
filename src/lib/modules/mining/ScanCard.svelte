@@ -11,8 +11,9 @@
   // wrong value is worse than none); one that didn't shows the panel as
   // read and fills nothing, with the read values one click from the
   // editor. The draft is the store's (frontend rule 1).
+  import Pill from "$lib/components/Pill.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { Segmented } from "@veelume/ui";
+  import { Figure, Figures, Button, Segmented } from "@veelume/ui";
   import { X } from "lucide-svelte";
   import Chevron from "$lib/components/Chevron.svelte";
   import type { MiningCatalogView, MiningReportView } from "$lib/bindings";
@@ -28,7 +29,7 @@
     setMassOverride,
     useCapture,
   } from "$lib/state/mining.svelte";
-  import { TONE_HUE, difficulty, int, namesOf, oreName } from "./format";
+  import { TONE_PILL, difficulty, int, namesOf, oreName } from "./format";
   import MassBand from "./MassBand.svelte";
   import RockArt from "./RockArt.svelte";
 
@@ -126,15 +127,15 @@
     />
   {/snippet}
   {#if word}
-    <div><span class="hue-chip" style:--hue={TONE_HUE[word.tone]}>{word.word}</span></div>
+    <div><Pill label={word.word} tone={TONE_PILL[word.tone]} /></div>
   {/if}
   {#if rows.length || mass !== null}
-    <div class="stat-tiles">
-      <div class="stat-tile"><b>{mass !== null ? `${int(mass)} t` : "—"}</b><span>mass</span></div>
-      <div class="stat-tile"><b>{report ? report.rock.scu.toFixed(1) : "—"}</b><span>SCU</span></div>
-      <div class="stat-tile"><b class:raised={on}>{resistance}</b><span>resistance</span></div>
-      <div class="stat-tile"><b class:raised={on}>{instability}</b><span>instability</span></div>
-    </div>
+    <Figures>
+      <Figure label="Mass" value={String(mass !== null ? `${int(mass)} t` : "—")} />
+      <Figure label="SCU" value={String(report ? report.rock.scu.toFixed(1) : "—")} />
+      <Figure label="Resistance" value={String(resistance)} class={on ? "text-warning" : ""} />
+      <Figure label="Instability" value={String(instability)} class={on ? "text-warning" : ""} />
+    </Figures>
     {#if band && scanned !== null}
       <div class="weighs">
         <div class="h">
@@ -182,8 +183,8 @@
         >
         {#each reading.notes as n (n)}<span class="faint">{n}</span>{/each}
         <div class="acts">
-          <button type="button" class="btn primary" disabled={busy} onclick={readNow}>Read again</button>
-          <button type="button" class="btn" onclick={typeInRead}>Type it in, with what was read</button>
+          <Button disabled={busy} onclick={readNow}>Read again</Button>
+          <Button variant="secondary" onclick={typeInRead}>Type it in, with what was read</Button>
         </div>
       </div>
       <button type="button" class="x" onclick={dismissCapture} aria-label="Dismiss"><X size={14} /></button>
@@ -200,16 +201,10 @@
           >{/if}
       {:else if source}{source.pick} at {source.place}{:else if rows.length}typed in{/if}
     </span>
-    <button class="btn" onclick={onedit}>{rows.length ? "Edit" : "Type it in"}</button>
+    <Button variant="secondary" onclick={onedit}>{rows.length ? "Edit" : "Type it in"}</Button>
     <span class="splitbtn">
-      <button
-        type="button"
-        class="btn primary"
-        disabled={busy}
-        onclick={readNow}
-        title="Capture the game window and read its SCAN RESULTS panel">{busy ? "Reading…" : "Read scan"}</button
-      ><button type="button" class="btn primary more" onclick={() => (menu = !menu)} aria-label="More ways in" aria-expanded={menu}
-        ><Chevron open={menu} /></button
+      <Button class="rounded-r-none" disabled={busy} onclick={readNow} title="Capture the game window and read its SCAN RESULTS panel">{busy ? "Reading…" : "Read scan"}</Button><span class="more"
+        ><Button size="icon" class="rounded-l-none" title="More ways in" onclick={() => (menu = !menu)}><Chevron open={menu} /></Button></span
       >
       {#if menu}
         <div class="menu" role="menu">
@@ -229,9 +224,6 @@
 <style>
   :global(.beam) {
     font-size: var(--text-small);
-  }
-  .raised {
-    color: var(--warning-text);
   }
   .weighs {
     display: flex;
@@ -342,9 +334,6 @@
     flex-wrap: wrap;
     margin-top: 2px;
   }
-  .acts .btn {
-    padding: 4px 10px;
-  }
   .x {
     display: inline-flex;
     padding: 2px;
@@ -370,17 +359,8 @@
     position: relative;
     display: inline-flex;
   }
-  .splitbtn .btn:first-child {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
   .splitbtn .more {
     display: inline-flex;
-    align-items: center;
-    margin-left: -1px;
-    padding-inline: 8px;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
     border-left: 1px solid color-mix(in srgb, var(--text-on-accent) 30%, transparent);
   }
   .menu {

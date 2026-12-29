@@ -17,9 +17,11 @@
   // the page never shows one of the game's internal names. Search, filter
   // and sort are in the URL (rule 7), as is the session (the page's);
   // expansion is page-local. The folding itself is `readSession` (model.ts, tested).
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import {
+    Button,
     Surface,
     createBrowseState,
     createExpansion,
@@ -31,7 +33,7 @@
   import RichText from "$lib/components/catalog/RichText.svelte";
   import type { Session } from "$lib/bindings";
   import GraphTip from "./GraphTip.svelte";
-  import { channelHue } from "$lib/channels";
+  import { channelTone } from "$lib/channels";
   import {
     loadNames,
     openSession,
@@ -251,7 +253,7 @@
           <span>{count(shown.shards.length, "shard")}</span>
         {/if}
         {#if shown.channel}
-          <span class="hue-chip" style:--hue={channelHue(shown.channel)}>{shown.channel}</span>
+          <Pill label={shown.channel} tone={channelTone(shown.channel)} />
         {/if}
       </span>
     {:else if shown === null}
@@ -262,19 +264,19 @@
         <span class="ss-note">{rereadNote}</span>
       {/if}
       {#if pastId && shown && shown.sources.log}
-        <button
-          class="btn subtle ss-reread"
+        <Button
+          variant="ghost"
           disabled={rereading}
           title="Read this session's Game.log again, with what this version of Starlume reads"
           onclick={() => reread(shown.id)}
         >
           {rereading ? "Reading Game.log…" : "Read Game.log again"}
-        </button>
+        </Button>
       {/if}
       {#if dev && pastId && shown && shown.timeline.length > 0}
-        <button class="btn subtle ss-reread" title="Play this session back as the live one, step by step (dev builds)" onclick={() => startReplay(shown.id)}>
+        <Button variant="ghost" title="Play this session back as the live one, step by step (dev builds)" onclick={() => startReplay(shown.id)}>
           Replay
-        </button>
+        </Button>
       {/if}
     </span>
   </header>
@@ -282,16 +284,16 @@
   {#if replay}
     <div class="ss-replay" role="group" aria-label="Replay">
       <span class="ss-replay-lab">Replay</span>
-      <button class="btn subtle" title="Back 10 (Shift+Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 10)}>«</button>
-      <button class="btn subtle" title="Back one (Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 1)}>‹</button>
+      <Button variant="ghost" size="icon" title="Back 10 (Shift+Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 10)}>«</Button>
+      <Button variant="ghost" size="icon" title="Back one (Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 1)}>‹</Button>
       <span class="ss-replay-at mono">{replay.step} of {replay.total}</span>
-      <button class="btn subtle" title="Forward one (Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 1)}>›</button>
-      <button class="btn subtle" title="Forward 10 (Shift+Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 10)}>»</button>
+      <Button variant="ghost" size="icon" title="Forward one (Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 1)}>›</Button>
+      <Button variant="ghost" size="icon" title="Forward 10 (Shift+Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 10)}>»</Button>
       <span class="ss-replay-what">
         {#if replay.kind}{replay.kind.replaceAll("_", " ")}{#if replay.at != null}<span>at {clock(replay.at)}</span>{/if}{:else}before the first entry{/if}
       </span>
       {#if replayError}<span class="ss-note">{replayError}</span>{/if}
-      <button class="btn subtle ss-replay-stop" onclick={stopReplay}>Stop</button>
+      <Button variant="ghost" class="ml-auto" onclick={stopReplay}>Stop</Button>
     </div>
   {/if}
 
@@ -421,7 +423,7 @@
       <div class="ss-lab">
         <p class="label">Wallet</p>
         {#if walletNote}
-          <span class="ss-note" title={walletNote.title}>{walletNote.text}</span>
+          <span class="ss-note" data-tip={walletNote.title}>{walletNote.text}</span>
         {/if}
         {#if wallet?.opening}
           <span class="ss-r mono">net {signed(wallet.net)}</span>
@@ -659,12 +661,6 @@
   }
   .ss-replay-what span {
     color: var(--text-dim);
-  }
-  .ss-replay-stop {
-    margin-left: auto;
-  }
-  .ss-reread {
-    font-size: var(--text-small);
   }
   .ss-note {
     font-size: var(--text-small);

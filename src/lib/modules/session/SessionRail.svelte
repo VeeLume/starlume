@@ -53,7 +53,7 @@
 </script>
 
 {#snippet line(s: SessionSummary, quiet: boolean)}
-  <a class="se" class:quiet class:on={open === s.id} href={hrefOf(s.id)} title={about(s)}>
+  <a class="se" class:quiet class:on={open === s.id} href={hrefOf(s.id)} data-tip={about(s)}>
     <span class="t">{clock(s.started_at)}</span>
     <span class="d">{hours(played(s, now))}</span>
     <span class="v" class:plus={s.net > 0}>{s.net === 0 ? "" : signed(s.net)}</span>

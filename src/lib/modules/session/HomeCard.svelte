@@ -7,6 +7,7 @@
   // Reads the session store only (frontend rules 1, 2): local memory and one
   // small file Rust-side, and the ship's picture from what was downloaded
   // before, so Home starts no fetch. Draws its own frame (frameless).
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
   import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
@@ -96,11 +97,11 @@
     <header>
       {#if live}
         <p class="label">Session</p>
-        <span class="status-pill good"><i></i>Running</span>
+        <Pill label="Running" tone="success" />
       {:else}
         <p class="label">Last session</p>
         {#if shown}
-          <span class="when" title={dayTime(shown.started_at)}>{daysAgo(shown.started_at, now)}</span>
+          <span class="when" data-tip={dayTime(shown.started_at)}>{daysAgo(shown.started_at, now)}</span>
         {/if}
       {/if}
       <a class="open" {href}>Open <ArrowRight size={13} /></a>

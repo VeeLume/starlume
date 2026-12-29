@@ -1,6 +1,7 @@
 <script lang="ts">
   // A place in the star map's lists; the picked one opens in place, so the
   // list goes on below it.
+  import { Button } from "@veelume/ui";
   import type { Service } from "$lib/bindings";
   import { isBody, type Node } from "$lib/maps/star/atlas";
   import { onGround } from "$lib/maps/star/flight";
@@ -53,10 +54,10 @@
     <PlaceAbout {detail} {facts} {offer} {lit} {onpick} />
     {#if (row.node && (intoOf(row.node) || (onfly && onGround(row.node)))) || detail.through || detail.open}
       <div class="acts">
-        {#if row.node && intoOf(row.node)}{@const to = row.node}<button type="button" class="btn" onclick={() => oninto?.(to)}>{intoOf(to) === "outside" ? "Look around" : "Floor map"}</button>{/if}
-        {#if row.node && onfly && onGround(row.node)}{@const to = row.node}<button type="button" class="btn" onclick={() => onfly(to)}>Fly here</button>{/if}
-        {#if detail.through}{@const to = detail.through}<button type="button" class="btn" onclick={() => onpick(to)}>Go to {to.system}</button>{/if}
-        {#if detail.open}{@const to = detail.open}<button type="button" class="btn" onclick={() => onpick(to)}>Open {to.name}</button>{/if}
+        {#if row.node && intoOf(row.node)}{@const to = row.node}<Button variant="secondary" onclick={() => oninto?.(to)}>{intoOf(to) === "outside" ? "Look around" : "Floor map"}</Button>{/if}
+        {#if row.node && onfly && onGround(row.node)}{@const to = row.node}<Button variant="secondary" onclick={() => onfly(to)}>Fly here</Button>{/if}
+        {#if detail.through}{@const to = detail.through}<Button variant="secondary" onclick={() => onpick(to)}>Go to {to.system}</Button>{/if}
+        {#if detail.open}{@const to = detail.open}<Button variant="secondary" onclick={() => onpick(to)}>Open {to.name}</Button>{/if}
       </div>
     {/if}
   </div>

@@ -4,6 +4,7 @@
   // heaviest rock of this kind the ship breaks. "Crack" is the share that
   // lost no piece (the client drops pieces, and their ore, the fuller the
   // danger pool is at the crack), not the game's label.
+  import { Figure, Figures } from "@veelume/ui";
   import type { MiningReportView } from "$lib/bindings";
   import { int, secs } from "./format";
   import OutcomeBar from "./OutcomeBar.svelte";
@@ -18,21 +19,19 @@
   {#if e}
     <p class="label">{d ? `${d.runs} simulated tries` : "Can't break"}</p>
     <OutcomeBar {d} />
-    <div class="stat-tiles">
+    <Figures>
       {#if d}
-        <div class="stat-tile"><b class="good">{Math.round(d.controlled * 100)}</b><span>crack</span></div>
-        <div class="stat-tile"><b class="bad">{Math.round(d.overcharged * 100)}</b><span>overcharge</span></div>
-        <div class="stat-tile"><b>{secs(d.medianTimeS)}</b><span>time</span></div>
+        <Figure label="Crack" value={String(Math.round(d.controlled * 100))} class="text-success" />
+        <Figure label="Overcharge" value={String(Math.round(d.overcharged * 100))} class="text-destructive" />
+        <Figure label="Time" value={secs(d.medianTimeS)} />
         {#if e.oreKept !== null}
-          <div class="stat-tile" title="The share of the rock's ore the cracks kept on average: an overcharge drops pieces and their ore">
-            <b class:bad={e.oreKept < 0.95}>{Math.round(e.oreKept * 100)}%</b><span>ore kept</span>
-          </div>
+          <div data-tip="The share of the rock's ore the cracks kept on average: an overcharge drops pieces and their ore"><Figure label="Ore kept" value="{Math.round(e.oreKept * 100)}%" class={e.oreKept < 0.95 ? "text-destructive" : ""} /></div>
         {/if}
       {:else}
-        <div class="stat-tile"><b class="bad">{int(e.need - e.power)}</b><span>power short</span></div>
+        <Figure label="Power short" value={int(e.need - e.power)} class="text-destructive" />
       {/if}
-      <div class="stat-tile"><b>{int(e.margin * report.rock.mass)} t</b><span>max mass</span></div>
-    </div>
+      <Figure label="Max mass" value="{int(e.margin * report.rock.mass)} t" />
+    </Figures>
   {:else}
     <p class="label">No laser</p>
   {/if}
@@ -47,11 +46,5 @@
   }
   .label {
     margin: 0;
-  }
-  .good {
-    color: var(--success-text);
-  }
-  .bad {
-    color: var(--destructive-text);
   }
 </style>

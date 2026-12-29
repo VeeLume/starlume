@@ -13,8 +13,9 @@
   // loadout. Names are typed in place, no dialog. Opening another loadout
   // over unsaved changes asks first; deleting one asks too. Esc or a click
   // outside closes.
+  import Pill from "$lib/components/Pill.svelte";
   import { untrack } from "svelte";
-  import { ConfirmDialog } from "@veelume/ui";
+  import { Button, ConfirmDialog } from "@veelume/ui";
   import { ArrowUpRight, Check, ChevronDown, Pencil, Trash2 } from "lucide-svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { copyHeadings, FITTED, myItemsShipHref, NO_READ, SAVED } from "$lib/ownedShips";
@@ -206,7 +207,7 @@
       onclick={() => (open ? close() : (open = true))}
     >
       <span class="cur">{based?.name ?? "Stock"}</span>
-      {#if changes > 0}<span class="hue-chip h-loot">{changes} unsaved</span>{/if}
+      {#if changes > 0}<Pill label="{changes} unsaved" />{/if}
       <ChevronDown size={15} />
     </button>
     {#if open}
@@ -250,7 +251,7 @@
                   autofocus
                   onkeydown={(e) => e.key === "Enter" && void rename()}
                 />
-                <button type="button" class="icon" title="Rename" aria-label="Rename to the typed name" disabled={!renameTo.trim()} onclick={() => void rename()}>
+                <button type="button" class="icon" data-tip="Rename" aria-label="Rename to the typed name" disabled={!renameTo.trim()} onclick={() => void rename()}>
                   <Check size={14} />
                 </button>
               {:else}
@@ -259,10 +260,10 @@
                      tools (design pass 8). Always shown: they are state. -->
                 <PlanPair plan={plansStore.loadoutOf(s.id)} add={(parked) => addLoadoutPlan(s.id, parked)} what={s.name} small />
                 {#if plans}<span class="rule" aria-hidden="true"></span>{/if}
-                <button type="button" class="icon" title="Rename" aria-label="Rename {s.name}" onclick={() => startRename(s.id, s.name)}>
+                <button type="button" class="icon" data-tip="Rename" aria-label="Rename {s.name}" onclick={() => startRename(s.id, s.name)}>
                   <Pencil size={14} />
                 </button>
-                <button type="button" class="icon bad" title="Delete" aria-label="Delete {s.name}" onclick={() => askDelete(s.id, s.name)}>
+                <button type="button" class="icon bad" data-tip="Delete" aria-label="Delete {s.name}" onclick={() => askDelete(s.id, s.name)}>
                   <Trash2 size={14} />
                 </button>
               {/if}
@@ -281,15 +282,15 @@
                 onkeydown={(e) => e.key === "Enter" && void save(true)}
               />
               <div class="btns">
-                <button type="button" class="btn" onclick={() => (naming = false)}>Cancel</button>
-                <button type="button" class="btn primary" disabled={!newName.trim()} onclick={() => void save(true)}>Save</button>
+                <Button variant="secondary" onclick={() => (naming = false)}>Cancel</Button>
+                <Button disabled={!newName.trim()} onclick={() => void save(true)}>Save</Button>
               </div>
             {:else}
               <span class="count">{changes} unsaved change{changes === 1 ? "" : "s"}</span>
               <div class="btns">
-                <button type="button" class="btn" onclick={revert}>{based ? "Revert" : "Back to stock"}</button>
-                <button type="button" class="btn" class:primary={!based || based.game} onclick={startNaming}>Save as new</button>
-                {#if based && !based.game}<button type="button" class="btn primary" onclick={() => void save(false)}>Save</button>{/if}
+                <Button variant="secondary" onclick={revert}>{based ? "Revert" : "Back to stock"}</Button>
+                <Button variant={!based || based.game ? "primary" : "secondary"} onclick={startNaming}>Save as new</Button>
+                {#if based && !based.game}<Button onclick={() => void save(false)}>Save</Button>{/if}
               </div>
             {/if}
           </div>

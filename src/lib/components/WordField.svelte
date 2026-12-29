@@ -152,7 +152,7 @@
           <span class="w-label">{w.label}</span>
         {/if}
         {#if w.remove}
-          <button type="button" class="w-x" aria-label={w.removeLabel ?? `Drop ${w.label}`} title={w.removeLabel ?? `Drop ${w.label}`} onclick={w.remove}>
+          <button type="button" class="w-x" aria-label={w.removeLabel ?? `Drop ${w.label}`} data-tip={w.removeLabel ?? `Drop ${w.label}`} onclick={w.remove}>
             <X size={12} />
           </button>
         {/if}

@@ -122,18 +122,34 @@ keep the app from refetching and re-spinning). Code comments cite them by name.
 7. **URL-backed browse** (the kit's `createBrowseState`): search, facets, sort
    live in the URL. Expansion is page-local (`createExpansion`), never the URL.
 
-**Styling.** `src/app.css` is the palette's source of truth; `src/theme.css`
-bridges it onto the kit's token names. Components use **tokens only, no hex**
-(tints via `--accent-fill*` or `color-mix` on `--accent`). Tailwind 4 **with
-preflight** is layered; app.css is unlayered and wins, so control styling is
-opt-in (`.btn` / `.input` / `.select`) — never add an element-level rule for
-anything the kit renders. A pattern on 2+ pages goes to the kit when there is
+**Styling.** The colours are the kit's: `src/theme.css` is written by its
+`veelume-theme` (the command stands in its head; run it again, never edit the
+file). `src/app.css` gives them Starlume's names and adds what only Starlume
+has: the channel and category hues, the type roles, a few shared patterns.
+Components use **tokens only, no hex**. Tailwind 4 **with preflight** is
+layered; app.css is unlayered and wins, so never add an element-level rule for
+anything the kit renders. Text sizes are `rem`, never `px`: the text size
+chosen in Settings works through them (the overlay window keeps its own).
+
+Controls and marks are the kit's: `Button`, `SearchField`, `NumberInput`,
+`Figures`, `Tag`, `data-tip` for a tooltip (never `title` on an element). A
+status or a channel is `components/Pill.svelte`. `.input` stays for the fields
+the kit has no part for. A pattern on 2+ pages goes to the kit when there is
 one right answer (fix in kit, bump — never copy a kit part into the app), to
 app.css when it is Starlume idiom, scoped `<style>` only for page-specific
-layout. Catalogs are `Surface.Root` → `Surface.List` → `Expand.Row`; the
-windowed list, never a pager. Game text goes through `RichText.svelte`, never
-`{@html}`. Icons: lucide-svelte for chrome/nav, Unicode glyphs for inline data
-marks. Three self-hosted faces (Lekton / IBM Plex Sans / JetBrains Mono) under
+layout.
+
+A section's pages stand in the sidebar (`NavEntry.pages`), under
+`SubPageHead`; tabs on a page are views of that page. Catalogs are
+`Surface.Root` → `Surface.List`; the windowed list, never a pager, and a page
+whose rows need whole records gives it a `sample` for the rows it draws while
+loading. `components/expand` (details that open under a row) is on its way out:
+the kit shows details beside a list, each page moves with its own design pass,
+and nothing new is built on it.
+
+Game text goes through `RichText.svelte`, never `{@html}`. Icons:
+lucide-svelte for chrome/nav, Unicode glyphs for inline data marks. Three
+self-hosted faces (Lekton / IBM Plex Sans / JetBrains Mono) under
 `static/fonts/` — **no webfont CDN**, since a runtime font fetch would violate
 the online-policy invariant.
 

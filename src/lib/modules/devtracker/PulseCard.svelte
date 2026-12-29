@@ -5,6 +5,7 @@
   // lobby or kind chip). The unread count is the card's heading badge
   // (descriptor). Before the opt-in it is the explainer. Reads the store;
   // the poll runs Rust-side.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { DevPostView } from "$lib/bindings";
   import { devtrackerStore, openPost, watchDevtracker } from "$lib/state/devtracker.svelte";
@@ -47,19 +48,17 @@
   <GateNotice reason={overview.gate.reason} compact />
 {:else if overview}
   {#each lines as p (p.key)}
-    <button class="line" onclick={() => void openPost(p.key)} title="Open on Spectrum">
+    <button class="line" onclick={() => void openPost(p.key)} data-tip="Open on Spectrum">
       <Monogram name={p.author} size={26} />
       <span class="txt">
         <span class="who">
           {p.author}
           {#if p.kind === "chat"}
-            {#if p.place}<span class="hue-chip" style:--hue="var(--hue-chat)"># {p.place}</span>{/if}
+            {#if p.place}<Pill label="# {p.place}" tone="hue-chat" />{/if}
           {:else}
-            <span class="hue-chip" style:--hue={p.kind === "thread" ? "var(--hue-thread)" : "var(--hue-reply)"}>
-              {p.kind === "thread" ? "Thread" : "Reply"}
-            </span>
+            <Pill label={p.kind === "thread" ? "Thread" : "Reply"} tone={p.kind === "thread" ? "hue-thread" : "hue-reply"} />
           {/if}
-          {#if p.ops}<span class="badge accent">ops</span>{/if}
+          {#if p.ops}<Pill label="ops" tone="primary" />{/if}
         </span>
         <span class="what">{headline(p)}</span>
       </span>

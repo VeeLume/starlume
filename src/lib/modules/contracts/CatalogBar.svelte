@@ -226,7 +226,7 @@
               class:on={i === rankAt}
               aria-pressed={i === rankAt}
               aria-label="{name}, {s.counts.rank?.[name] ?? 0} missions"
-              title="{name}: {s.counts.rank?.[name] ?? 0} missions"
+              data-tip="{name}: {s.counts.rank?.[name] ?? 0} missions"
               onclick={() => browse.set("rank", i === rankAt ? "" : name)}
             ></button>
           {/each}
@@ -470,6 +470,10 @@
   }
   .chip:hover {
     color: var(--text);
+  }
+  .chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
   }
   /* No weight change on the active chip: bold is wider, and a chip must
    * not move under the pointer that just clicked it. */

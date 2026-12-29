@@ -24,13 +24,13 @@
 <button type="button" class="row" class:on={selected} {onclick}>
   <span class="tile"><Shield size={15} /></span>
   <span class="name"
-    >{set.name}<span class="n" title="{set.blueprints} blueprints across its colourways">×{set.blueprints}</span></span
+    >{set.name}<span class="n" data-tip="{set.blueprints} blueprints across its colourways">×{set.blueprints}</span></span
   >
   <span class="pieces">
     {#each PIECES as p (p)}
       {@const fams = set.byPiece.get(p)}
       {@const own = (fams ?? []).some((f) => f.ownedCount > 0)}
-      <span class="piece" class:no={!fams} class:own title={PIECE_SHORT[p]}>{PIECE_TINY[p]}</span>
+      <span class="piece" class:no={!fams} class:own data-tip={PIECE_SHORT[p]}>{PIECE_TINY[p]}</span>
     {/each}
   </span>
   <span class="mats">
@@ -40,8 +40,8 @@
     {#if set.owned}<Check size={12} />{set.owned}/{set.blueprints}{/if}
   </span>
   <span class="marks">
-    {#if marks.includes("planned")}<span class="planned" title="In your plans"><Target size={12} /></span>
-    {:else if marks.includes("bookmarked")}<span class="marked" title="Bookmarked in Plans"><Bookmark size={12} /></span>{/if}
+    {#if marks.includes("planned")}<span class="planned" data-tip="In your plans" role="img" aria-label="In your plans"><Target size={12} /></span>
+    {:else if marks.includes("bookmarked")}<span class="marked" data-tip="Bookmarked in Plans" role="img" aria-label="Bookmarked in Plans"><Bookmark size={12} /></span>{/if}
   </span>
   <span class="time">{time}</span>
 </button>

@@ -23,7 +23,7 @@
     class:expanded
     style:--lines={lines}
     onclick={toggle}
-    title={expanded ? "Collapse" : "Show all"}><PostText text={post.body} /></button
+    data-tip={expanded ? "Collapse" : "Show all"} aria-label={expanded ? "Collapse" : "Show all"}><PostText text={post.body} /></button
   >
 {:else}
   <p class="body"><PostText text={post.body} /></p>

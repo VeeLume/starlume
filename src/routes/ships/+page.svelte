@@ -270,7 +270,7 @@
           class:active={view === id}
           aria-selected={view === id}
           disabled={id !== "ships" && !shipsUi.ship}
-          title={id !== "ships" && !shipsUi.ship ? "Pick a ship first" : undefined}
+          data-tip={id !== "ships" && !shipsUi.ship ? "Pick a ship first" : undefined}
           onclick={() => browse.set("tab", id)}>{label}</button
         >
       {/each}

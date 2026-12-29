@@ -33,7 +33,7 @@
   {#snippet right()}
     {#if isFull(set)}<span class="full">Full set</span>{:else if set.full.length > 1}<span
         class="of"
-        title={set.full.join(", ")}>{set.got}/{set.full.length}</span
+        data-tip={set.full.join(", ")}>{set.got}/{set.full.length}</span
       >{/if}
   {/snippet}
   <span class="pieces">
@@ -46,7 +46,7 @@
   {#if bestQ >= 0}
     <span class="meta"><Quality q={bestQ} prefix="avg Q" /><span class="crafted">crafted</span></span>
   {/if}
-  {#if where}<span class="where" title={where}>{where}</span>{/if}
+  {#if where}<span class="where" data-tip={where}>{where}</span>{/if}
 </Card>
 
 <style>

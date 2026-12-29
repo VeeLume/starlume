@@ -379,11 +379,11 @@
 </script>
 
 {#snippet lead(s: SlotView | null)}
-  <span class="sz" class:locked={s && !s.editable} title={s && !s.editable ? "Can't be changed" : undefined}>{s?.size ? `S${s.size}` : ""}</span>
+  <span class="sz" class:locked={s && !s.editable} data-tip={s && !s.editable ? "Can't be changed" : undefined}>{s?.size ? `S${s.size}` : ""}</span>
 {/snippet}
 
 {#snippet power(on: boolean, paths: string[], label: string)}
-  <button type="button" class="pw" class:offb={!on} title={on ? "Switch off" : "Switch on"} aria-label="{on ? 'Switch off' : 'Switch on'} {label}" onclick={() => ontoggle(paths)}
+  <button type="button" class="pw" class:offb={!on} data-tip={on ? "Switch off" : "Switch on"} aria-label="{on ? 'Switch off' : 'Switch on'} {label}" onclick={() => ontoggle(paths)}
     ><Power size={13} /></button
   >
 {/snippet}
@@ -406,7 +406,7 @@
       <b>{s.itemType === "WeaponDefensive" ? `${cmKind(s)} launcher` : (s.name ?? "Empty")}</b>
       {#if tier(s)}<span class="tier">{tier(s)}</span>{/if}
       {#if s.itemType === "WeaponGun" && damageType(s.stats)}<span class="tier">{damageType(s.stats)}</span>{/if}
-      {#if s.crafted}<span class="crafted" title="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
+      {#if s.crafted}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
       {#if sub && labels.get(k)}<span class="place">{labels.get(k)}</span>{/if}
       {#if facts(s).length}
         <span class="facts">{#each facts(s) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>
@@ -461,7 +461,7 @@
               {/if}
             {:else if gunPower && sys.id === poolBox}
               {@const g = gunPower}
-              <div class="need" title="The weapons pool feeds every gun, pilot and turret alike">
+              <div class="need" data-tip="The weapons pool feeds every gun, pilot and turret alike">
                 <span>Power</span>
                 <span class="tr"><i class:short={g.share < 1} style:width="{g.share * 100}%"></i></span>
                 <b>{num(g.given, 1)} of {num(g.need, 1)} pips</b>
@@ -551,7 +551,7 @@
       {#if r.head.itemType === "MissileLauncher"}
         <div class="racks">
           {#each r.parts as p (key(p))}
-            <button type="button" class="slotchip" class:sel={selected === key(p)} disabled={!p.editable} data-part onclick={() => onpick([p])} title={p.label}>
+            <button type="button" class="slotchip" class:sel={selected === key(p)} disabled={!p.editable} data-part onclick={() => onpick([p])} data-tip={p.label}>
               <small>{p.label?.replace(/^Missile Slot /, "") ?? ""}</small><b>{p.name}</b>
             </button>
           {/each}

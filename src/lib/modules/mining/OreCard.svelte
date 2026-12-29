@@ -8,7 +8,7 @@
   // the ore's share, so a trace of it in another ore's rock sinks), richest,
   // or heaviest. "Tune a loadout" opens Loadouts measured on this ore's rocks
   // (design pass 5: question 4, the best loadout for an ore, without a form).
-  import { Segmented } from "@veelume/ui";
+  import { Button, Segmented } from "@veelume/ui";
   import type { AreaView, ClassSharesView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
   import { miningUi } from "$lib/state/mining.svelte";
@@ -77,19 +77,15 @@
   {/snippet}
   <p class="sub">{rows.length} {rows.length === 1 ? "distribution" : "distributions"} in {tables} spawn {tables === 1 ? "table" : "tables"}</p>
   <div class="tune">
-    <button
-      type="button"
-      class="btn"
-      onclick={() => {
+    <Button variant="secondary" onclick={() => {
         miningUi.measure = "all";
         miningUi.measureOre = ore;
         miningUi.view = "lo";
-      }}>Tune a loadout for {name} →</button
-    >
+      }}>Tune a loadout for {name} →</Button>
     <small class="faint">opens Loadouts measured on {name}</small>
   </div>
   <div class="head label" class:cls={withClasses}>
-    <span>Where</span><span title="Its share of the rock when present">share</span>{#if withClasses}<span>Your {ship}</span><span>good</span>{/if}
+    <span>Where</span><span data-tip="Its share of the rock when present">share</span>{#if withClasses}<span>Your {ship}</span><span>good</span>{/if}
   </div>
   <MassAxis />
   <div class="rocks">

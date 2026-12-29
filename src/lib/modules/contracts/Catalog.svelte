@@ -13,10 +13,13 @@
   //
   // Your own rank (the standing read) and your own times arrive in later
   // slices; until then the ladder shows the window without a "you".
+  import { sentence } from "$lib/text";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import {
+    Figure,
+    Figures,
     Icon,
     Surface,
     createBrowseState,
@@ -613,15 +616,12 @@
         <h2 class="scope-h">
           <span>Unlocks {missionTitle(gateScope.target)}</span>
         </h2>
-        <div class="stat-tiles">
-          <div class="stat-tile">
-            <b>{standingStore.known ? `${Math.min(gateScope.progress.have, g.need)} of ${g.need}` : g.need}</b>
-            <span>{points ? "points" : "runs"}{standingStore.known ? " done" : " it asks for"}</span>
-          </div>
-          <div class="stat-tile"><b>{gateRows.length}</b><span>{gateRows.length === 1 ? "mission" : "missions"} count</span></div>
-          <div class="stat-tile"><b>{gateRuns.fewest ?? "—"}</b><span>runs at the fewest</span></div>
-          <div class="stat-tile"><b>{gateRuns.fastest != null ? span(gateRuns.fastest) : "—"}</b><span>at the quickest</span></div>
-        </div>
+        <Figures>
+          <Figure label={sentence(`${points ? "points" : "runs"}${standingStore.known ? " done" : " it asks for"}`)} value={String(standingStore.known ? `${Math.min(gateScope.progress.have, g.need)} of ${g.need}` : g.need)} />
+          <Figure label={sentence(`${gateRows.length === 1 ? "mission" : "missions"} count`)} value={String(gateRows.length)} />
+          <Figure label="Runs at the fewest" value={String(gateRuns.fewest ?? "—")} />
+          <Figure label="At the quickest" value={String(gateRuns.fastest != null ? span(gateRuns.fastest) : "—")} />
+        </Figures>
       </div>
     </section>
   {:else if scope}
@@ -637,12 +637,12 @@
             blocked={ownedKnown && blueprintsStore.owns(scope) ? "You own this blueprint" : ""}
           />
         </h2>
-        <div class="stat-tiles">
-          <div class="stat-tile"><b>{oddsText(bestChance)}</b><span>per run at best</span></div>
-          <div class="stat-tile"><b>{scoped.length}</b><span>{scoped.length === 1 ? "mission" : "missions"}</span></div>
-          <div class="stat-tile"><b>{runs ?? "—"}</b><span>runs to have it</span></div>
-          <div class="stat-tile"><b>{fastest != null ? span(fastest) : "—"}</b><span>at the quickest</span></div>
-        </div>
+        <Figures>
+          <Figure label="Per run at best" value={oddsText(bestChance)} />
+          <Figure label={sentence(scoped.length === 1 ? "mission" : "missions")} value={String(scoped.length)} />
+          <Figure label="Runs to have it" value={String(runs ?? "—")} />
+          <Figure label="At the quickest" value={String(fastest != null ? span(fastest) : "—")} />
+        </Figures>
         {#if scopePool}
           <p class="scope-pool">
             Pool of {scopePool.blueprints.length}:
@@ -682,7 +682,7 @@
           {@const time = timeCell(r, sessionStore.runMinutes)}
           <Expand.Row title={r.title} open={expanded.has(r.key)} ontoggle={() => toggleRow(r.key)}>
             {#snippet gutter()}
-              <span class="tile" style:--hue={cat.hue} title={r.category?.name ?? "Mission"}>
+              <span class="tile" style:--hue={cat.hue} data-tip={r.category?.name ?? "Mission"} role="img" aria-label={r.category?.name ?? "Mission"}>
                 <Icon icon={cat.icon} />
               </span>
             {/snippet}
@@ -699,7 +699,7 @@
                 <span class="c2">
                   <span>{r.faction?.name ?? "No faction"}</span>
                   {#if r.ladder}
-                    <span title={windowText(r.ladder)}><RankLadder ladder={r.ladder} you={r.you} label="Rank: {windowText(r.ladder)}" /></span>
+                    <span data-tip={windowText(r.ladder)} role="img" aria-label={windowText(r.ladder)}><RankLadder ladder={r.ladder} you={r.you} label="Rank: {windowText(r.ladder)}" /></span>
                   {:else}
                     <small>no rank needed</small>
                   {/if}
@@ -769,7 +769,7 @@
                 : "Mission first"
               : `${g.need} ${points ? "points" : "runs"} of ${g.missions.length > 1 ? "any of these" : "this"}`}
             {#if g.missions.length > 1}
-              <button type="button" class="link" title="Show the missions that count toward it" onclick={() => showGate(m, gi)}
+              <button type="button" class="link" data-tip="Show the missions that count toward it" onclick={() => showGate(m, gi)}
                 >{g.missions.length} missions</button
               >
             {/if}
@@ -779,7 +779,7 @@
             {#each g.missions as c (c.mission_id)}
               {@const done = c.contracts.some((x) => standingStore.completed.has(x))}
               <li class:done>
-                <button type="button" class="link" title="Find {c.title ?? 'it'} in the catalog" onclick={() => openMission(c)}>↳ {c.title ?? "?"}</button>
+                <button type="button" class="link" data-tip="Find {c.title ?? 'it'} in the catalog" onclick={() => openMission(c)}>↳ {c.title ?? "?"}</button>
                 {#if points && p.left > 0}<span class="runs">{runsOf(p.left, c)} runs</span>{/if}
                 {#if done}<small>done</small>{/if}
               </li>

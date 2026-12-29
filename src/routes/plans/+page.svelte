@@ -12,17 +12,19 @@
   // qualities that material comes in ($lib/quality). `?tab=` and `?plan=`
   // open a tab on a plan: Plan and Bookmark elsewhere link here.
   // Which plan is in view and which session choice is open are page-local.
+  import { sentence } from "$lib/text";
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { Button, ConfirmDialog, Dialog, Picker } from "@veelume/ui";
+  import { Figure, Figures, Tag, Button, ConfirmDialog, Dialog, Picker } from "@veelume/ui";
   import { ArrowRight, ArrowUpRight, Bookmark, GripVertical, Pencil, Plus, Target, Trash2 } from "lucide-svelte";
   import type { BlueprintRowView, PartChoice, PartSource, PlanBoard, PlanCraft, PlanSlot, RepFilter, StepKind, TrackKind } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
-  import { KIND_TEXT, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
+  import { KIND_TEXT, KIND_TONE, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
@@ -489,7 +491,7 @@
     <button
       type="button"
       class="grip"
-      title="Drag the row to reorder it, or use the arrow keys here"
+      data-tip="Drag the row to reorder it, or use the arrow keys here"
       aria-label="Move {p.name}: arrow up or down"
       onkeydown={(e) => {
         if (e.key === "ArrowUp" && n > 0) {
@@ -575,8 +577,8 @@
               onblur={(e) => rename(d, e.currentTarget.value)}
             />
           {:else}
-            <h2 class="band-name" title={d.name}>{d.name}</h2>
-            <button type="button" class="tool pen" title="Rename it" aria-label="Rename this plan" onclick={() => (renaming = true)}
+            <h2 class="band-name" data-tip={d.name}>{d.name}</h2>
+            <button type="button" class="tool pen" data-tip="Rename it" aria-label="Rename this plan" onclick={() => (renaming = true)}
               ><Pencil size={14} /></button
             >
           {/if}
@@ -588,21 +590,21 @@
           <button
             type="button"
             class="tool"
-            title={d.parked ? "Plan it: it reserves materials and parts again" : "Move it to your bookmarks: it reserves nothing"}
+            data-tip={d.parked ? "Plan it: it reserves materials and parts again" : "Move it to your bookmarks: it reserves nothing"}
             aria-label={d.parked ? "Plan it" : "Move to bookmarks"}
             onclick={() => void parkPlan(d.id, !d.parked)}
             >{#if d.parked}<Target size={15} />{:else}<Bookmark size={15} />{/if}</button
           >
         {/if}
         {#if (target?.ship && on("ships")) || (target?.family && on("crafting"))}
-          <button type="button" class="tool" title={target.ship ? "Open the ship" : "Open the recipe"} aria-label={target.ship ? "Open the ship" : "Open the recipe"} onclick={open}
+          <button type="button" class="tool" data-tip={target.ship ? "Open the ship" : "Open the recipe"} aria-label={target.ship ? "Open the ship" : "Open the recipe"} onclick={open}
             ><ArrowUpRight size={15} /></button
           >
         {/if}
         {#if itemLink}
-          <a class="tool" title="Open the item" aria-label="Open the item" href={itemLink}><ArrowUpRight size={15} /></a>
+          <a class="tool" data-tip="Open the item" aria-label="Open the item" href={itemLink}><ArrowUpRight size={15} /></a>
         {/if}
-        <button type="button" class="tool bad" title="Remove the plan" aria-label="Remove the plan" onclick={() => (removing = d)}><Trash2 size={15} /></button>
+        <button type="button" class="tool bad" data-tip="Remove the plan" aria-label="Remove the plan" onclick={() => (removing = d)}><Trash2 size={15} /></button>
       </div>
     </div>
     <div class="band-meta">
@@ -619,7 +621,7 @@
         value={d.notes}
         placeholder="Add a note"
         aria-label="Notes"
-        title="Your own words about this plan"
+        data-tip="Your own words about this plan"
         onchange={(e) => void setPlanNotes(d.id, e.currentTarget.value)}
       ></textarea>
     </div>
@@ -675,9 +677,9 @@
           <div class="slots">
             {#each c.slots as s, i (i)}
               {@const choice = slotChoice(s)}
-              <div class="slot" title={s.moves.length ? `Moves ${s.moves.join(", ")}` : "Moves no stat"}>
+              <div class="slot" data-tip={s.moves.length ? `Moves ${s.moves.join(", ")}` : "Moves no stat"}>
                 <span class="slot-mat"
-                  ><i class:held={s.held} title={s.held ? "Your stock covers it" : "Not covered by your stock"}></i>{s.material}<span
+                  ><i class:held={s.held} data-tip={s.held ? "Your stock covers it" : "Not covered by your stock"} role="img" aria-label={s.held ? "Your stock covers it" : "Not covered by your stock"}></i>{s.material}<span
                     class="dim mono">{slotAmount(s)}</span
                   ></span
                 >
@@ -777,19 +779,19 @@
                       class:on
                       style:--hue="var(--hue-rose)"
                       aria-checked={on}
-                      title={p.name}
+                      data-tip={p.name}
                       onclick={() => pickPlan(p.id)}>{short(p.id)}</button
                     >
                   {/each}
                 </div>
               </div>
             {/snippet}
-            <div class="stat-tiles focus-tiles">
+            <Figures class="max-w-170">
               {#each view.card.tiles as t (t.label)}
-                <div class="stat-tile"><b>{t.value}</b><span>{t.label}</span></div>
+                <Figure label={sentence(t.label)} value={String(t.value)} />
               {/each}
-            </div>
-            <p class="route-line" title={view.card.route}>{view.card.route}</p>
+            </Figures>
+            <p class="route-line" data-tip={view.card.route}>{view.card.route}</p>
           </NowCard>
           </div>
 
@@ -822,7 +824,7 @@
                     <span class="text">
                       <span class="step-title">{s.title}</span>
                       <span class="step-sub">
-                        <span class="hue-chip" class:wait={s.blocked}>{s.blocked ? "waits" : KIND_TEXT[s.kind]}</span>
+                        <Pill label={s.blocked ? "waits" : KIND_TEXT[s.kind]} tone={s.blocked ? "destructive" : KIND_TONE[s.kind]} />
                         <span>{s.detail}</span>
                         {#if s.kind === "earn" && s.id.startsWith("earn:") && on("contracts")}
                           <!-- The step's id carries the blueprint; Contracts scopes its catalog to it.
@@ -842,7 +844,7 @@
                           <a class="earn-lk" href="/contracts?q={encodeURIComponent(s.mission.title)}&open={encodeURIComponent(s.mission.id)}">Mission</a>
                         {/if}
                         {#if shownFocus.kind === "plan" ? other : s.plans.length > 1}
-                          {#each s.plans as p (p)}<span class="tag" title={names.get(p) ?? p}>{short(p)}</span>{/each}
+                          {#each s.plans as p (p)}<span data-tip={names.get(p) ?? p}><Tag label={short(p)} /></span>{/each}
                         {/if}
                       </span>
                     </span>
@@ -924,9 +926,9 @@
               {#each board.parts as c (c.item)}
                 <div class="part">
                   <span class="part-text"
-                    ><span class="part-name" title={c.name}>{c.count > 1 ? `${c.count} × ${c.name}` : c.name}</span><span
+                    ><span class="part-name" data-tip={c.name}>{c.count > 1 ? `${c.count} × ${c.name}` : c.name}</span><span
                       class="part-plans"
-                      title={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).filter((n) => n !== c.name).join(", ")}</span
+                      data-tip={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).filter((n) => n !== c.name).join(", ")}</span
                     ></span
                   >
                   <span class="src" role="radiogroup" aria-label="{c.name} from">
@@ -939,7 +941,7 @@
                         class:on={c.chosen === id}
                         aria-checked={c.chosen === id}
                         disabled={!has}
-                        title={c.mission && c.chosen === id ? "Take it from the mission again" : undefined}
+                        data-tip={c.mission && c.chosen === id ? "Take it from the mission again" : undefined}
                         onclick={() => void setPartSource(c.item, c.mission && c.chosen === id ? null : id)}>{short}</button
                       >
                     {/each}
@@ -956,7 +958,7 @@
               <p class="dim none">No open plan needs materials.</p>
             {/if}
             {#each board.ledger as m, i (`${m.material}:${m.minQuality}:${m.bulk}`)}
-              <div class="mat" title={m.plans.map((p) => names.get(p) ?? p).join("\n")}>
+              <div class="mat" data-tip={m.plans.map((p) => names.get(p) ?? p).join("\n")}>
                 <span class="mat-name"><span>{m.material}</span><span class="dim mono">{m.minQuality > 1 ? `Q${m.minQuality}+` : "any quality"}</span></span>
                 <span class="need"><i class="wanted" style:width="{bars[i].need}%"></i><i class="held" style:width="{bars[i].held}%"></i></span>
                 <span class="mat-figure mono"><span class={bars[i].state}>{amount(m, m.held)}</span><span class="unit">/ {amount(m, m.need)} {m.bulk ? "SCU" : "pcs"}</span></span>
@@ -1118,9 +1120,6 @@
     opacity: 0.9;
   }
 
-  .stat-tiles {
-    max-width: 680px;
-  }
   .craft {
     display: flex;
     flex-direction: column;
@@ -1450,9 +1449,6 @@
     margin-top: 3px;
     font-size: var(--text-small);
     color: var(--text-faint);
-  }
-  .hue-chip.wait {
-    --hue: var(--destructive);
   }
   .pright {
     display: flex;

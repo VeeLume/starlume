@@ -9,9 +9,10 @@
   // crew, kept across loadouts with as many heads. Crew
   // mates on the rock are rows with ✕; Bring along offers your crew's saved
   // loadouts, each with what it adds, and only when there are some.
+  import { sentence } from "$lib/text";
   import { X } from "lucide-svelte";
   import type { EvalView, LoadoutView, MiningCatalogView, MiningReportView } from "$lib/bindings";
-  import { Select } from "@veelume/ui";
+  import { Figure, Figures, Select } from "@veelume/ui";
   import Monogram from "$lib/components/Monogram.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
   import {
@@ -150,9 +151,9 @@
     />
   {/if}
   {#if own.length}
-    <div class="stat-tiles">
-      {#each tiles as t (t.k)}<div class="stat-tile" title={t.note}><b class:good={t.good}>{t.v}</b><span>{t.k}</span></div>{/each}
-    </div>
+    <Figures class="grid-cols-2!">
+      {#each tiles as t (t.k)}<div data-tip={t.note}><Figure label={sentence(t.k)} value={String(t.v)} class={t.good ? "text-success" : ""} /></div>{/each}
+    </Figures>
   {/if}
   <HeadsEditor {catalog} lasers={own} base={based?.loadout.lasers ?? null} {open} {onopen} onchange={(next) => void setOwnLasers(next)}
     ontoggle={(i, off) => void setHeadOff(i, off)}
@@ -162,7 +163,7 @@
       <Monogram name={c.who} size={22} />
       <b>{c.who}</b>
       <span class="faint">{c.ship ? `${c.ship}, ` : ""}{c.gear}</span>
-      <button type="button" class="x" onclick={() => void removeSupport(c.id, c.who)} title="Take {c.who} off the rock" aria-label="Remove {c.who}"
+      <button type="button" class="x" onclick={() => void removeSupport(c.id, c.who)} data-tip="Take {c.who} off the rock" aria-label="Remove {c.who}"
         ><X size={13} /></button
       >
     </div>
@@ -171,7 +172,7 @@
     <div class="bring">
       <span class="faint">Bring along</span>
       {#each bench.slice(0, 4) as b (b.s.id)}
-        <button type="button" class="bn" onclick={() => void addSupport(b.s.id)} title="{b.s.owner}'s {b.s.name}">
+        <button type="button" class="bn" onclick={() => void addSupport(b.s.id)} data-tip="{b.s.owner}'s {b.s.name}">
           <Monogram name={b.s.owner ?? ""} size={22} />{b.s.owner}{#if b.gain !== null}<b class:good={b.gain > 0}
               >{b.gain > 0 ? "+" : b.gain < 0 ? "−" : "±"}{Math.abs(b.gain)}</b
             >{/if}

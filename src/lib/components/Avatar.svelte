@@ -26,7 +26,7 @@
   });
 </script>
 
-<span class="avatar" class:muted style="--avatar-size: {size}" {title}>
+<span class="avatar" class:muted style="--avatar-size: {size}" data-tip={title}>
   {#if src && !broken}
     <img {src} alt="" onerror={() => (broken = true)} />
   {:else}

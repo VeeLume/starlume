@@ -2,6 +2,7 @@
   // The panel over the star map: where one is, with the way up and the next
   // planet always in the same spot, what the map's layers show around here,
   // and what there is to go to.
+  import { Button } from "@veelume/ui";
   import { untrack } from "svelte";
   import type { OutpostKind, Service } from "$lib/bindings";
   import { gm, shortName, type Atlas, type Node } from "$lib/maps/star/atlas";
@@ -114,8 +115,8 @@
 {#snippet hop()}
   {#if next}
     <span class="hop">
-      <button type="button" title={next[0].name} aria-label={next[0].name} onclick={() => onhop(next[0])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-      <button type="button" title={next[1].name} aria-label={next[1].name} onclick={() => onhop(next[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+      <button type="button" data-tip={next[0].name} aria-label={next[0].name} onclick={() => onhop(next[0])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+      <button type="button" data-tip={next[1].name} aria-label={next[1].name} onclick={() => onhop(next[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </span>
   {/if}
 {/snippet}
@@ -137,7 +138,7 @@
   {#if panel.kinds.length}
     <div class="kinds" role="group" aria-label="Show one kind">
       {#each panel.kinds as k (k.kind)}
-        <button type="button" class:on={kind === k.kind} class:off={kind && kind !== k.kind} aria-pressed={kind === k.kind} title={OUTPOST[k.kind].many} aria-label={OUTPOST[k.kind].many} onclick={() => onkind(k.kind)}>
+        <button type="button" class:on={kind === k.kind} class:off={kind && kind !== k.kind} aria-pressed={kind === k.kind} data-tip={OUTPOST[k.kind].many} aria-label={OUTPOST[k.kind].many} onclick={() => onkind(k.kind)}>
           <Glyph id={k.kind} hue={kind && kind !== k.kind ? "--text-faint" : "--text"} />{k.n}
         </button>
       {/each}
@@ -147,8 +148,8 @@
 {#snippet foot()}
   {#if panel.surface || panel.key === TRIP}
     <footer>
-      {#if panel.surface}<button type="button" class="btn" onclick={onsurface}>See the surface</button>{/if}
-      {#if panel.key === TRIP}<a class="btn" href="/plans">Open in Plans</a>{/if}
+      {#if panel.surface}<Button variant="secondary" onclick={onsurface}>See the surface</Button>{/if}
+      {#if panel.key === TRIP}<Button variant="secondary" href="/plans">Open in Plans</Button>{/if}
     </footer>
   {/if}
 {/snippet}
@@ -397,10 +398,7 @@
     padding: 12px 16px;
     border-top: 1px solid var(--border);
   }
-  footer .btn {
+  footer > :global(*) {
     flex: 1;
-    justify-content: center;
-    text-align: center;
-    text-decoration: none;
   }
 </style>

@@ -94,7 +94,7 @@
         {#each detail.facts as f (f.label)}
           <div>
             <dt>{f.label}</dt>
-            <dd title={f.value}>{f.value}</dd>
+            <dd data-tip={f.value}>{f.value}</dd>
           </div>
         {/each}
       </dl>

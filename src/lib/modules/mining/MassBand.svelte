@@ -86,7 +86,7 @@
     <span class="bubble" style:left={at(value)}>{fmt(value)}<span class="sh">{stale ? " · updating…" : label2}</span></span>
     <span class="needle" style:left={at(value)}></span>
     <span class="rail" style:background-image={gradient}></span>
-    <span class="scan" style:left={at(scan)} title="Scanned mass"></span>
+    <span class="scan" style:left={at(scan)} data-tip="Scanned mass" role="img" aria-label="Scanned mass"></span>
     <input
       type="range"
       min="0"

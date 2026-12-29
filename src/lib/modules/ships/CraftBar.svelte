@@ -152,10 +152,10 @@
     {#each sliders as s (s.i)}
       {@const q = shown[s.i]}
       {@const e = effectOf(s, q)}
-      <div class="st" title="{s.names.join(', ')}: the minimum quality of its {s.slot.material.name}">
+      <div class="st" data-tip="{s.names.join(', ')}: the minimum quality of its {s.slot.material.name}">
         <span class="st-n" class:main={!minor(s.names)}><b>{s.names.join(", ")}</b><small>{s.slot.material.name}</small></span>
         <span class="q">
-          <span class="stock" style:left={at(s, snapUp(s.stops, recipe?.defaultQuality ?? 500))} title="Stock quality"></span>
+          <span class="stock" style:left={at(s, snapUp(s.stops, recipe?.defaultQuality ?? 500))} data-tip="Stock quality" role="img" aria-label="Stock quality"></span>
           {#if s.stops.length > 1}
             <input
               type="range"

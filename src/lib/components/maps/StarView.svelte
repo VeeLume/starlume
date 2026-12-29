@@ -3,7 +3,7 @@
   // legend, and the panel that says where one is. Each layer is one of the
   // app's modules; one that is off or has nothing to show is not in the legend.
   import { onMount, untrack } from "svelte";
-  import { storedValue } from "@veelume/ui";
+  import { SearchField, Button, storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
   import { marksOf } from "$lib/maps/outside/model";
@@ -387,14 +387,13 @@
 
 <div class="line">
   <div class="find" bind:this={find} onfocusin={() => (looking = true)} onfocusout={(e) => (looking = !!find?.contains(e.relatedTarget as HTMLElement | null))}>
-    <input
-      class="input"
-      type="search"
+    <SearchField
+      class="w-70"
       value={v.q}
-      oninput={(e) => url.set("q", e.currentTarget.value)}
+      onsearch={(q) => url.set("q", q)}
       onkeydown={onfind}
       placeholder="Planet, station or outpost"
-      aria-label="Search places"
+      label="Search places"
     />
     {#if looking && v.q.trim().length > 1}
       <div class="hits">
@@ -462,7 +461,7 @@
     {#if mapStore.outsideError(inside.id)}
       <div class="state">
         <p class="error">{mapStore.outsideError(inside.id)}</p>
-        <button type="button" class="btn" onclick={() => loadOutside(channel, inside.id)}>Try again</button>
+        <Button variant="secondary" onclick={() => loadOutside(channel, inside.id)}>Try again</Button>
       </div>
     {/if}
     {#key inside.id}
@@ -547,7 +546,7 @@
     color: var(--text-dim);
     pointer-events: none;
   }
-  .state button {
+  .state :global(button) {
     pointer-events: auto;
   }
   .find {

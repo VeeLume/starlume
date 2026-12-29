@@ -109,21 +109,21 @@
     gap: 4px;
   }
   .handle {
-    font-size: 20px;
+    font-size: 1.25rem;
     font-weight: 600;
   }
 
   h2 {
-    font-size: 16px;
+    font-size: 1rem;
     margin: 0 0 8px;
   }
   h3 {
-    font-size: 14px;
+    font-size: 0.875rem;
     margin: 0 0 6px;
   }
 
   .module-tag {
-    font-size: 10px;
+    font-size: 0.625rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--primary-text);
