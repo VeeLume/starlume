@@ -422,6 +422,22 @@ pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
     })
 }
 
+/// What its engines push to each side; stock parts, no cargo.
+pub(crate) fn thrust(cooked: &CookedData, class: &str) -> Option<svc_nav::Thrust> {
+    let push = mod_ships::flight(cooked, class)?.acceleration?;
+    let thrust = svc_nav::Thrust {
+        ahead: push.forward * G,
+        back: push.backward * G,
+        left: push.left * G,
+        right: push.right * G,
+        up: push.up * G,
+        down: push.down * G,
+    };
+    let least = (thrust.ahead.min(thrust.back).min(thrust.left))
+        .min(thrust.right.min(thrust.up).min(thrust.down));
+    (least > 0.0).then_some(thrust)
+}
+
 /// The landing pad a ship needs, "XS" to "XL", by the lists UEX left on disk.
 fn pad_of(app: &AppHandle, cooked: &Arc<CookedData>, class: &str) -> Option<String> {
     let (guid, _) = cooked.ships.by_record_name(class)?;
