@@ -9,7 +9,7 @@ const flying = (fuel: number, range: number, left?: number): Voyage => ({
   pos: null,
   fuel,
   range,
-  jump: left === undefined ? null : { from: null, to: null, start: null, end: null, all: 50, left, arrival: null },
+  jump: left === undefined ? null : { from: null, to: null, goal: null, start: null, end: null, all: 50, left, arrival: null },
 });
 
 describe("where to refuel", () => {

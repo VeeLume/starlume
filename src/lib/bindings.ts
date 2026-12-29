@@ -3970,6 +3970,15 @@ export type Jump = {
  */
 from: string | null; to: string | null; 
 /**
+ * It ends at the Lagrange or jump point that place stands at, short of
+ * it: a hop to it follows.
+ */
+short: boolean; 
+/**
+ * Where the whole way goes, when that is somewhere else than `to`.
+ */
+goal: string | null; 
+/**
  * Gm from the star.
  */
 start: [number, number, number] | null; end: [number, number, number] | null; 
@@ -4195,6 +4204,12 @@ export type LogEventKind =
  * when the route is recalculated under way).
  */
 { type: "QuantumRouteCalculated"; origin: string; destination: string } | 
+/**
+ * What the drive will burn on the route to `destination`, logged with
+ * every route. In millionths of an SCU, so it says how far it is
+ * (`svc_nav`'s routes).
+ */
+{ type: "QuantumFuelEstimated"; vehicle_class: string | null; destination: string; fuel: number } | 
 /**
  * The quantum drive arrived at the route's final destination.
  */
