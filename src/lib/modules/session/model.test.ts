@@ -92,6 +92,13 @@ const book: SessionNames = {
     Vega2_NewCorvo: named("New Corvo", ["Aremis", "Vega"]),
     Vega3_Tarnhold: named("Tarnhold", ["Brell", "Vega"]),
   },
+  areas: {
+    1: { place: "New Corvo", system: "Vega" },
+    2: { place: "Aremis", system: "Vega" },
+    3: { place: null, system: "Vega" },
+    4: { place: null, system: "Tarn" },
+    9: null,
+  },
   shops: { SCShop_TinkersBench_NewCorvo: { name: "Tinkers Bench", parents: [], resolved: false } },
   vehicles: { VEGA_Courier_Mk2: named("Vega Courier Mk II") },
   items: { [ITEM]: named("Pocket Multitool") },
@@ -202,6 +209,7 @@ describe("names", () => {
     expect(nameQuery(s)).toEqual({
       channel: "LIVE",
       places: ["Vega2_NewCorvo"],
+      areas: [],
       shops: ["SCShop_TinkersBench_NewCorvo"],
       vehicles: ["VEGA_Courier_Mk2"],
       items: [{ guid: ITEM, class_name: "tnkr_multitool_01" }],
@@ -319,6 +327,28 @@ describe("readSession", () => {
         entry(3, T0 + 9 * MIN, location("Vega3_Tarnhold")),
       ]),
     ).toMatchObject({ name: "Tarnhold", leftAt: null });
+  });
+
+  it("knows where one is by the areas alone, and that one left a place for open space", () => {
+    const where = (areas: [number, number][], timeline: Entry[] = []) =>
+      readSession(session(timeline, [], { areas: areas.map(([m, area]) => ({ at: T0 + m * MIN, area })) }), names, T0 + 30 * MIN).status.where;
+    // No inventory opened anywhere: the timeline has no place.
+    expect(where([[1, 2], [4, 1]])).toMatchObject({ name: "New Corvo", system: "Vega", arrivedAt: T0 + 4 * MIN, leftAt: null });
+    // A body is where one is, whatever place the timeline had before.
+    const opened = entry(1, T0 + 2 * MIN, location("Vega2_NewCorvo"));
+    expect(where([[1, 1], [5, 2]], [opened])).toMatchObject({ name: "Aremis", arrivedAt: T0 + 5 * MIN, leftAt: null });
+    // Out in space since, and on to the next system.
+    expect(where([[1, 1], [5, 3], [9, 4]], [opened])).toMatchObject({ name: "New Corvo", system: "Tarn", leftAt: T0 + 5 * MIN });
+    expect(where([[1, 3]])).toMatchObject({ name: null, system: "Vega", arrivedAt: T0 + MIN });
+    // What is no place of the map says nothing; back in the same one is no arrival.
+    expect(where([[1, 1], [5, 9], [6, 1]])).toMatchObject({ name: "New Corvo", arrivedAt: T0 + MIN });
+    expect(where([[3, 9]], [opened])).toMatchObject({ name: "New Corvo", arrivedAt: T0 + 2 * MIN });
+  });
+
+  it("asks for the areas it has no answer for", () => {
+    const s = session([], [], { areas: [1, 9, 1, 7].map((area) => ({ at: T0, area })) });
+    expect(nameQuery(s).areas).toEqual([1, 9, 7]);
+    expect(unanswered(nameQuery(s), book)?.areas).toEqual([7]);
   });
 
   it("keeps only the arrival's jurisdiction without telemetry", () => {

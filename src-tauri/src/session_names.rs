@@ -43,6 +43,8 @@ pub struct SessionNameQuery {
     pub channel: Option<String>,
     /// `EntryKind::Location::location`, refinery locations.
     pub places: Vec<String>,
+    /// The log's numbers of the areas come into (`AreaVisit::area`).
+    pub areas: Vec<u32>,
     /// `shop` of purchases and trades.
     pub shops: Vec<String>,
     /// Vehicle class names.
@@ -95,6 +97,14 @@ impl DisplayName {
     }
 }
 
+/// Where an area is on the star map.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct AreaName {
+    /// The place, or the body it is on; `None`: open space.
+    pub place: Option<String>,
+    pub system: String,
+}
+
 /// The names, each keyed by the internal name (or GUID) it was asked by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct SessionNames {
@@ -102,6 +112,8 @@ pub struct SessionNames {
     /// cleaned name, and asking again after `data:changed` may do better.
     pub data_loaded: bool,
     pub places: BTreeMap<String, DisplayName>,
+    /// By the area's number; `None`: not on the map.
+    pub areas: BTreeMap<u32, Option<AreaName>>,
     pub shops: BTreeMap<String, DisplayName>,
     pub vehicles: BTreeMap<String, DisplayName>,
     /// By item GUID.
@@ -121,6 +133,26 @@ fn clean_place_name(internal: &str) -> DisplayName {
         parents: place.system.into_iter().collect(),
         resolved: false,
     }
+}
+
+fn area_names(
+    areas: &[u32],
+    cooked: Option<&svc_data::CookedData>,
+) -> BTreeMap<u32, Option<AreaName>> {
+    let mut names: BTreeMap<u32, Option<AreaName>> = areas.iter().map(|a| (*a, None)).collect();
+    let Some(cooked) = cooked.filter(|_| !areas.is_empty()) else {
+        return names;
+    };
+    let (map, known) = (cooked.star_map(), cooked.areas());
+    for (area, name) in &mut names {
+        *name = (known.get(area))
+            .and_then(|guid| cooked.star_spot(&map, guid))
+            .map(|spot| AreaName {
+                place: (spot.place).and_then(|id| map.name_of(&id).map(str::to_owned)),
+                system: spot.system,
+            });
+    }
+    names
 }
 
 /// Answer `query` from `cooked` (or from the cleaners alone without it).
@@ -150,6 +182,7 @@ pub(crate) fn resolve(
                 (internal.clone(), name)
             })
             .collect(),
+        areas: area_names(&query.areas, cooked),
         shops: query
             .shops
             .iter()
@@ -238,6 +271,7 @@ pub(crate) fn resolve(
 /// are cleaned either way: a query of only those loads nothing.
 fn needs_data(query: &SessionNameQuery) -> bool {
     !(query.places.is_empty()
+        && query.areas.is_empty()
         && query.vehicles.is_empty()
         && query.items.is_empty()
         && query.resources.is_empty()
@@ -291,6 +325,7 @@ mod tests {
         SessionNameQuery {
             channel: Some("LIVE".into()),
             places: vec!["Vega2_NewCorvo".into(), "RR_JP_VegaTarn".into()],
+            areas: vec![3_490_636_373],
             shops: vec!["SCShop_TinkersBench_NewCorvo-002".into()],
             vehicles: vec!["VEGA_Courier_Mk2".into()],
             items: vec![ItemRef {
@@ -313,6 +348,8 @@ mod tests {
         assert_eq!(place.parents, ["Vega"]);
         assert!(!place.resolved);
         assert_eq!(names.places["RR_JP_VegaTarn"].name, "Vega Tarn jump point");
+        // An area's number says nothing by itself.
+        assert_eq!(names.areas[&3_490_636_373], None);
         // The shop loses the place the session names beside it.
         assert_eq!(
             names.shops["SCShop_TinkersBench_NewCorvo-002"].name,

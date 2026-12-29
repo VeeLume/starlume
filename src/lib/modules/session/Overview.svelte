@@ -55,6 +55,7 @@
       .sessionNames({
         channel,
         places: [],
+        areas: [],
         shops: [],
         vehicles: unknownShips,
         items: [],

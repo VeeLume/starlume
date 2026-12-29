@@ -111,7 +111,7 @@
         <span class="fig">{duration(played(shown, now))}</span>
         <span class="name">
           {#if live && st}
-            {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.leftAt != null
+            {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.name === null || st.where.leftAt != null
                 ? (st.where.system ?? "Under way")
                 : st.where.name}{/if}
           {:else}

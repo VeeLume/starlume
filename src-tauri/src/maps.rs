@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use svc_maps::{Outside, OutsideShape, OutsideSpot, PlaceMap, Stands, StarMap};
+use svc_data::CookedData;
+use svc_data::star_map::StarSpot;
+use svc_maps::{Outside, OutsideShape, OutsideSpot, PlaceMap, Stands, StarIndex, StarMap};
 use svc_uex::Service;
 use tauri::{AppHandle, Manager};
 
@@ -14,6 +16,7 @@ use crate::AppState;
 use crate::activity::{Activity, ActivityKind};
 use crate::data::{cooked_for, install_for};
 use crate::error::AppError;
+use crate::session::Seen;
 
 /// A place that has a map.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -336,22 +339,109 @@ pub(crate) async fn star_services(
     .map_err(|e| AppError::Internal(e.to_string()))
 }
 
+/// Where the player was last.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StarHereView {
+    pub system: String,
+    /// The place on the star map, or the body it was at; `None` in open
+    /// space.
+    pub place: Option<String>,
+}
+
 /// Where the player was last, by the Session Log; `None` while that module
-/// is off, or when no session of late has a place the map knows.
+/// is off, or when no session of late says anything the map knows.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn star_here(app: AppHandle, channel: String) -> Result<Option<String>, AppError> {
+pub(crate) async fn star_here(
+    app: AppHandle,
+    channel: String,
+) -> Result<Option<StarHereView>, AppError> {
     let cooked = cooked_for(&app, &channel).await?;
-    let Some(last) = crate::plans::last_place(&app).await else {
+    let seen = crate::session::last_seen(&app, &channel).await;
+    if seen.is_empty() {
         return Ok(None);
-    };
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        let map = cooked.star_map();
-        match cooked.place_names().guid(&last) {
-            Some(guid) => cooked.star_place(&map, &guid.to_string()),
-            None => map.logged(&last).map(str::to_owned),
-        }
+        last_spot(&cooked, &cooked.star_map(), &seen).map(|spot| StarHereView {
+            system: spot.system,
+            place: spot.place,
+        })
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// The first of `seen` (the latest first) that is on the map. An area the
+/// game data does not have (a facility made for a mission) is passed over:
+/// the log names the body it is on before it. Leaving a place, it names the
+/// body or the system one gets into, so an old station is never what is left.
+pub(crate) fn last_spot(cooked: &CookedData, map: &StarIndex, seen: &[Seen]) -> Option<StarSpot> {
+    let areas = cooked.areas();
+    let places = cooked.place_names();
+    seen.iter().find_map(|seen| match seen {
+        Seen::Area(area) => cooked.star_spot(map, areas.get(area)?),
+        Seen::Place(name) => match places.guid(name) {
+            Some(guid) => cooked.star_spot(map, &guid),
+            None => {
+                let place = map.logged(name)?;
+                Some(StarSpot {
+                    system: map.system_of(place)?.to_owned(),
+                    place: Some(place.to_owned()),
+                })
+            }
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where each filed session ended, and where that leaves the player.
+    #[test]
+    #[ignore = "needs STARLUME_REAL_CACHE, STARLUME_REAL_VERSION and STARLUME_SESSIONS"]
+    fn filed_sessions_say_where_one_is() {
+        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let install = svc_data::InstallRef {
+            channel_key: "live".into(),
+            p4k_path: Default::default(),
+            build_id: env("STARLUME_REAL_VERSION"),
+            version: env("STARLUME_REAL_VERSION"),
+        };
+        let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
+        let cooked = (service.get_or_reload_fast(&install)).expect("a cooked snapshot");
+        let map = cooked.star_map();
+        let mut files: Vec<_> = (std::fs::read_dir(env("STARLUME_SESSIONS")).unwrap())
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().ends_with("Z.json"))
+            .collect();
+        files.sort();
+        let seen: Vec<Vec<Seen>> = (files.iter().rev())
+            .map(|file| app_kit::load_json::<mod_session::Session>(file))
+            .filter(|s| s.sources.log)
+            .map(|s| {
+                let seen = crate::session::seen_in(&s, &s.areas);
+                let spot = last_spot(&cooked, &map, &seen);
+                let place = (spot.as_ref()).and_then(|s| map.name_of(s.place.as_deref()?));
+                println!(
+                    "{}: {place:?} in {:?}",
+                    s.id,
+                    spot.as_ref().map(|s| &s.system)
+                );
+                seen
+            })
+            .collect();
+        let here = last_spot(
+            &cooked,
+            &map,
+            &crate::session::newest_seen(seen.into_iter()),
+        );
+        let here = here.expect("a session with a place");
+        println!(
+            "here: {:?} in {}",
+            here.place.and_then(|p| map.name_of(&p)),
+            here.system
+        );
+    }
 }

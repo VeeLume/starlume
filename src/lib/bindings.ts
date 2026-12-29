@@ -830,9 +830,9 @@ async starServices(channel: string) : Promise<Result<StarServicesView[], AppErro
 },
 /**
  * Where the player was last, by the Session Log; `None` while that module
- * is off, or when no session of late has a place the map knows.
+ * is off, or when no session of late says anything the map knows.
  */
-async starHere(channel: string) : Promise<Result<string | null, AppError>> {
+async starHere(channel: string) : Promise<Result<StarHereView | null, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
 } catch (e) {
@@ -2401,6 +2401,14 @@ path: number[];
  * Empty while the ship does not fly there.
  */
 ship: number[] }
+/**
+ * Where an area is on the star map.
+ */
+export type AreaName = { 
+/**
+ * The place, or the body it is on; `None`: open space.
+ */
+place: string | null; system: string }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -5509,8 +5517,8 @@ parts: PartChoice[];
  */
 prefer: PartSource; 
 /**
- * The last known place, as the session log names it; `None` when no
- * session has one or the map does not know it.
+ * Where you were last, by the session log; `None` when no session says,
+ * the map does not know it, or it was open space.
  */
 from: string | null; 
 /**
@@ -6290,6 +6298,10 @@ channel: string | null;
  */
 places: string[]; 
 /**
+ * The log's numbers of the areas come into (`AreaVisit::area`).
+ */
+areas: number[]; 
+/**
  * `shop` of purchases and trades.
  */
 shops: string[]; 
@@ -6322,7 +6334,11 @@ export type SessionNames = {
  * The channel's game data was there to ask. `false`: everything is a
  * cleaned name, and asking again after `data:changed` may do better.
  */
-data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
+data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; 
+/**
+ * By the area's number; `None`: not on the map.
+ */
+areas: Partial<{ [key in number]: AreaName | null }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
 /**
  * By item GUID.
  */
@@ -6748,6 +6764,15 @@ radius: number; air: boolean;
  * How long its day is, hours; `None`: it does not turn.
  */
 day: number | null }
+/**
+ * Where the player was last.
+ */
+export type StarHereView = { system: string; 
+/**
+ * The place on the star map, or the body it was at; `None` in open
+ * space.
+ */
+place: string | null }
 export type StarKind = "city" | "station" | 
 /**
  * A jump point, with the station at it where there is one.

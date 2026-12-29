@@ -13,6 +13,7 @@
 // has not arrived yet reads as `PENDING`, never as the internal one.
 
 import type {
+  AreaName,
   BodyPart,
   DisplayName,
   Entry,
@@ -105,6 +106,8 @@ const pending: DisplayName = { name: PENDING, parents: [], resolved: false };
 /** Display names by internal name. */
 export interface Names {
   place(internal: string): DisplayName;
+  /** Where an area is; `null` while nothing knows it. */
+  area(area: number): AreaName | null;
   shop(internal: string): DisplayName;
   vehicle(className: string): DisplayName;
   item(guid: string): DisplayName;
@@ -122,6 +125,7 @@ export function namesFrom(book: SessionNames | null | undefined): Names {
     map?.[key] ?? pending;
   return {
     place: (k) => pick(book?.places, k),
+    area: (k) => book?.areas[k] ?? null,
     shop: (k) => pick(book?.shops, k),
     vehicle: (k) => pick(book?.vehicles, k),
     item: (k) => pick(book?.items, k),
@@ -181,6 +185,7 @@ export function nameQuery(session: Session): SessionNameQuery {
   return {
     channel: session.channel,
     places: [...places],
+    areas: [...new Set(session.areas.map((a) => a.area))],
     shops: [...shops],
     vehicles: [...vehicles],
     items: [...items].map(([guid, class_name]) => ({ guid, class_name })),
@@ -202,6 +207,7 @@ export function unanswered(
   const rest: SessionNameQuery = {
     channel: query.channel,
     places: query.places.filter((k) => lacks(book?.places, k)),
+    areas: query.areas.filter((k) => !book || !(k in book.areas)),
     shops: query.shops.filter((k) => lacks(book?.shops, k)),
     vehicles: query.vehicles.filter((k) => lacks(book?.vehicles, k)),
     items: query.items.filter((i) => lacks(book?.items, i.guid)),
@@ -212,6 +218,7 @@ export function unanswered(
   };
   const empty =
     rest.places.length +
+      rest.areas.length +
       rest.shops.length +
       rest.vehicles.length +
       rest.items.length +
@@ -228,6 +235,7 @@ export function mergeNames(into: SessionNames | null | undefined, more: SessionN
   return {
     data_loaded: more.data_loaded,
     places: { ...into?.places, ...more.places },
+    areas: { ...into?.areas, ...more.areas },
     shops: { ...into?.shops, ...more.shops },
     vehicles: { ...into?.vehicles, ...more.vehicles },
     items: { ...into?.items, ...more.items },
@@ -300,14 +308,15 @@ export interface LogRow {
 /** The status strip: what is true now (or was, when the session ended). */
 export interface StatusNow {
   where: {
-    name: string;
+    /** `null`: only the system is known, in open space. */
+    name: string | null;
     /** The outermost place it lies in (the system). */
     system: string | null;
     jurisdictions: string[];
     /** Inside an armistice zone, as the HUD last said. */
     armistice: boolean;
     arrivedAt: number;
-    /** Left it since, and nothing says where to yet. */
+    /** Left it since, for open space or for where nothing says yet. */
     leftAt: number | null;
   } | null;
   ship: {
@@ -473,6 +482,32 @@ const PROPERTY_GAP = 3 * 60_000;
 
 /** Kills further apart than this are two fights. */
 const FIGHT_GAP = 10 * 60_000;
+
+interface AreaWhere {
+  name: string | null;
+  system: string;
+  arrivedAt: number;
+  leftAt: number | null;
+}
+
+/** Where the areas come into say one is: the place or body of the last one,
+ *  or, out in open space since, the one left. The log names an area without
+ *  anything being opened there, which a place on the timeline takes. `null`
+ *  without a known one. */
+function whereByArea(session: Session, names: Names): AreaWhere | null {
+  let where = null as AreaWhere | null;
+  for (const { at, area } of session.areas) {
+    const is = names.area(area);
+    if (!is) continue;
+    if (is.place === null) {
+      where = where ? { ...where, system: is.system, leftAt: where.leftAt ?? at } : { name: null, system: is.system, arrivedAt: at, leftAt: null };
+    } else if (is.place !== where?.name || is.system !== where.system || where.leftAt !== null) {
+      // A clinic is of the station it is in: that is no arrival.
+      where = { name: is.place, system: is.system, arrivedAt: at, leftAt: null };
+    }
+  }
+  return where;
+}
 
 /** Fold a session into rows and the status strip. `now` times what still
  *  runs; it matters only for a live session. */
@@ -1038,22 +1073,28 @@ export function readSession(session: Session, names: Names, now: number): Sessio
     ? ([...running.row.steps].reverse().find((s) => s.state === "current") ?? null)
     : null;
 
+  // Where the areas say; the timeline's last place where they say nothing
+  // (telemetry only, or a session filed before they were kept).
+  const byArea = whereByArea(session, names);
+  const same = byArea && place?.name.name === byArea.name ? place : null;
+  const where: StatusNow["where"] = byArea
+    ? { ...byArea, jurisdictions: same?.jurisdictions ?? (jurisdiction ? [jurisdiction] : []), armistice }
+    : place && {
+        name: place.name.name,
+        system: place.name.parents.at(-1) ?? null,
+        jurisdictions: place.jurisdictions,
+        armistice,
+        arrivedAt: place.arrivedAt,
+        leftAt: place.leftAt,
+      };
+
   return {
     rows,
     entries: session.timeline.length,
     changes: session.wallet.changes.length,
     explained,
     status: {
-      where: place
-        ? {
-            name: place.name.name,
-            system: place.name.parents.at(-1) ?? null,
-            jurisdictions: place.jurisdictions,
-            armistice,
-            arrivedAt: place.arrivedAt,
-            leftAt: place.leftAt,
-          }
-        : null,
+      where,
       ship: { aboard, last: lastStay, stays },
       mission: {
         running: running
