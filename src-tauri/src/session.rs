@@ -752,8 +752,6 @@ pub(crate) fn areas(
     channel: &str,
     since: Option<Millis>,
 ) -> Vec<Vec<mod_session::AreaVisit>> {
-    static READ: LazyLock<Mutex<HashMap<String, Vec<mod_session::AreaVisit>>>> =
-        LazyLock::new(Mutex::default);
     let gates = gates(app);
     if !gates.module {
         return Vec::new();
@@ -783,21 +781,95 @@ pub(crate) fn areas(
         let Some(session) = store.get(&summary.id) else {
             continue;
         };
-        let mut areas = session.areas.clone();
-        if areas.is_empty() && gates.log {
-            let read = READ.lock().unwrap().get(&session.id).cloned();
-            areas = read.unwrap_or_else(|| {
-                let found = areas_in_log(&dirs, &session);
-                (READ.lock().unwrap()).insert(session.id.clone(), found.clone());
-                found
-            });
-        }
+        let areas = areas_of(&dirs, gates, &session);
         if !areas.is_empty() {
             out.push(areas);
         }
     }
     out.reverse();
     out
+}
+
+/// A session's areas; those of one filed before they were kept from its
+/// log, read once.
+fn areas_of(dirs: &[PathBuf], gates: Gates, session: &Session) -> Vec<mod_session::AreaVisit> {
+    static READ: LazyLock<Mutex<HashMap<String, Vec<mod_session::AreaVisit>>>> =
+        LazyLock::new(Mutex::default);
+    if !session.areas.is_empty() || !gates.log {
+        return session.areas.clone();
+    }
+    let read = READ.lock().unwrap().get(&session.id).cloned();
+    read.unwrap_or_else(|| {
+        let found = areas_in_log(dirs, session);
+        (READ.lock().unwrap()).insert(session.id.clone(), found.clone());
+        found
+    })
+}
+
+/// What the log said about where the player is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// Came into the area of this number.
+    Area(u32),
+    /// Opened an inventory at the place of this internal name.
+    Place(String),
+}
+
+/// What a session says about where the player was, the latest first.
+pub(crate) fn seen_in(session: &Session, areas: &[mod_session::AreaVisit]) -> Vec<Seen> {
+    let places = session.timeline.iter().filter_map(|e| match &e.kind {
+        mod_session::EntryKind::Location { location } => {
+            Some((e.at, Seen::Place(location.clone())))
+        }
+        _ => None,
+    });
+    let mut seen: Vec<(Millis, Seen)> = (areas.iter().map(|a| (a.at, Seen::Area(a.area))))
+        .chain(places)
+        .collect();
+    seen.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    seen.into_iter().map(|(_, seen)| seen).collect()
+}
+
+/// How many sessions back a place is still taken for where the player is.
+const SEEN_BACK: usize = 4;
+
+/// The newest of `sessions` (newest first) that says anything: an older
+/// one's place is where the player was before that.
+pub(crate) fn newest_seen(sessions: impl Iterator<Item = Vec<Seen>>) -> Vec<Seen> {
+    (sessions.take(SEEN_BACK))
+        .find(|seen| !seen.is_empty())
+        .unwrap_or_default()
+}
+
+/// What the newest session on `channel` that says anything about it says
+/// about where the player was, the latest first. Empty while the module is
+/// off.
+pub(crate) async fn last_seen(app: &AppHandle, channel: &str) -> Vec<Seen> {
+    let gates = gates(app);
+    if !gates.module {
+        return Vec::new();
+    }
+    let current = session_state(app.clone()).await.current;
+    let (app, channel) = (app.clone(), channel.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let of = |c: &Option<String>| {
+            c.as_deref()
+                .is_some_and(|c| c.eq_ignore_ascii_case(&channel))
+        };
+        let store = Store::at_data_root();
+        let dirs = game_dirs(&app);
+        let known = current.as_ref().map(|s| s.id.clone());
+        let filed = (store.index().into_iter())
+            .filter(|s| of(&s.channel) && s.sources.log && Some(&s.id) != known.as_ref())
+            .filter_map(|s| store.get(&s.id));
+        newest_seen(
+            (current.into_iter().filter(|s| of(&s.channel)))
+                .chain(filed)
+                .map(|s| seen_in(&s, &areas_of(&dirs, gates, &s))),
+        )
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn areas_in_log(dirs: &[PathBuf], session: &Session) -> Vec<mod_session::AreaVisit> {
@@ -1170,6 +1242,62 @@ mod tests {
             Some(live.join("Game.log"))
         );
         assert_eq!(log_of(&dirs, &session("2026-11-16T10:00:00.000Z")), None);
+    }
+
+    /// Areas by the minute one came into them, and places by the minute one
+    /// opened an inventory there.
+    fn seen_of(areas: &[(i64, u32)], places: &[(i64, &str)]) -> Vec<Seen> {
+        let session = Session {
+            timeline: (places.iter())
+                .map(|(at, place)| mod_session::Entry {
+                    at: *at,
+                    kind: mod_session::EntryKind::Location {
+                        location: (*place).into(),
+                    },
+                    ..Default::default()
+                })
+                .collect(),
+            areas: (areas.iter())
+                .map(|(at, area)| mod_session::AreaVisit {
+                    at: *at,
+                    area: *area,
+                })
+                .collect(),
+            ..Session::default()
+        };
+        seen_in(&session, &session.areas)
+    }
+
+    #[test]
+    fn the_latest_area_or_place_says_where_one_is() {
+        let place = |name: &str| Seen::Place(name.into());
+        // Areas alone: no inventory was opened anywhere.
+        assert_eq!(
+            seen_of(&[(1, 10), (5, 20)], &[]),
+            [Seen::Area(20), Seen::Area(10)]
+        );
+        // A place older than a later area comes after it.
+        assert_eq!(
+            seen_of(&[(1, 10), (5, 20)], &[(3, "Vega2_NewCorvo")]),
+            [Seen::Area(20), place("Vega2_NewCorvo"), Seen::Area(10)]
+        );
+        assert_eq!(
+            seen_of(&[(1, 10)], &[(3, "Vega2_NewCorvo")]).first(),
+            Some(&place("Vega2_NewCorvo"))
+        );
+    }
+
+    #[test]
+    fn an_older_session_says_where_one_is_only_when_the_newer_ones_say_nothing() {
+        let old = seen_of(&[], &[(1, "Vega2_NewCorvo")]);
+        let new = seen_of(&[(9, 20)], &[]);
+        let newest = |sessions: Vec<Vec<Seen>>| newest_seen(sessions.into_iter());
+        assert_eq!(newest(vec![new.clone(), old.clone()]), new);
+        assert_eq!(newest(vec![vec![], old.clone()]), old);
+        assert_eq!(newest(vec![vec![]; SEEN_BACK - 1]), []);
+        let mut far = vec![vec![]; SEEN_BACK];
+        far.push(old);
+        assert_eq!(newest(far), []);
     }
 
     const ALL_ON: Gates = Gates {

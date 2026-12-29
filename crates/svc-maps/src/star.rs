@@ -239,6 +239,23 @@ impl StarIndex {
         self.ids.get(guid).map(String::as_str)
     }
 
+    /// The system a body or place of the map ([`Self::id`]) is in.
+    pub fn system_of(&self, id: &str) -> Option<&str> {
+        (self.map.systems.iter())
+            .find(|s| s.bodies.iter().any(|b| b.id == id) || s.places.iter().any(|p| p.id == id))
+            .map(|s| s.name.as_str())
+    }
+
+    /// What a body or place of the map ([`Self::id`]) is called.
+    pub fn name_of(&self, id: &str) -> Option<&str> {
+        self.map.systems.iter().find_map(|s| {
+            let bodies = s.bodies.iter().map(|b| (&b.id, &b.name));
+            (bodies.chain(s.places.iter().map(|p| (&p.id, &p.name))))
+                .find(|(of, _)| *of == id)
+                .map(|(_, name)| name.as_str())
+        })
+    }
+
     /// The place of a system that goes by one of `names` elsewhere, the best
     /// name first: spelling aside, then without what only one side adds
     /// ("Checkmate Station" is Checkmate, "Pyro Gateway (Stanton)" is Pyro

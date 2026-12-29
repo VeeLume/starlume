@@ -294,8 +294,14 @@
     <section class="ss-box" aria-label="Where">
       <div class="ss-lab"><p class="label">Where</p></div>
       {#if st?.where}
-        {#if st.where.leftAt != null}
-          <!-- Left the last place; the log says where only at the next one. -->
+        {#if st.where.name === null}
+          <div class="ss-big">{st.where.system}</div>
+          <div class="ss-bottom">
+            <span class="ss-sm"><span>open space</span></span>
+            <span class="ss-sm f"><span>since {clock(st.where.arrivedAt)}</span></span>
+          </div>
+        {:else if st.where.leftAt != null}
+          <!-- Left the last place, for open space or for where no line says yet. -->
           <div class="ss-big">{st.where.system ?? "Under way"}</div>
           <div class="ss-bottom">
             <span class="ss-sm"><span>left {st.where.name}</span></span>

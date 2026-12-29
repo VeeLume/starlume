@@ -518,8 +518,8 @@ pub struct PlansBoardView {
     pub parts: Vec<mod_plans::steps::PartChoice>,
     /// Where parts come from when they have a choice.
     pub prefer: mod_plans::PartSource,
-    /// The last known place, as the session log names it; `None` when no
-    /// session has one or the map does not know it.
+    /// Where you were last, by the session log; `None` when no session says,
+    /// the map does not know it, or it was open space.
     pub from: Option<String>,
     /// The ship whose quantum drive times the legs (the first loadout
     /// plan's); `None`: legs carry distances only.
@@ -554,7 +554,7 @@ pub(crate) async fn plans_board(
         Ok(install) => app.state::<AppState>().data.loot(&install),
         Err(_) => None,
     };
-    let last_place = last_place(&app).await;
+    let last_seen = crate::session::last_seen(&app, &channel).await;
     let state = app.state::<AppState>();
     let inventory = state.dossier.cached_inventory();
     let standing = state.dossier.cached_standing();
@@ -579,36 +579,12 @@ pub(crate) async fn plans_board(
             hand_owned: crate::crafting::hand_owned().into_iter().collect(),
             prices: uex.snapshot(),
             prices_at: uex.fetched_at(),
-            last_place,
+            last_seen,
         };
         gathered.board(&plans)
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))
-}
-
-/// The session log's last place, as the game names it internally: from the
-/// current session, else from the newest finished one. `None` while the
-/// module is off or no session has one.
-pub(crate) async fn last_place(app: &AppHandle) -> Option<String> {
-    let of = |session: &mod_session::Session| {
-        session.timeline.iter().rev().find_map(|e| match &e.kind {
-            mod_session::EntryKind::Location { location } => Some(location.clone()),
-            _ => None,
-        })
-    };
-    let current = crate::session::session_state(app.clone()).await.current;
-    if let Some(place) = current.as_ref().and_then(of) {
-        return Some(place);
-    }
-    let history = crate::session::session_history(app.clone()).await.ok()?;
-    for summary in history.into_iter().take(3) {
-        let kept = crate::session::session_get(app.clone(), summary.id).await;
-        if let Some(place) = kept.ok().flatten().as_ref().and_then(of) {
-            return Some(place);
-        }
-    }
-    None
 }
 
 /// What players ask for an item on the UEX marketplace: the cheapest
@@ -744,7 +720,8 @@ struct Gathered<'a> {
     hand_owned: HashSet<String>,
     prices: svc_uex::Snapshot,
     prices_at: Option<i64>,
-    last_place: Option<String>,
+    /// What the session log says about where you were, the latest first.
+    last_seen: Vec<crate::session::Seen>,
 }
 
 /// The quantum-travel places, and how names and locations resolve to them.
@@ -1004,14 +981,13 @@ impl Gathered<'_> {
             },
         );
 
-        let start = self.last_place.as_deref().and_then(|internal| {
-            let place = cooked.place_names().get(internal)?;
-            let site = sites.of_names(
-                std::iter::once(place.name.as_str())
-                    .chain(place.parents.iter().map(String::as_str)),
-            )?;
-            Some((place.name, site))
-        });
+        let start = (!self.last_seen.is_empty())
+            .then(|| crate::maps::last_spot(cooked, &cooked.star_map(), &self.last_seen))
+            .flatten()
+            .and_then(|spot| {
+                let place = sites.place(&sites.of_location(cooked, &spot.place?)?)?;
+                Some((place.name, place.site?))
+            });
         let ores = self.ores(&sites, start.as_ref().map(|(_, site)| site.as_str()));
         let mut board = mod_plans::steps::derive(state, &inputs, &ores);
         let router = drive.as_ref().map(|(_, quantum)| TravelRouter {
