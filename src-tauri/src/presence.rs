@@ -284,6 +284,7 @@ impl Names {
                 ..SessionNameQuery::default()
             },
             Some(&cooked),
+            |_| None,
         );
         for (internal, n) in names.places.iter().chain(&names.destinations) {
             // A place the cook knows beats a cleaned destination.

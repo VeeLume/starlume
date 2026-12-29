@@ -830,9 +830,9 @@ async starServices(channel: string) : Promise<Result<StarServicesView[], AppErro
 },
 /**
  * Where the player was last, by the Session Log; `None` while that module
- * is off, or when no session of late has a place the map knows.
+ * is off, or when no session of late says anything the map knows.
  */
-async starHere(channel: string) : Promise<Result<string | null, AppError>> {
+async starHere(channel: string) : Promise<Result<StarHereView | null, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
 } catch (e) {
@@ -2401,6 +2401,19 @@ path: number[];
  * Empty while the ship does not fly there.
  */
 ship: number[] }
+/**
+ * What an area is. Neither a place nor a region: the game data does not
+ * know it.
+ */
+export type AreaName = { place: DisplayName | null; 
+/**
+ * What places lie in (a planet, a system): it does not say at which.
+ */
+region: boolean; 
+/**
+ * `None`: not on the star map.
+ */
+spot: AreaSpot | null }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -2415,6 +2428,14 @@ dist: string;
  * Lightest, most common and heaviest roll; `null` when not rollable.
  */
 mass: MassRangeView | null }
+/**
+ * Where an area is on the star map: a clinic is at its station.
+ */
+export type AreaSpot = { 
+/**
+ * The place, or the body it is on; `None`: open space.
+ */
+place: string | null; system: string }
 export type AreaView = { id: string; name: string; 
 /**
  * Named after the provider's record, not a place.
@@ -3949,6 +3970,15 @@ export type Jump = {
  */
 from: string | null; to: string | null; 
 /**
+ * It ends at the Lagrange or jump point that place stands at, short of
+ * it: a hop to it follows.
+ */
+short: boolean; 
+/**
+ * Where the whole way goes, when that is somewhere else than `to`.
+ */
+goal: string | null; 
+/**
  * Gm from the star.
  */
 start: [number, number, number] | null; end: [number, number, number] | null; 
@@ -4155,6 +4185,13 @@ export type LogEventKind =
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
 /**
+ * The client loaded a planet or moon: which entity it is on this
+ * server. Logged for every body of every system on joining a shard, and
+ * again as bodies load. The ids are the server's: another shard has
+ * others.
+ */
+{ type: "BodyLoaded"; entity: string; body: string } | 
+/**
  * The player came into another area: a system, a body, a station, an
  * outpost, a clinic. Logged on every change, without opening anything.
  * The ids are a checksum of the star map entry's GUID
@@ -4167,6 +4204,12 @@ export type LogEventKind =
  * when the route is recalculated under way).
  */
 { type: "QuantumRouteCalculated"; origin: string; destination: string } | 
+/**
+ * What the drive will burn on the route to `destination`, logged with
+ * every route. In millionths of an SCU, so it says how far it is
+ * (`svc_nav`'s routes).
+ */
+{ type: "QuantumFuelEstimated"; vehicle_class: string | null; destination: string; fuel: number } | 
 /**
  * The quantum drive arrived at the route's final destination.
  */
@@ -5509,8 +5552,8 @@ parts: PartChoice[];
  */
 prefer: PartSource; 
 /**
- * The last known place, as the session log names it; `None` when no
- * session has one or the map does not know it.
+ * Where you were last, by the session log; `None` when no session says,
+ * the map does not know it, or it was open space.
  */
 from: string | null; 
 /**
@@ -6290,6 +6333,10 @@ channel: string | null;
  */
 places: string[]; 
 /**
+ * The log's numbers of the areas come into (`AreaVisit::area`).
+ */
+areas: number[]; 
+/**
  * `shop` of purchases and trades.
  */
 shops: string[]; 
@@ -6322,7 +6369,11 @@ export type SessionNames = {
  * The channel's game data was there to ask. `false`: everything is a
  * cleaned name, and asking again after `data:changed` may do better.
  */
-data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
+data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; 
+/**
+ * By the area's number.
+ */
+areas: Partial<{ [key in number]: AreaName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
 /**
  * By item GUID.
  */
@@ -6748,6 +6799,15 @@ radius: number; air: boolean;
  * How long its day is, hours; `None`: it does not turn.
  */
 day: number | null }
+/**
+ * Where the player was last.
+ */
+export type StarHereView = { system: string; 
+/**
+ * The place on the star map, or the body it was at; `None` in open
+ * space.
+ */
+place: string | null }
 export type StarKind = "city" | "station" | 
 /**
  * A jump point, with the station at it where there is one.

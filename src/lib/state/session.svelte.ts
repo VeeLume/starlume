@@ -32,6 +32,8 @@ let _error = $state("");
 // answers are kept on screen and asked again (rule 2: no blanking): one
 // given without game data is a cleaned internal name and may do better.
 let _names = $state<Record<string, SessionNames>>({});
+/** Sessions as they were when their names were asked for: once each. */
+const _asked = new WeakSet<Session>();
 /** Channels whose answers are older than the last game-data change. */
 let _stale = $state<Record<string, boolean>>({});
 // Your average minutes per contract record name, from the filed sessions:
@@ -170,7 +172,8 @@ const _asking = new Set<string>();
 export async function loadNames(session: Session): Promise<void> {
   const channel = session.channel ?? "";
   const all = nameQuery(session);
-  const rest = unanswered(all, _stale[channel] ? null : _names[channel]);
+  const rest = unanswered(all, _stale[channel] ? null : _names[channel], !_asked.has(session));
+  _asked.add(session);
   if (!rest) return;
   // One request per set of names: the page asks on every change.
   const ticket = `${channel}|${JSON.stringify(rest)}`;

@@ -129,6 +129,7 @@ struct Trip {
     /// The `seq` of its `QuantumTravel` entry.
     seq: u32,
     set_at: Millis,
+    /// As the log gave it: what its route lines say again.
     to: String,
     vehicle: Option<String>,
 }
@@ -185,6 +186,9 @@ pub struct Reducer {
     last_jurisdiction: Option<String>,
     /// The quantum destination set last, until the drive arrives.
     trip: Option<Trip>,
+    /// The planets and moons of the shard one is on: entity id to internal
+    /// name. A shard's ids are its own, so joining one starts it anew.
+    bodies: HashMap<String, String>,
     /// What sits in each weapon and tool slot (port to item class), as the
     /// log last said: names the weapon an attachment goes on.
     held: HashMap<String, String>,
@@ -431,6 +435,7 @@ impl Reducer {
         self.last_location = None;
         self.last_jurisdiction = None;
         self.trip = None;
+        self.bodies.clear();
         self.held.clear();
         self.attach_run = None;
         self.quit_at = None;
@@ -487,6 +492,7 @@ impl Reducer {
                 session.last_activity_at = session.last_activity_at.max(at);
             }
             E::ShardJoined { shard } => {
+                self.bodies.clear();
                 if let Some(stay) = session.shards.last_mut()
                     && stay.left_at.is_none()
                 {
@@ -619,6 +625,8 @@ impl Reducer {
             // The server's objective pushes repeat the HUD's and add the
             // hidden ones: too many for a timeline.
             E::ObjectiveUpserted { .. } => return false,
+            // For the map, which knows how far places are.
+            E::QuantumFuelEstimated { .. } => return false,
             E::MissionMarkerCreated {
                 mission_id,
                 contract,
@@ -759,6 +767,10 @@ impl Reducer {
                     _ => return false,
                 }
             }
+            E::BodyLoaded { entity, body } => {
+                self.bodies.insert(entity.clone(), body.clone());
+                return false;
+            }
             E::QuantumTargetSelected {
                 vehicle_class,
                 destination,
@@ -770,12 +782,13 @@ impl Reducer {
                 {
                     session.timeline.remove(pos);
                 }
+                let to = self.bodies.get(destination).unwrap_or(destination);
                 let seq = log(
                     session,
                     false,
                     EntryKind::QuantumTravel {
                         from: None,
-                        to: destination.clone(),
+                        to: to.clone(),
                         vehicle: vehicle_class.clone(),
                         arrived_at: None,
                     },
@@ -2795,6 +2808,59 @@ mod tests {
         assert!(
             !r.log_events(&[arrived("2026-11-13T16:24:31.000Z")], false)
                 .changed
+        );
+    }
+
+    fn body(ts: &str, entity: &str, body: &str) -> LogEvent {
+        ev(
+            ts,
+            LogEventKind::BodyLoaded {
+                entity: entity.into(),
+                body: body.into(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_destination_id_is_named_by_the_body_the_log_loaded_as_it() {
+        let mut events = header();
+        events.extend([
+            joined("2026-11-13T16:13:05.561Z", "pub_euw1b_13165946_100"),
+            body(
+                "2026-11-13T16:14:00.000Z",
+                "930000000003",
+                "OOC_Vega_3b_Brell",
+            ),
+            target("2026-11-13T16:20:00.000Z", "930000000003"),
+            route("2026-11-13T16:20:00.001Z", "Tarn Gateway", "930000000003"),
+            arrived("2026-11-13T16:24:30.000Z"),
+            // No line says what this one is: it stays the id.
+            target("2026-11-13T16:30:00.000Z", "930000000009"),
+        ]);
+        let mut r = started(&events, false);
+        assert_eq!(
+            kinds(r.current().unwrap())[1..],
+            [
+                &trip(
+                    Some("Tarn Gateway"),
+                    "OOC_Vega_3b_Brell",
+                    Some("2026-11-13T16:24:30.000Z")
+                ),
+                &trip(None, "930000000009", None),
+            ]
+        );
+        // Another shard has its own ids: the old ones say nothing there.
+        r.log_events(
+            &[
+                arrived("2026-11-13T16:31:00.000Z"),
+                joined("2026-11-13T17:00:00.000Z", "pub_euw1b_13165946_200"),
+                target("2026-11-13T17:05:00.000Z", "930000000003"),
+            ],
+            false,
+        );
+        assert_eq!(
+            r.current().unwrap().timeline.last().unwrap().kind,
+            trip(None, "930000000003", None)
         );
     }
 

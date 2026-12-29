@@ -8,7 +8,7 @@ import { dot, len, sub, type Vec } from "./vec";
 import { followAt, onLeg, sameAt, strays, voyageIn, voyageOf } from "./voyage";
 
 const nowhere: InSpace = { system: null, place: null, at: null, jump: null, fuel: null, range: null };
-const jump = (left: number): InSpace["jump"] => ({ from: "Rock", to: "Ice", start: [10, 0, 0], end: [0, 40, 0], all: 41.2, left, arrival: 60 });
+const jump = (left: number): InSpace["jump"] => ({ from: "Rock", to: "Ice", short: false, goal: null, start: [10, 0, 0], end: [0, 40, 0], all: 41.2, left, arrival: 60 });
 const one = atlas.systems.get("One")!;
 const SIZE = { w: 800, h: 600 };
 
@@ -29,6 +29,16 @@ describe("where your ship is", () => {
     expect(at[0] / 10 + at[1] / 40).toBeCloseTo(1);
     expect(v.node).toBeNull();
     expect(onLeg({ ...v.jump!, end: null })).toBeNull();
+  });
+  it("knows where the whole way goes, past a stop", () => {
+    const on = (more: object) => voyageOf(atlas, { ...nowhere, system: "One", place: "Rock", at: [10, 0, 0], jump: { ...jump(10)!, ...more } }, null)!.jump!;
+    expect([on({}).to?.id, on({}).goal?.id]).toEqual(["Ice", "Ice"]);
+    expect([on({ goal: "Harbor" }).to?.id, on({ goal: "Harbor" }).goal?.id]).toEqual(["Ice", "Harbor"]);
+    expect([on({ to: null, goal: "Harbor" }).to, on({ to: null, goal: "Harbor" }).goal?.id]).toEqual([null, "Harbor"]);
+  });
+  it("is there already on the hop from a Lagrange point to its station", () => {
+    const v = voyageOf(atlas, { ...nowhere, system: "One", place: "Harbor", at: [10, 0, 0], jump: { ...jump(0.015)!, from: "Harbor", to: "Harbor" } }, null)!;
+    expect([v.jump, v.node?.id]).toEqual([null, "Harbor"]);
   });
 });
 

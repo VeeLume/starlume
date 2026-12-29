@@ -31,13 +31,17 @@ use braking::Air;
 
 mod approach;
 mod braking;
+mod numbers;
 mod pull_up;
+mod routes;
 mod space;
 mod travel;
 
 pub use approach::{Approach, Phase};
 pub use braking::{ByHeight, Ship};
+pub use numbers::{Known, Numbers, Shard, is_number};
 pub use pull_up::{Call, PullUp};
+pub use routes::Routes;
 pub use space::{InSpace, Jump, Place, Places, Space};
 pub use travel::{Go, Height, cruise};
 

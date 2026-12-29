@@ -102,8 +102,21 @@ pub enum LogEventKind {
         /// The destination's internal name: the entity the route ends at
         /// (`Orison_LOC`, `ObjectContainer_Lorville_City`,
         /// `rs_ext_nyx-castra_jp1`), not a star-map record name. A mission
-        /// beacon's ends in its entity id.
+        /// beacon's ends in its entity id. Since 5.0 mostly the bare entity
+        /// id (`930000000003`), which means nothing off its server; a
+        /// [`BodyLoaded`](Self::BodyLoaded) names the planets and moons.
         destination: String,
+    },
+    /// The client loaded a planet or moon: which entity it is on this
+    /// server. Logged for every body of every system on joining a shard, and
+    /// again as bodies load. The ids are the server's: another shard has
+    /// others.
+    BodyLoaded {
+        /// The entity id, as [`QuantumTargetSelected`](Self::QuantumTargetSelected)
+        /// gives a destination.
+        entity: String,
+        /// The body's internal name (`OOC_Stanton_3b_Wala`, `pyro3`).
+        body: String,
     },
     /// The player came into another area: a system, a body, a station, an
     /// outpost, a clinic. Logged on every change, without opening anything.
@@ -126,6 +139,14 @@ pub enum LogEventKind {
         /// line around it is engine text and parses in any language.
         origin: String,
         destination: String,
+    },
+    /// What the drive will burn on the route to `destination`, logged with
+    /// every route. In millionths of an SCU, so it says how far it is
+    /// (`svc_nav`'s routes).
+    QuantumFuelEstimated {
+        vehicle_class: Option<String>,
+        destination: String,
+        fuel: f64,
     },
     /// The quantum drive arrived at the route's final destination.
     QuantumArrived { vehicle_class: Option<String> },

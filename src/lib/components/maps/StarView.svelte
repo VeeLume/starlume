@@ -278,7 +278,7 @@
     else if ((voyage.jump.arrival ?? 0) > LONG) long = true;
   });
   /** What the panel is about: where the ship goes, until one picks something. */
-  const about = $derived<At>(rides && long && !shut && !at.sel && voyage?.jump?.to ? { ...at, sel: voyage.jump.to.id } : at);
+  const about = $derived<At>(rides && long && !shut && !at.sel && voyage?.jump?.goal ? { ...at, sel: voyage.jump.goal.id } : at);
   const goPanel = (to: At) => (about !== at && !to.sel && !to.group && to.system === system ? void (shut = true) : go(to));
 
   // ── What is there for you ─────────────────────────────────────────────────

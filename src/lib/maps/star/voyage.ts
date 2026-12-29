@@ -14,6 +14,8 @@ export interface Leg {
   /** `null` where nobody knows. */
   from: Node | null;
   to: Node | null;
+  /** Where the whole way goes: past `to`, when that is only a stop. */
+  goal: Node | null;
   start: Vec | null;
   end: Vec | null;
   /** How long it is and what is left of it, Gm. */
@@ -38,7 +40,9 @@ export interface Voyage {
  *  nothing. */
 export function voyageOf(atlas: Atlas, space: InSpace | null, last: Node | null): Voyage | null {
   const known = (id: string | null | undefined) => (id && atlas.nodes.get(id)) || null;
-  const jump = space?.jump ?? null;
+  // A station at a Lagrange point is reached in two parts: the hop from the
+  // point to it is no jump of its own.
+  const jump = space?.jump && (!space.jump.from || space.jump.from !== space.jump.to) ? space.jump : null;
   const said = known(space?.place);
   // Broken off between two places it is at none.
   const lost = !said && !space?.at && !jump && (!space?.system || space.system === last?.system);
@@ -50,7 +54,7 @@ export function voyageOf(atlas: Atlas, space: InSpace | null, last: Node | null)
     system,
     node: jump ? null : node,
     pos: space?.at ?? node?.pos ?? null,
-    jump: jump && { from: known(jump.from), to: known(jump.to), start, end: jump.end, all: jump.all, left: jump.left, arrival: jump.arrival },
+    jump: jump && { from: known(jump.from), to: known(jump.to), goal: known(jump.goal) ?? known(jump.to), start, end: jump.end, all: jump.all, left: jump.left, arrival: jump.arrival },
     fuel: space?.fuel ?? null,
     range: space?.range ?? null,
   };

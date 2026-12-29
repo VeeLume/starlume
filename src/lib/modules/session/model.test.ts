@@ -92,12 +92,27 @@ const book: SessionNames = {
     Vega2_NewCorvo: named("New Corvo", ["Aremis", "Vega"]),
     Vega3_Tarnhold: named("Tarnhold", ["Brell", "Vega"]),
   },
+  areas: {
+    1: { place: named("New Corvo", ["Aremis", "Vega"]), region: false, spot: { place: "New Corvo", system: "Vega" } },
+    2: { place: null, region: true, spot: { place: "Aremis", system: "Vega" } },
+    3: { place: null, region: true, spot: { place: null, system: "Vega" } },
+    4: { place: null, region: true, spot: { place: null, system: "Tarn" } },
+    9: { place: null, region: false, spot: null },
+    1001: { place: null, region: true, spot: { place: "Aremis", system: "Vega" } },
+    1002: { place: named("Tarn Point Station", ["Aremis", "Vega"]), region: false, spot: { place: "Tarn Point Station", system: "Vega" } },
+    1003: { place: named("Tarn Point Clinic"), region: false, spot: { place: "Tarn Point Station", system: "Vega" } },
+    1004: { place: null, region: false, spot: null },
+  },
   shops: { SCShop_TinkersBench_NewCorvo: { name: "Tinkers Bench", parents: [], resolved: false } },
   vehicles: { VEGA_Courier_Mk2: named("Vega Courier Mk II") },
   items: { [ITEM]: named("Pocket Multitool") },
   resources: { [RESOURCE]: named("Quartz") },
   contracts: { Vega_EscortHauler: { name: "Vega Escort Hauler", parents: [], resolved: false } },
-  destinations: { NewCorvo_LOC: { name: "New Corvo", parents: [], resolved: false } },
+  destinations: {
+    NewCorvo_LOC: { name: "New Corvo", parents: [], resolved: false },
+    // What nobody learned yet.
+    "930000000009": { name: "930000000009", parents: [], resolved: false },
+  },
   item_classes: {
     tnkr_rifle_01: named("Tinker Rifle"),
     tnkr_optics_x4_s2: named("Tinker 4x Scope"),
@@ -202,6 +217,7 @@ describe("names", () => {
     expect(nameQuery(s)).toEqual({
       channel: "LIVE",
       places: ["Vega2_NewCorvo"],
+      areas: [],
       shops: ["SCShop_TinkersBench_NewCorvo"],
       vehicles: ["VEGA_Courier_Mk2"],
       items: [{ guid: ITEM, class_name: "tnkr_multitool_01" }],
@@ -319,6 +335,28 @@ describe("readSession", () => {
         entry(3, T0 + 9 * MIN, location("Vega3_Tarnhold")),
       ]),
     ).toMatchObject({ name: "Tarnhold", leftAt: null });
+  });
+
+  it("knows where one is by the areas alone, and that one left a place for open space", () => {
+    const where = (areas: [number, number][], timeline: Entry[] = []) =>
+      readSession(session(timeline, [], { areas: areas.map(([m, area]) => ({ at: T0 + m * MIN, area })) }), names, T0 + 30 * MIN).status.where;
+    // No inventory opened anywhere: the timeline has no place.
+    expect(where([[1, 2], [4, 1]])).toMatchObject({ name: "New Corvo", system: "Vega", arrivedAt: T0 + 4 * MIN, leftAt: null });
+    // A body is where one is, whatever place the timeline had before.
+    const opened = entry(1, T0 + 2 * MIN, location("Vega2_NewCorvo"));
+    expect(where([[1, 1], [5, 2]], [opened])).toMatchObject({ name: "Aremis", arrivedAt: T0 + 5 * MIN, leftAt: null });
+    // Out in space since, and on to the next system.
+    expect(where([[1, 1], [5, 3], [9, 4]], [opened])).toMatchObject({ name: "New Corvo", system: "Tarn", leftAt: T0 + 5 * MIN });
+    expect(where([[1, 3]])).toMatchObject({ name: null, system: "Vega", arrivedAt: T0 + MIN });
+    // What is no place of the map says nothing; back in the same one is no arrival.
+    expect(where([[1, 1], [5, 9], [6, 1]])).toMatchObject({ name: "New Corvo", arrivedAt: T0 + MIN });
+    expect(where([[3, 9]], [opened])).toMatchObject({ name: "New Corvo", arrivedAt: T0 + 2 * MIN });
+  });
+
+  it("asks for the areas it has no answer for", () => {
+    const s = session([], [], { areas: [1, 9, 1, 7].map((area) => ({ at: T0, area })) });
+    expect(nameQuery(s).areas).toEqual([1, 9, 7]);
+    expect(unanswered(nameQuery(s), book)?.areas).toEqual([7]);
   });
 
   it("keeps only the arrival's jurisdiction without telemetry", () => {
@@ -519,6 +557,83 @@ describe("readSession", () => {
     expect(money[0].amount).toBe(-1_000);
     expect(reading.explained).toBe(0);
     expect(reading.changes).toBe(2);
+  });
+
+  describe("a quantum destination that is only the server's id", () => {
+    const ARRIVED = T0 + 9 * MIN;
+    const byId: EntryKind = { ...trip, to: "930000000009" } as EntryKind;
+    // 1001 is the planet around, 1002 the station, 1003 a place inside it,
+    // 1004 an area the game data does not know.
+    const flight = (areas: Session["areas"], more: Entry[] = [], kind = byId) =>
+      session([entry(1, T0 + 5 * MIN, kind), ...more], [], { areas });
+    const row = (s: Session, n = names) =>
+      readSession(s, n, T0 + 30 * MIN).rows.find((r) => r.facets.includes("travel"))!;
+    const toOf = (r: LogRow) => r.facts.find((f) => f.label === "To")?.value;
+
+    it("is named by the place come into right after the arrival", () => {
+      const s = flight([
+        { at: T0 + 6 * MIN, area: 1003 },
+        { at: ARRIVED + 2_000, area: 1001 },
+        { at: ARRIVED + 24_000, area: 1002 },
+        { at: ARRIVED + 60_000, area: 1003 },
+      ]);
+      // Not the one passed on the way, and not the planet around it.
+      expect(nameQuery(s).areas).toEqual([1003, 1001, 1002]);
+      expect(nameQuery(s).destinations).toEqual(["930000000009"]);
+      expect(row(s).title).toBe("Quantum travel to Tarn Point Station");
+      expect(toOf(row(s))).toBe("Tarn Point Station");
+      // Asked, and not answered yet.
+      expect(unanswered(nameQuery(s), { ...book, areas: {} })?.areas).toEqual([1003, 1001, 1002]);
+      expect(unanswered(nameQuery(s), book)).toBeNull();
+      expect(row(s, namesFrom(null)).title).toBe(`Quantum travel to ${PENDING}`);
+    });
+
+    it("stays unnamed without evidence, and its number is never shown", () => {
+      const unnamed = [
+        flight([]),
+        // Only the planet: the jump may have gone anywhere near it.
+        flight([{ at: ARRIVED + 2_000, area: 1001 }]),
+        // An unknown area first: that may be it, not what comes next.
+        flight([
+          { at: ARRIVED + 30_000, area: 1004 },
+          { at: ARRIVED + 60_000, area: 1003 },
+        ]),
+        // Much later: flown there since.
+        flight([{ at: ARRIVED + 5 * MIN, area: 1002 }]),
+        // After the next course was set: that trip's.
+        flight([{ at: ARRIVED + 40_000, area: 1002 }], [entry(2, ARRIVED + 20_000, { ...trip, arrived_at: null } as EntryKind)]),
+      ];
+      for (const s of unnamed) {
+        expect(row(s).title).toBe("Quantum travel");
+        expect(toOf(row(s))).toBe("Not named in Game.log");
+        expect(JSON.stringify(readSession(s, names, T0 + 30 * MIN).rows)).not.toContain("930000000009");
+      }
+      const set = row(flight([{ at: ARRIVED, area: 1002 }], [], { ...byId, arrived_at: null } as EntryKind));
+      expect(set.title).toBe("Course set");
+    });
+
+    it("is known before arriving once it was learned", () => {
+      const learned = namesFrom({ ...book, destinations: { "930000000009": { name: "Tarn Point Station", parents: [], resolved: true } } });
+      const set = row(flight([], [], { ...byId, arrived_at: null } as EntryKind), learned);
+      expect(set.title).toBe("Course set for Tarn Point Station");
+    });
+
+    it("is asked for again only while nobody knows it", () => {
+      const query = nameQuery(flight([]));
+      expect(unanswered(query, book)).toBeNull();
+      expect(unanswered(query, book, true)?.destinations).toEqual(["930000000009"]);
+      const learned = { ...book, destinations: { "930000000009": { name: "Tarn Point Station", parents: [], resolved: true } } };
+      expect(unanswered(query, learned, true)).toBeNull();
+    });
+
+    it("is the same place on every trip of a session", () => {
+      const again = entry(2, ARRIVED + 10 * MIN, { ...byId, arrived_at: null } as EntryKind);
+      const { rows } = readSession(flight([{ at: ARRIVED + 24_000, area: 1002 }], [again]), names, T0 + 30 * MIN);
+      expect(rows.filter((r) => r.facets.includes("travel")).map((r) => r.title)).toEqual([
+        "Quantum travel to Tarn Point Station",
+        "Course set for Tarn Point Station",
+      ]);
+    });
   });
 
   it("makes a quantum trip one row with where from, the ship and how long", () => {

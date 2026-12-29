@@ -4,7 +4,7 @@
 // others from their files in no time.
 
 import { listen } from "@tauri-apps/api/event";
-import { commands, type MapSiteView, type PlaceMap, type StarServicesView } from "$lib/bindings";
+import { commands, type MapSiteView, type PlaceMap, type StarHereView, type StarServicesView } from "$lib/bindings";
 import { outsideOf, type Outside } from "$lib/maps/outside/model";
 import { atlasOf, type Atlas, type Node } from "$lib/maps/star/atlas";
 import { landOf, type Land } from "$lib/maps/star/land";
@@ -50,7 +50,7 @@ let _atlas = $state.raw<Atlas | null>(null);
 let _atlasError = $state("");
 /** The build the star map is of. */
 let _atlasFrom = "";
-let _here = $state<string | null>(null);
+let _here = $state<StarHereView | null>(null);
 /** The place each of the game's keys is at or in; `null`: none on the map. */
 let _where = $state.raw<ReadonlyMap<string, string | null>>(new Map());
 /** What one can get done at each place, by the place's id. */
@@ -75,9 +75,14 @@ export const mapStore = {
   get atlasError() {
     return _atlasError;
   },
-  /** Where you were last, by the Session Log; null when nothing tells. */
+  /** Where you were last, by the Session Log: a place or a body; null when
+   *  nothing tells, or in open space. */
   get here(): Node | null {
-    return (_here && _atlas?.nodes.get(_here)) || null;
+    return (_here?.place && _atlas?.nodes.get(_here.place)) || null;
+  },
+  /** The system you were in last, open space included. */
+  get hereSystem(): string | null {
+    return (_here && _atlas?.systems.has(_here.system) && _here.system) || null;
   },
   /** The place a key of the game's is at, once `locate` has asked. */
   place: (key: string): Node | null => _atlas?.nodes.get(_where.get(key) ?? "") ?? null,

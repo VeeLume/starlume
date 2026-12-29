@@ -15,14 +15,25 @@
 //!
 //! The ways flown are kept in `flown.json`, the newest [`KEEP`] of them; what
 //! a ship's quantum drive burnt on its last long jump in `drives.json`.
+//!
+//! What the numbers of a game server stand for is learned here too, from the
+//! Game.log and the telemetry together (`svc_nav::Numbers`), and kept in
+//! `destinations.json`. The log's part needs that opt-in, not the telemetry's.
+//! What a ship's drive burns per Gm, which tells how far a course goes, is in
+//! `burns.json`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Once};
 
 use serde::{Deserialize, Serialize};
 use svc_data::CookedData;
-use svc_nav::{Flown, Ground, Here, InSpace, Place, Places, Space, Spot, Target, Tracker, Way};
+use svc_data::names::AreaKind;
+use svc_log::{LogEvent, LogEventKind, WatchSignal};
+use svc_nav::{
+    Flown, Ground, Here, InSpace, Known, Numbers, Place, Places, Routes, Shard, Space, Spot,
+    Target, Tracker, Way, is_number,
+};
 use tauri::{AppHandle, Manager};
 
 use crate::data::{cooked_for, release_if_hidden};
@@ -46,6 +57,10 @@ pub(crate) struct Names {
     bodies: HashMap<String, String>,
     /// All of them, and where they are in their systems.
     places: Places,
+    /// The places by the log's numbers for their areas,
+    areas: HashMap<u32, String>,
+    /// and the numbers of what places only lie in.
+    regions: HashSet<u32>,
 }
 
 impl Names {
@@ -54,6 +69,23 @@ impl Names {
         let at = frame.actor.as_ref()?.location.as_ref()?;
         let mut inside = at.hierarchy.iter().rev();
         inside.find_map(|p| self.bodies.get(&p.id.to_ascii_lowercase()).cloned())
+    }
+
+    /// The star map entry of what a server's number stands for.
+    fn entry<'a>(&'a self, known: &'a Known) -> Option<&'a str> {
+        match known {
+            Known::Far(entry) => Some(entry),
+            Known::Named(name) => {
+                let place = self.places.get(&svc_data::names::record_of(name))?;
+                Some(&place.id)
+            }
+            // One nobody knows may be the place itself: what comes after it
+            // is then somewhere else.
+            Known::Near(areas) => {
+                let first = areas.iter().find(|a| !self.regions.contains(a))?;
+                self.areas.get(first).map(String::as_str)
+            }
+        }
     }
 }
 
@@ -91,12 +123,18 @@ pub(crate) fn names_of(cooked: &CookedData) -> Names {
             id: id.clone(),
             system: s.name.clone(),
             at,
+            point: index.point_of(id),
             up: up.clone(),
             body,
         })
     });
     let told = cooked.star_names(&index);
     names.places = Places::new(all.collect(), told.clone());
+    names.areas = cooked.star_areas(&index);
+    names.regions = (cooked.areas().into_iter())
+        .filter(|(_, guid)| matches!(cooked.area_kind(guid), Some(AreaKind::Region)))
+        .map(|(area, _)| area)
+        .collect();
     for (name, place) in told {
         if let Some(spot) = spots.get(place.as_str()) {
             names.spots.insert(name, spot.clone());
@@ -111,6 +149,8 @@ pub(crate) fn names_of(cooked: &CookedData) -> Names {
 struct Nav {
     tracker: Tracker,
     space: Space,
+    numbers: Numbers,
+    routes: Routes,
     /// The landing pad a ship needs, by its class name.
     pads: HashMap<String, String>,
     /// The ship whose drive is being looked up.
@@ -132,6 +172,53 @@ impl Nav {
             self.tracker.entered(spot);
         }
     }
+
+    /// A line of the log; `replay`: an old one.
+    fn note(&mut self, event: &LogEvent, replay: bool) {
+        let Ok(at) = chrono::DateTime::parse_from_rfc3339(&event.ts) else {
+            return;
+        };
+        let (at, numbers) = (at.timestamp_millis(), &mut self.numbers);
+        match &event.event {
+            LogEventKind::ShardJoined { shard } => numbers.joined(at, shard),
+            LogEventKind::BodyLoaded { entity, body } => numbers.body(entity, body),
+            LogEventKind::QuantumTargetSelected {
+                vehicle_class,
+                destination,
+            } => numbers.course(at, destination, vehicle_class.as_deref()),
+            // Of an old one nobody knows where the ship was then.
+            LogEventKind::QuantumFuelEstimated {
+                vehicle_class: Some(ship),
+                destination,
+                fuel,
+            } if !replay && is_number(destination) => {
+                self.routes.route(&self.space, ship, destination, *fuel);
+                self.reckon();
+            }
+            LogEventKind::QuantumArrived { vehicle_class } => {
+                numbers.arrived(at, vehicle_class.as_deref());
+                self.reckon();
+            }
+            LogEventKind::AreaChanged { area, .. } => numbers.area(at, *area),
+            _ => {}
+        }
+    }
+
+    /// Where the last route goes, or, if that is known, what it says about
+    /// the drive.
+    fn reckon(&mut self) {
+        let Some((names, number)) = self.names.as_ref().zip(self.routes.to()) else {
+            return;
+        };
+        let number = number.to_owned();
+        if let Some(known @ Known::Named(_)) = self.numbers.get(&number) {
+            if let Some(entry) = names.entry(known) {
+                self.routes.went_to(&names.places, entry);
+            }
+        } else if let Some(place) = self.routes.place(&names.places) {
+            self.numbers.far(&number, &place.id);
+        }
+    }
 }
 
 /// Run `f` on it, and file the ways flown that ended by it.
@@ -140,7 +227,15 @@ fn with<T>(f: impl FnOnce(&mut Nav) -> T) -> T {
     let out = f(&mut nav);
     let flown = nav.tracker.take_flown();
     let burnt = nav.space.take_learned();
+    let shards = nav.numbers.take_changed();
+    let burns = nav.routes.take_learned();
     drop(nav);
+    if let Some(burns) = burns {
+        std::thread::spawn(move || keep_burns(&burns));
+    }
+    if let Some(shards) = shards {
+        std::thread::spawn(move || keep_shards(&shards));
+    }
     if let Some(burnt) = burnt {
         std::thread::spawn(move || keep_drives(&burnt));
     }
@@ -169,8 +264,11 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
             nav.tracker.bound_for(spot);
         }
         nav.tracker.frame(ms, frame);
+        nav.numbers.frame(ms, frame);
         if let Some(names) = &nav.names {
-            nav.space.frame(&names.places, frame);
+            let ship = frame.vehicle.as_ref().map(|v| v.class_name.as_str());
+            let goal = (ship.and_then(|ship| nav.numbers.bound(ship))).and_then(|k| names.entry(k));
+            nav.space.frame(&names.places, frame, goal);
         }
         let ship = nav.space.asks().filter(|_| !nav.asking).map(str::to_owned);
         nav.asking |= ship.is_some();
@@ -188,6 +286,37 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     crate::nav_display::on_frame(app, frame.vehicle.is_some());
     crate::overlay_nav::on_frame(app, frame, body);
     crate::pull_up::on_frame(app, ms, frame);
+}
+
+/// A signal of the Game.log watcher, on its thread.
+pub(crate) fn on_log_signal(signal: &WatchSignal) {
+    match signal {
+        WatchSignal::Events { events, replay } => {
+            read_shards();
+            with(|nav| events.iter().for_each(|e| nav.note(e, *replay)));
+        }
+        _ => with(|nav| nav.numbers.left()),
+    }
+}
+
+/// What earlier runs learned, before anything is asked or added.
+fn read_shards() {
+    static READ: Once = Once::new();
+    READ.call_once(|| {
+        let shards: Vec<Shard> = app_kit::load_json_or_set_aside(&shards_path());
+        let burns = app_kit::load_json(&burns_path());
+        with(|nav| {
+            nav.numbers.remember(shards);
+            nav.routes.remember(burns);
+        });
+    });
+}
+
+/// What a server's number stands for, if that was learned. Reads a file the
+/// first time.
+pub(crate) fn number(number: &str) -> Option<Known> {
+    read_shards();
+    with(|nav| nav.numbers.get(number).cloned())
 }
 
 /// Ask the tracker something (the overlay's navigation layer).
@@ -233,8 +362,12 @@ async fn read_drive(app: AppHandle, ship: String) {
     let of = app.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let range = (cooked.as_ref()).and_then(|c| mod_ships::quantum_range(c, &ship));
+        let burns = (cooked.as_ref()).and_then(|c| mod_ships::quantum_burns(c, &ship));
         with(|nav| {
             nav.asking = false;
+            if let Some(burns) = burns {
+                nav.routes.stock(ship.clone(), burns);
+            }
             nav.space.stock(ship.clone(), range.map(|gm| 1.0 / gm));
         });
         // The list of all ships takes longer.
@@ -336,6 +469,28 @@ fn keep_drives(burnt: &HashMap<String, f64>) {
     let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
     if let Err(e) = app_kit::save_json(&drives_path(), burnt) {
         tracing::warn!("nav: what the drive burns is not kept: {e}");
+    }
+}
+
+fn shards_path() -> PathBuf {
+    app_kit::app_data_root().join("destinations.json")
+}
+
+fn burns_path() -> PathBuf {
+    app_kit::app_data_root().join("burns.json")
+}
+
+fn keep_burns(burns: &HashMap<String, f64>) {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = app_kit::save_json(&burns_path(), burns) {
+        tracing::warn!("nav: what the drives burn is not kept: {e}");
+    }
+}
+
+fn keep_shards(shards: &[Shard]) {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = app_kit::save_json(&shards_path(), &shards) {
+        tracing::warn!("nav: what the destinations are is not kept: {e}");
     }
 }
 
@@ -537,6 +692,100 @@ mod tests {
 
     /// Every jump of recorded sessions: where it went, by the telemetry and by
     /// its length alone, and the range after it.
+    /// Real logs and the captures of the same evenings, in the order it all
+    /// came in: what each course was taken for as it was set, and where it
+    /// went. `STARLUME_LOGS` and `STARLUME_CAPTURES`, each `a;b`.
+    #[test]
+    #[ignore = "needs the game data, real logs and captures"]
+    fn courses_are_named_by_their_fuel() {
+        enum Came {
+            Log(LogEvent),
+            Frame(Box<svc_telemetry::Frame>),
+        }
+        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let install = svc_data::InstallRef {
+            channel_key: "live".into(),
+            p4k_path: env("STARLUME_REAL_P4K").into(),
+            build_id: "None".into(),
+            version: env("STARLUME_REAL_VERSION"),
+        };
+        let service = svc_data::DataService::new(env("STARLUME_REAL_CACHE").into());
+        let cooked = service.load(&install, |_| {}).expect("read the game data");
+        let map = cooked.star_map();
+        let mut all: Vec<(i64, Came)> = Vec::new();
+        for log in env("STARLUME_LOGS").split(';') {
+            for event in svc_log::read_log(std::path::Path::new(log)).unwrap() {
+                let at = chrono::DateTime::parse_from_rfc3339(&event.ts).unwrap();
+                all.push((at.timestamp_millis(), Came::Log(event)));
+            }
+        }
+        for capture in env("STARLUME_CAPTURES").split(';') {
+            let frames = svc_telemetry::capture::read(std::path::Path::new(capture)).unwrap();
+            all.extend((frames.into_iter()).map(|(ms, f)| (ms, Came::Frame(Box::new(f)))));
+        }
+        all.sort_by_key(|(at, _)| *at);
+
+        let mut nav = Nav {
+            names: Some(names_of(&cooked)),
+            ..Nav::default()
+        };
+        let mut taken: HashMap<String, String> = HashMap::new();
+        let (mut right, mut wrong) = (0, 0);
+        for (ms, came) in all {
+            let event = match came {
+                Came::Frame(frame) => {
+                    nav.numbers.frame(ms, &frame);
+                    let names = nav.names.as_ref().unwrap();
+                    nav.space.frame(&names.places, &frame, None);
+                    if let Some(ship) = nav.space.asks().map(str::to_owned) {
+                        if let Some(burns) = mod_ships::quantum_burns(&cooked, &ship) {
+                            println!("{ship} burns {burns}");
+                            nav.routes.stock(ship.clone(), burns);
+                        }
+                        nav.space.stock(ship, None);
+                    }
+                    continue;
+                }
+                Came::Log(event) => event,
+            };
+            nav.note(&event, false);
+            let names = nav.names.as_ref().unwrap();
+            let entry = |to: &str| nav.numbers.get(to).and_then(|known| names.entry(known));
+            match &event.event {
+                LogEventKind::QuantumFuelEstimated {
+                    vehicle_class,
+                    destination,
+                    fuel,
+                } => {
+                    let to = entry(destination).map(str::to_owned);
+                    let name = to.as_deref().and_then(|to| map.name_of(to));
+                    println!("{} {vehicle_class:?} {fuel} to {name:?}", event.ts);
+                    if let Some(to) = to {
+                        taken.insert(destination.clone(), to);
+                    }
+                }
+                LogEventKind::QuantumArrived { .. } => {
+                    for (number, to) in std::mem::take(&mut taken) {
+                        let Some(known @ Known::Named(_)) = nav.numbers.get(&number) else {
+                            taken.insert(number, to);
+                            continue;
+                        };
+                        let is = names.entry(known);
+                        *(if is == Some(&*to) {
+                            &mut right
+                        } else {
+                            &mut wrong
+                        }) += 1;
+                        println!("  went to {:?}", is.and_then(|is| map.name_of(is)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!("{right} right, {wrong} wrong");
+        assert_eq!(wrong, 0);
+    }
+
     #[test]
     #[ignore = "needs STARLUME_REAL_P4K, STARLUME_REAL_CACHE and STARLUME_CAPTURES"]
     fn recorded_jumps_go_where_they_are_long_enough_for() {
@@ -565,12 +814,12 @@ mod tests {
             let (mut space, mut blind) = (Space::default(), Space::default());
             let mut was: Option<(svc_nav::Jump, Option<String>)> = None;
             for (_, frame) in frames {
-                space.frame(&names.places, &frame);
+                space.frame(&names.places, &frame, None);
                 let mut without = frame;
                 if let Some(q) = without.vehicle.as_mut().and_then(|v| v.quantum.as_mut()) {
                     q.destination = None;
                 }
-                blind.frame(&names.places, &without);
+                blind.frame(&names.places, &without, None);
                 if let Some(ship) = space.asks().map(str::to_owned) {
                     let range = mod_ships::quantum_range(&cooked, &ship);
                     println!("{ship}: {range:.0?} Gm as sold");
