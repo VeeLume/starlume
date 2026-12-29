@@ -4584,7 +4584,11 @@ missed: number | null;
 /**
  * Where it is among the planets, its jump and its range.
  */
-space: InSpace }
+space: InSpace; 
+/**
+ * The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
+ */
+pad: string | null }
 /**
  * Thirst or hunger, as its chip shows it.
  */
@@ -6739,7 +6743,11 @@ position: [number, number, number];
 /**
  * km.
  */
-radius: number; air: boolean }
+radius: number; air: boolean; 
+/**
+ * How long its day is, hours; `None`: it does not turn.
+ */
+day: number | null }
 export type StarKind = "city" | "station" | 
 /**
  * A jump point, with the station at it where there is one.

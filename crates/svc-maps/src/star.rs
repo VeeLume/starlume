@@ -52,6 +52,8 @@ pub struct StarBody {
     /// km.
     pub radius: f64,
     pub air: bool,
+    /// How long its day is, hours; `None`: it does not turn.
+    pub day: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -126,6 +128,8 @@ pub struct RawBody {
     /// m.
     pub radius: f64,
     pub air: bool,
+    /// Hours.
+    pub day: f64,
 }
 
 /// Anything one can set as a destination.
@@ -308,6 +312,7 @@ fn sort_bodies<'a>(raw: impl Iterator<Item = &'a RawBody>) -> Vec<StarBody> {
             position: gm(b.position),
             radius: b.radius / 1e3,
             air: b.air,
+            day: (b.day > 0.0).then_some(b.day),
         })
         .collect()
 }
@@ -497,6 +502,7 @@ mod tests {
             position: [x * 1e9, 0.0, 0.0],
             radius: 1e6,
             air: true,
+            day: 2.5,
         }
     }
     fn at(guid: &str, name: &str, kind: RawKind, x: f64) -> RawPlace {

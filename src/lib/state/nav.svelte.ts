@@ -24,6 +24,7 @@ let _read = 0;
 let _pace = 0;
 /** The way flown that ended last: the trail has one more then. */
 let _ended = $state(0);
+let _pad = $state<string | null>(null);
 
 export const navStore = {
   /** `null`: nothing says where your ship is. */
@@ -55,6 +56,10 @@ export const navStore = {
   get space() {
     return _space;
   },
+  /** The landing pad the ship needs; `null`: nobody says. */
+  get pad() {
+    return _pad;
+  },
   /** What is left of the jump by now, Gm: it goes on between two readings. */
   left(): number {
     const left = _space?.jump?.left ?? 0;
@@ -80,6 +85,7 @@ async function read(): Promise<void> {
   if (JSON.stringify(v.target) !== JSON.stringify(_target)) _target = v.target;
   if (JSON.stringify(v.way) !== JSON.stringify(_way)) _way = v.way;
   _missed = v.missed;
+  _pad = v.pad;
   const now = performance.now();
   const [was, jump] = [_space?.jump, v.space.jump];
   _pace = was && jump && was.all === jump.all && now > _read ? Math.max(0, (was.left - jump.left) / (now - _read)) : 0;

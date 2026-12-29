@@ -3,8 +3,9 @@
 // know nothing of the map and the map nothing of the module behind it.
 
 import { way, type Atlas, type Node } from "./atlas";
+import { service } from "./services";
 
-export type LayerId = "you" | "trip" | "contract" | "plan" | "items" | "service" | "ore" | "trail" | "floors" | "loot";
+export type LayerId = "you" | "trip" | "contract" | "plan" | "items" | "service" | "refuel" | "ore" | "trail" | "floors" | "loot";
 
 export interface Mark {
   layer: LayerId;
@@ -34,6 +35,7 @@ export const LAYER: Record<LayerId, { hue: string; icon: string }> = {
     hue: "--hue-apricot",
     icon: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M2 7l2.5-4h15L22 7v1.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0z",
   },
+  refuel: { hue: "--hue-apricot", icon: service("refuel").icon },
   ore: {
     hue: "--hue-teal",
     icon: "M14.5 12.5 6.6 20.4a1 1 0 1 1-3-3l7.9-7.9M15.7 4.3A12.5 12.5 0 0 0 5.5 3M17.7 3.7l2.6 2.6-6 6-2.6-2.6zM19.7 8.3A12.5 12.5 0 0 1 21 18.5",

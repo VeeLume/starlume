@@ -12,8 +12,9 @@
   import { near as nearMark, nearest, scale, whole as wholePlace, type Outside, type OutsideMark } from "$lib/maps/outside/model";
   import { inksOf, type Inks } from "$lib/maps/paint";
   import { gm, isBody, km, type Atlas, type Node } from "$lib/maps/star/atlas";
-  import { EYE, LEAST, around, between, framing, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, towards, under, wholeSystem, type View } from "$lib/maps/star/camera";
-  import { flightIn, onGround, paintFlight, type Flight } from "$lib/maps/star/flight";
+  import { EYE, LEAST, around, between, framing, hold, homed, inSight, onto, scaleOf, rolled, seenFrom, settled, shift, towards, turner, under, wholeSystem, type View } from "$lib/maps/star/camera";
+  import { flightIn, onGround, paintFlight, type Flight, type Way } from "$lib/maps/star/flight";
+  import { sunOf } from "$lib/maps/star/daylight";
   import { rocksOf, type GlyphId } from "$lib/maps/star/glyphs";
   import { inPlace, into as within, outOf, type Frame, type Land } from "$lib/maps/star/land";
   import type { Mark } from "$lib/maps/star/layers";
@@ -40,6 +41,7 @@
     marks,
     legs,
     went,
+    been,
     covered,
     corner,
     tip,
@@ -68,6 +70,7 @@
     onground,
     glows,
     voyage,
+    clock,
     left,
     follows,
     rides,
@@ -81,7 +84,9 @@
     marks: Map<string, Mark[]>;
     legs: [Node, Node][];
     /** The ways between the places you were at. */
-    went: [Node, Node][];
+    went: Way[];
+    /** How often you were at a place. */
+    been: ReadonlyMap<string, number>;
     /** What the panel takes on the right, px. */
     covered: number;
     /** What the legend takes at the top left, px. */
@@ -133,6 +138,8 @@
     glows: { id: string; hue: string; strong: boolean }[];
     /** Your ship among the planets. */
     voyage: Voyage | null;
+    /** What time it is, Unix ms: where there is day depends on it. */
+    clock: number;
     /** What is left of its jump by now, Gm. */
     left: () => number;
     /** The map stays on it; */
@@ -681,7 +688,7 @@
   const course = $derived(from && to && voyage?.system === at.system ? ([from, to].map((p) => p.split(",").map(Number)) as [Vec, Vec]) : null);
   const scene = $derived(
     view && w && h && system.nodes.size
-      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, glows, course, ship: voyage?.node, went, blocked, edge, sides, corners, down: near3d })
+      ? sceneOf({ atlas, system, view, w, h, middle, sel: at.sel, kind, keep, marks, legs, glows, course, ship: voyage?.node, went, been, blocked, edge, sides, corners, down: near3d })
       : null,
   );
   // The globe's real ground. It fades in over the made-up one when it comes
@@ -722,6 +729,8 @@
     painter?.free();
     holo?.dispose();
   });
+  /** The way to the star from the body whose globe it is. */
+  const sunny = $derived(scene?.globe ? sunOf(scene.globe, clock) : null);
   let inks: Inks | null = null;
   $effect(() => {
     const ctx = canvas?.getContext("2d");
@@ -740,7 +749,7 @@
     if (canvas.height !== ch) canvas.height = ch;
     const soil = ground && painter && !painter.lost && shows ? { relief: ground, painter, shows } : null;
     inks ??= inksOf(el);
-    paintSky(ctx, scene, at.sel, inks, dpr, soil, around3d(inks, dpr));
+    paintSky(ctx, scene, at.sel, inks, dpr, soil, around3d(inks, dpr), sunny);
   });
 
   // ── Down at a place ───────────────────────────────────────────────────────
@@ -1174,7 +1183,7 @@
     holo.resize(w, h, dpr);
     holo.draw(
       { eye, axes: [right, up, towards], focal: EYE, middle, depth: [far * 0.05, far + landAt.radius * 0.7] },
-      { land: landAt, place: built?.stands ?? null, usual: soil.usual, soil: soilOf(soil, d.body.hue, strongOf(d.body), r, painter.rgb, inks), middle: spot, r, shows: come.land },
+      { land: landAt, place: built?.stands ?? null, usual: soil.usual, soil: soilOf(soil, d.body.hue, strongOf(d.body), r, painter.rgb, inks, sunny && turner(view)(sunny)), middle: spot, r, shows: come.land },
       come.built,
     );
     if (shown) {

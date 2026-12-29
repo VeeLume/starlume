@@ -162,6 +162,11 @@ impl Space {
         (!self.class.is_empty() && !self.stock.contains_key(&self.class)).then_some(&self.class)
     }
 
+    /// The class name of the ship one flies, or flew last.
+    pub fn ship(&self) -> &str {
+        &self.class
+    }
+
     /// What part of its tank a ship burns per Gm with the drive it is sold
     /// with; `None`: the game data has none.
     pub fn stock(&mut self, class: String, burn: Option<f64>) {

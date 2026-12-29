@@ -9,6 +9,7 @@ import type { OutpostKind } from "$lib/bindings";
 import { MARKERS, gm, isBody, isMoon, nextTo, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
 import { EYE, NEAR, drawnSize, inSight, rimOf, seenFrom, trueSize, turner, type View } from "./camera";
 import { rocksOf } from "./glyphs";
+import type { Way } from "./flight";
 import type { Mark } from "./layers";
 import { add, len, lerp, ramp, sub, unit, type Vec } from "./vec";
 
@@ -96,8 +97,10 @@ export interface Scene {
   legs: Line[];
   /** Where something is there for you. */
   glows: { x: number; y: number; r: number; hue: string; strong: boolean }[];
-  /** The ways one went before. */
-  trail: Line[];
+  /** The ways one went before, how often and how long ago. */
+  trail: { line: Line; times: number; ago: number }[];
+  /** The places one was at. */
+  haunts: { x: number; y: number; r: number }[];
 }
 
 export interface Wish {
@@ -123,7 +126,9 @@ export interface Wish {
    *  where several share one symbol. */
   glows?: { id: string; hue: string; strong: boolean }[];
   /** The ways one went before: lines without a direction. */
-  went?: [Node, Node][];
+  went?: Way[];
+  /** How often one was at a place. */
+  been?: ReadonlyMap<string, number>;
   /** Panels names keep clear of. */
   blocked: Box[];
   /** Where what is farther out waits. */
@@ -415,10 +420,8 @@ export function sceneOf(o: Wish): Scene {
     return [[p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]];
   };
   const legs = o.legs.flatMap(([a, b]) => wayOf(a, b));
-  // Flown there and back is one line. On a globe the flown ways are there
-  // themselves.
-  const pairs = new Map((globe ? [] : (o.went ?? [])).map(([a, b]): [string, [Node, Node]] => (a.id < b.id ? [`${a.id}|${b.id}`, [a, b]] : [`${b.id}|${a.id}`, [b, a]])));
-  const trail = [...pairs.values()].flatMap(([a, b]) => wayOf(a, b));
+  // On a globe the flown ways are there themselves.
+  const trail = (globe ? [] : (o.went ?? [])).flatMap(({ a, b, times, ago }) => wayOf(a, b).map((line) => ({ line, times, ago })));
   const marks = new Map<string, (Mark & { of: Node })[]>();
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
@@ -426,9 +429,7 @@ export function sceneOf(o: Wish): Scene {
     // On a globe, what is behind or around it has no spot to show at; only a
     // trip still says there is a stop.
     if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
-    // That one was on the body whose globe this is, its places say better.
-    const here = n === globe ? list.filter((m) => m.layer !== "trail") : list;
-    if (n && q && here.length) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...here.map((m) => ({ ...m, of: n }))]);
+    if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
   }
 
   const dots = [...seen.values()];
@@ -444,7 +445,14 @@ export function sceneOf(o: Wish): Scene {
     if (q && q.r <= GLOBE && !lit.has(q)) lit.set(q, { x: q.x, y: q.y, r: Math.max(30, q.r + 24), hue: g.hue, strong: g.strong });
   }
   const glows = [...lit.values()];
-  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, glows, trail };
+  const often = new Map<Dot, number>();
+  for (const [id, times] of o.been ?? []) {
+    const n = system.nodes.get(id);
+    const q = n && stands(n);
+    if (q && q.r <= GLOBE) often.set(q, (often.get(q) ?? 0) + times);
+  }
+  const haunts = [...often].map(([q, times]) => ({ x: q.x, y: q.y, r: q.r + Math.min(9 + 6 * Math.sqrt(times), 36) }));
+  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, glows, haunts, trail };
   const course = (o.course && !globe ? [o.course.map((p) => project(p))] : []).map(([a, b]): Line => [a.x, a.y, b.x, b.y]);
   const labels = labelsOf(o, dots, lit, marks, [...legs, ...course], far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };

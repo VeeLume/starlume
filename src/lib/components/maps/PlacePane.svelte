@@ -20,6 +20,7 @@
     marks,
     about,
     here,
+    now,
     sel,
     over = $bindable(""),
     onshow,
@@ -34,6 +35,8 @@
     /** What the map knows of it. */
     about: { facts: Fact[]; offer: Offer; lit: Service[] };
     here: Node | null;
+    /** Unix ms. */
+    now: number;
     /** The picked row, and the one pointed at. */
     sel: string;
     over?: string;
@@ -52,7 +55,7 @@
   /** Known before the place is read. */
   const plans = $derived(mapStore.sites.filter((s) => node.maps.includes(s.id)));
 
-  const detail = $derived(detailOf(atlas, node, node.up ?? "", here));
+  const detail = $derived(detailOf(atlas, node, node.up ?? "", here, now));
   const body = $derived(upOf(atlas, node));
   const crumbs = $derived([
     { name: node.system, go: () => ongo(home(node.system)) },
