@@ -2401,6 +2401,15 @@ path: number[];
  * Empty while the ship does not fly there.
  */
 ship: number[] }
+/**
+ * What an area is. Neither a place nor a region: the game data does not
+ * know it.
+ */
+export type AreaName = { place: DisplayName | null; 
+/**
+ * What places lie in (a planet, a system): it does not say at which.
+ */
+region: boolean }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -4154,6 +4163,13 @@ export type LogEventKind =
  * The player set a quantum destination on the star map.
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
+/**
+ * The client loaded a planet or moon: which entity it is on this
+ * server. Logged for every body of every system on joining a shard, and
+ * again as bodies load. The ids are the server's: another shard has
+ * others.
+ */
+{ type: "BodyLoaded"; entity: string; body: string } | 
 /**
  * The player came into another area: a system, a body, a station, an
  * outpost, a clinic. Logged on every change, without opening anything.
@@ -6310,6 +6326,11 @@ contracts: string[];
  */
 destinations: string[]; 
 /**
+ * Areas come into after a jump whose destination the log did not name
+ * (`AreaVisit::area`).
+ */
+areas: number[]; 
+/**
  * Classes of items the log names without a GUID (attachments and the
  * weapons they go on).
  */
@@ -6331,6 +6352,10 @@ items: Partial<{ [key in string]: DisplayName }>;
  * By resource GUID.
  */
 resources: Partial<{ [key in string]: DisplayName }>; contracts: Partial<{ [key in string]: DisplayName }>; destinations: Partial<{ [key in string]: DisplayName }>; 
+/**
+ * By area number.
+ */
+areas: Partial<{ [key in string]: AreaName }>; 
 /**
  * By item class.
  */

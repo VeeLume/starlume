@@ -98,6 +98,12 @@ const book: SessionNames = {
   resources: { [RESOURCE]: named("Quartz") },
   contracts: { Vega_EscortHauler: { name: "Vega Escort Hauler", parents: [], resolved: false } },
   destinations: { NewCorvo_LOC: { name: "New Corvo", parents: [], resolved: false } },
+  areas: {
+    1001: { place: null, region: true },
+    1002: { place: named("Tarn Point Station", ["Aremis", "Vega"]), region: false },
+    1003: { place: named("Tarn Point Clinic"), region: false },
+    1004: { place: null, region: false },
+  },
   item_classes: {
     tnkr_rifle_01: named("Tinker Rifle"),
     tnkr_optics_x4_s2: named("Tinker 4x Scope"),
@@ -208,6 +214,7 @@ describe("names", () => {
       resources: [RESOURCE],
       contracts: ["Vega_EscortHauler"],
       destinations: ["NewCorvo_LOC"],
+      areas: [],
       item_classes: ["tnkr_rifle_01", "tnkr_barrel_supp_s2", "tnkr_optics_x4_s2"],
     });
   });
@@ -519,6 +526,60 @@ describe("readSession", () => {
     expect(money[0].amount).toBe(-1_000);
     expect(reading.explained).toBe(0);
     expect(reading.changes).toBe(2);
+  });
+
+  describe("a quantum destination that is only the server's id", () => {
+    const ARRIVED = T0 + 9 * MIN;
+    const byId: EntryKind = { ...trip, to: "930000000009" } as EntryKind;
+    // 1001 is the planet around, 1002 the station, 1003 a place inside it,
+    // 1004 an area the game data does not know.
+    const flight = (areas: Session["areas"], more: Entry[] = [], kind = byId) =>
+      session([entry(1, T0 + 5 * MIN, kind), ...more], [], { areas });
+    const row = (s: Session, n = names) =>
+      readSession(s, n, T0 + 30 * MIN).rows.find((r) => r.facets.includes("travel"))!;
+    const toOf = (r: LogRow) => r.facts.find((f) => f.label === "To")?.value;
+
+    it("is named by the place come into right after the arrival", () => {
+      const s = flight([
+        { at: T0 + 6 * MIN, area: 1003 },
+        { at: ARRIVED + 2_000, area: 1001 },
+        { at: ARRIVED + 24_000, area: 1002 },
+        { at: ARRIVED + 60_000, area: 1003 },
+      ]);
+      // Not the one passed on the way, and not the planet around it.
+      expect(nameQuery(s).areas).toEqual([1001, 1002, 1003]);
+      expect(nameQuery(s).destinations).toEqual([]);
+      expect(row(s).title).toBe("Quantum travel to Tarn Point Station");
+      expect(toOf(row(s))).toBe("Tarn Point Station");
+      // Asked, and not answered yet.
+      expect(unanswered(nameQuery(s), { ...book, areas: {} })?.areas).toEqual([1001, 1002, 1003]);
+      expect(unanswered(nameQuery(s), book)).toBeNull();
+      expect(row(s, namesFrom(null)).title).toBe(`Quantum travel to ${PENDING}`);
+    });
+
+    it("stays unnamed without evidence, and its number is never shown", () => {
+      const unnamed = [
+        flight([]),
+        // Only the planet: the jump may have gone anywhere near it.
+        flight([{ at: ARRIVED + 2_000, area: 1001 }]),
+        // An unknown area first: that may be it, not what comes next.
+        flight([
+          { at: ARRIVED + 30_000, area: 1004 },
+          { at: ARRIVED + 60_000, area: 1003 },
+        ]),
+        // Much later: flown there since.
+        flight([{ at: ARRIVED + 5 * MIN, area: 1002 }]),
+        // After the next course was set: that trip's.
+        flight([{ at: ARRIVED + 40_000, area: 1002 }], [entry(2, ARRIVED + 20_000, { ...trip, arrived_at: null } as EntryKind)]),
+      ];
+      for (const s of unnamed) {
+        expect(row(s).title).toBe("Quantum travel");
+        expect(toOf(row(s))).toBe("Not named in Game.log");
+        expect(JSON.stringify(readSession(s, names, T0 + 30 * MIN).rows)).not.toContain("930000000009");
+      }
+      const set = row(flight([{ at: ARRIVED, area: 1002 }], [], { ...byId, arrived_at: null } as EntryKind));
+      expect(set.title).toBe("Course set");
+    });
   });
 
   it("makes a quantum trip one row with where from, the ship and how long", () => {

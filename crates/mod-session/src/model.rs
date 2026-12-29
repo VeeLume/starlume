@@ -325,7 +325,10 @@ pub enum EntryKind {
         /// Where the route started, as the game names it for display
         /// (`Nyx Gateway`): shown as it is, never looked up.
         from: Option<String>,
-        /// The destination's internal name (`Orison_LOC`).
+        /// The destination's internal name (`Orison_LOC`, `pyro3`). A bare
+        /// entity id (all digits) when the log gave nothing else and never
+        /// said what it is: it means nothing off that server, so it is
+        /// never shown. [`Session::areas`] after the arrival may tell.
         to: String,
         /// The ship's class, when the log named one.
         vehicle: Option<String>,

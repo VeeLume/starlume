@@ -16,7 +16,9 @@
 //! cleaned, with `resolved: false`. **Quantum destinations** mostly do not
 //! either: the log names the entity a route ends at (`Orison_LOC`), not a
 //! star-map record, and no cooked index joins the two. One that happens to
-//! be a record name resolves; the rest are cleaned.
+//! be a record name resolves, and so does a planet or moon; the rest are
+//! cleaned. One the log gave only as a number is not asked for here: the
+//! page asks for the **areas** come into right after the arrival instead.
 //!
 //! **Memory** (CLAUDE.md "Memory"): the cooked data is reloaded from its
 //! snapshot at most (never parsed) and only when the query names something
@@ -30,6 +32,7 @@ use mod_session::names::{
     clean_contract, clean_destination, clean_item, clean_place, clean_shop, clean_vehicle,
     vehicle_base,
 };
+use svc_data::names::{AreaKind, PlaceName};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
@@ -54,6 +57,9 @@ pub struct SessionNameQuery {
     pub contracts: Vec<String>,
     /// Quantum destinations (`QuantumTravel::to`).
     pub destinations: Vec<String>,
+    /// Areas come into after a jump whose destination the log did not name
+    /// (`AreaVisit::area`).
+    pub areas: Vec<u32>,
     /// Classes of items the log names without a GUID (attachments and the
     /// weapons they go on).
     pub item_classes: Vec<String>,
@@ -95,6 +101,15 @@ impl DisplayName {
     }
 }
 
+/// What an area is. Neither a place nor a region: the game data does not
+/// know it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct AreaName {
+    pub place: Option<DisplayName>,
+    /// What places lie in (a planet, a system): it does not say at which.
+    pub region: bool,
+}
+
 /// The names, each keyed by the internal name (or GUID) it was asked by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct SessionNames {
@@ -110,8 +125,20 @@ pub struct SessionNames {
     pub resources: BTreeMap<String, DisplayName>,
     pub contracts: BTreeMap<String, DisplayName>,
     pub destinations: BTreeMap<String, DisplayName>,
+    /// By area number.
+    pub areas: BTreeMap<String, AreaName>,
     /// By item class.
     pub item_classes: BTreeMap<String, DisplayName>,
+}
+
+impl From<PlaceName> for DisplayName {
+    fn from(place: PlaceName) -> Self {
+        Self {
+            name: place.name,
+            parents: place.parents,
+            resolved: true,
+        }
+    }
 }
 
 fn clean_place_name(internal: &str) -> DisplayName {
@@ -132,6 +159,7 @@ pub(crate) fn resolve(
     let by_class = cooked
         .map(|c| c.item_names_by_class(&query.item_classes))
         .unwrap_or_default();
+    let by_area = cooked.map(|c| c.areas(&query.areas)).unwrap_or_default();
     SessionNames {
         data_loaded: cooked.is_some(),
         places: query
@@ -141,11 +169,7 @@ pub(crate) fn resolve(
                 let name = places
                     .as_ref()
                     .and_then(|p| p.get(internal))
-                    .map(|p| DisplayName {
-                        name: p.name,
-                        parents: p.parents,
-                        resolved: true,
-                    })
+                    .map(DisplayName::from)
                     .unwrap_or_else(|| clean_place_name(internal));
                 (internal.clone(), name)
             })
@@ -209,14 +233,28 @@ pub(crate) fn resolve(
             .map(|internal| {
                 let name = places
                     .as_ref()
-                    .and_then(|p| p.get(internal))
-                    .map(|p| DisplayName {
-                        name: p.name,
-                        parents: p.parents,
-                        resolved: true,
-                    })
+                    .and_then(|p| p.body(internal))
+                    .map(DisplayName::from)
                     .unwrap_or_else(|| DisplayName::cleaned(clean_destination(internal)));
                 (internal.clone(), name)
+            })
+            .collect(),
+        areas: query
+            .areas
+            .iter()
+            .map(|area| {
+                let name = match by_area.get(area) {
+                    Some(AreaKind::Place(place)) => AreaName {
+                        place: Some(place.clone().into()),
+                        region: false,
+                    },
+                    Some(AreaKind::Region) => AreaName {
+                        place: None,
+                        region: true,
+                    },
+                    None => AreaName::default(),
+                };
+                (area.to_string(), name)
             })
             .collect(),
         item_classes: query
@@ -242,6 +280,7 @@ fn needs_data(query: &SessionNameQuery) -> bool {
         && query.items.is_empty()
         && query.resources.is_empty()
         && query.destinations.is_empty()
+        && query.areas.is_empty()
         && query.item_classes.is_empty())
 }
 
@@ -300,6 +339,7 @@ mod tests {
             resources: vec!["0a1b2c3d-aaaa-4bbb-8ccc-ddddeeeeffff".into()],
             contracts: vec!["Vega_EscortHauler".into()],
             destinations: vec!["NewCorvo_LOC".into(), "rs_ext_vega-tarn_jp1".into()],
+            areas: vec![1001],
             item_classes: vec!["tnkr_optics_x4_s2".into()],
         }
     }
@@ -352,6 +392,8 @@ mod tests {
         assert!(!names.vehicles["VEGA_Courier_Mk2"].resolved);
         assert!(!names.destinations["NewCorvo_LOC"].resolved);
         assert!(!names.item_classes["tnkr_optics_x4_s2"].resolved);
+        // Answered, so it is not asked again: it is unknown.
+        assert_eq!(names.areas["1001"], AreaName::default());
     }
 
     #[test]

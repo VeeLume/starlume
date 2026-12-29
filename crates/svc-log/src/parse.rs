@@ -81,6 +81,7 @@ fn parse_body(rest: &str) -> Option<LogEventKind> {
             "SystemQuit" => session_ended(body),
             "Player Selected Quantum Target - Local" => quantum_target_selected(body),
             "Calculate Route" => quantum_route(body),
+            "Planet CPU Maps Loaded" | "Planet Update Branch Inputs" => body_loaded(body),
             "Quantum Drive Arrived - Arrived at Final Destination" => quantum_arrived(body),
             "AttachmentReceived" => held_item_received(body),
             "EquipItem" => attachment_requested(body),
@@ -299,6 +300,24 @@ fn quantum_route(body: &str) -> Option<LogEventKind> {
     Some(LogEventKind::QuantumRouteCalculated {
         origin: owned(origin)?,
         destination: owned(destination)?,
+    })
+}
+
+/// ```text
+/// <…> [Notice] <Planet CPU Maps Loaded> Planet 'OOC_Stanton_3b_Wala' (entity 930000000003) CPU maps: splat 512x512 CRC 0x3444961227, climate 512x512 CRC 0x2966523664, ID map 4x4 CRC 0x1972200246 [Team_PlanetTech][Planet]
+/// <…> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity 930000000004) first update: tech type 0, V5 behaviour no, server no, dedicated no, render window yes, editor no [Team_PlanetTech][Planet]
+/// ```
+fn body_loaded(body: &str) -> Option<LogEventKind> {
+    const KEY: &str = "> Planet '";
+    let rest = &body[body.find(KEY)? + KEY.len()..];
+    let (name, rest) = rest.split_once("' (entity ")?;
+    let entity = &rest[..rest.find(')')?];
+    if entity.is_empty() || !entity.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(LogEventKind::BodyLoaded {
+        entity: entity.to_owned(),
+        body: owned(name)?,
     })
 }
 
@@ -1370,6 +1389,29 @@ mod tests {
         let fuel = r#"<2026-11-14T15:03:23.595Z> [Notice] <Calculate Route> [ItemNavigation][CL][41200] | NOT AUTH | RSI_Constellation_Mk5_Centaurus_930000000001[930000000001]|CSCItemNavigation::CalculateRoute|Successfully calculated route to Orison_LOC fuel estimate 1198718.500000 [Team_CGP4][QuantumTravel]"#;
         assert_eq!(kind(surface), None);
         assert_eq!(kind(fuel), None);
+    }
+
+    #[test]
+    fn a_loaded_body_says_which_entity_it_is() {
+        let maps = r#"<2026-12-28T16:34:34.450Z> [Notice] <Planet CPU Maps Loaded> Planet 'OOC_Stanton_3b_Wala' (entity 930000000003) CPU maps: splat 512x512 CRC 0x3444961227, climate 512x512 CRC 0x2966523664, ID map 4x4 CRC 0x1972200246 [Team_PlanetTech][Planet]"#;
+        assert_eq!(
+            kind(maps),
+            Some(LogEventKind::BodyLoaded {
+                entity: "930000000003".into(),
+                body: "OOC_Stanton_3b_Wala".into(),
+            })
+        );
+        let branch = r#"<2026-12-28T16:34:38.968Z> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity 930000000004) first update: tech type 0, V5 behaviour no, server no, dedicated no, render window yes, editor no [Team_PlanetTech][Planet]"#;
+        assert_eq!(
+            kind(branch),
+            Some(LogEventKind::BodyLoaded {
+                entity: "930000000004".into(),
+                body: "pyro3".into(),
+            })
+        );
+        // Without an entity id it names nothing.
+        let none = r#"<2026-12-28T16:34:38.968Z> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity ) first update: tech type 0 [Team_PlanetTech][Planet]"#;
+        assert_eq!(kind(none), None);
     }
 
     #[test]

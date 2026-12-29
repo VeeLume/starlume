@@ -61,6 +61,7 @@
         resources: [],
         contracts: untitled,
         destinations: [],
+        areas: [],
         item_classes: [],
       })
       .then((book) => {

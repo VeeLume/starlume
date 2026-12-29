@@ -13,6 +13,7 @@
 // has not arrived yet reads as `PENDING`, never as the internal one.
 
 import type {
+  AreaName,
   BodyPart,
   DisplayName,
   Entry,
@@ -112,6 +113,8 @@ export interface Names {
   contract(internal: string): DisplayName;
   /** A quantum destination. */
   destination(internal: string): DisplayName;
+  /** What an area is: a place, or the planet or system around one. */
+  area(area: number): AreaName;
   /** An item the log names by class only (an attachment, its weapon). */
   itemClass(className: string): DisplayName;
 }
@@ -128,8 +131,39 @@ export function namesFrom(book: SessionNames | null | undefined): Names {
     resource: (k) => pick(book?.resources, k),
     contract: (k) => pick(book?.contracts, k),
     destination: (k) => pick(book?.destinations, k),
+    area: (k) => book?.areas[k] ?? { place: pending, region: false },
     itemClass: (k) => pick(book?.item_classes, k),
   };
+}
+
+/** A quantum destination the log gave only as its server's entity id. */
+const isEntityId = (to: string) => /^\d+$/.test(to);
+
+/** An area come into within this long after an arrival is where the jump
+ *  went: the last stretch is flown by hand (24 to 66 s in the logs seen). */
+const AREA_FOLLOWS = 90_000;
+
+/** The areas come into right after `trip` arrived, in order, until the next
+ *  course is set. The body around a station can come before the station. */
+function areasReached(session: Session, trip: Entry): number[] {
+  if (trip.kind.type !== "quantum_travel" || trip.kind.arrived_at == null) return [];
+  const from = trip.kind.arrived_at;
+  const next = session.timeline.find((e) => e.kind.type === "quantum_travel" && e.at > from);
+  const until = Math.min(from + AREA_FOLLOWS, next?.at ?? Infinity);
+  return session.areas.filter((a) => a.at >= from && a.at < until).map((a) => a.area);
+}
+
+/** Where a quantum trip went; `null` when nothing in the log says. */
+function tripTo(session: Session, trip: Entry, names: Names): string | null {
+  if (trip.kind.type !== "quantum_travel") return null;
+  if (!isEntityId(trip.kind.to)) return names.destination(trip.kind.to).name;
+  for (const area of areasReached(session, trip)) {
+    const { place, region } = names.area(area);
+    // An area nobody knows may be the place itself: what comes after it is
+    // then somewhere else.
+    if (!region) return place?.name ?? null;
+  }
+  return null;
 }
 
 /** Every internal name a session holds, for `session_names`. */
@@ -141,8 +175,10 @@ export function nameQuery(session: Session): SessionNameQuery {
   const resources = new Set<string>();
   const contracts = new Set<string>();
   const destinations = new Set<string>();
+  const areas = new Set<number>();
   const itemClasses = new Set<string>();
-  for (const { kind } of session.timeline) {
+  for (const entry of session.timeline) {
+    const { kind } = entry;
     switch (kind.type) {
       case "location":
       case "refinery_order_completed":
@@ -169,7 +205,8 @@ export function nameQuery(session: Session): SessionNameQuery {
         if (kind.contract) contracts.add(kind.contract);
         break;
       case "quantum_travel":
-        destinations.add(kind.to);
+        if (isEntityId(kind.to)) for (const area of areasReached(session, entry)) areas.add(area);
+        else destinations.add(kind.to);
         if (kind.vehicle) vehicles.add(kind.vehicle);
         break;
       case "attachments":
@@ -187,6 +224,7 @@ export function nameQuery(session: Session): SessionNameQuery {
     resources: [...resources],
     contracts: [...contracts],
     destinations: [...destinations],
+    areas: [...areas],
     item_classes: [...itemClasses],
   };
 }
@@ -197,7 +235,7 @@ export function unanswered(
   query: SessionNameQuery,
   book: SessionNames | null | undefined,
 ): SessionNameQuery | null {
-  const lacks = (map: Partial<Record<string, DisplayName>> | undefined, key: string) =>
+  const lacks = (map: object | undefined, key: string | number) =>
     !map || !(key in map);
   const rest: SessionNameQuery = {
     channel: query.channel,
@@ -208,6 +246,7 @@ export function unanswered(
     resources: query.resources.filter((k) => lacks(book?.resources, k)),
     contracts: query.contracts.filter((k) => lacks(book?.contracts, k)),
     destinations: query.destinations.filter((k) => lacks(book?.destinations, k)),
+    areas: query.areas.filter((k) => lacks(book?.areas, k)),
     item_classes: query.item_classes.filter((k) => lacks(book?.item_classes, k)),
   };
   const empty =
@@ -218,6 +257,7 @@ export function unanswered(
       rest.resources.length +
       rest.contracts.length +
       rest.destinations.length +
+      rest.areas.length +
       rest.item_classes.length ===
     0;
   return empty ? null : rest;
@@ -234,6 +274,7 @@ export function mergeNames(into: SessionNames | null | undefined, more: SessionN
     resources: { ...into?.resources, ...more.resources },
     contracts: { ...into?.contracts, ...more.contracts },
     destinations: { ...into?.destinations, ...more.destinations },
+    areas: { ...into?.areas, ...more.areas },
     item_classes: { ...into?.item_classes, ...more.item_classes },
   };
 }
@@ -893,14 +934,15 @@ export function readSession(session: Session, names: Names, now: number): Sessio
       }
       case "quantum_travel": {
         if (place && place.leftAt == null) place.leftAt = entry.at;
-        const to = names.destination(kind.to).name;
+        const to = tripTo(session, entry, names);
         const arrived = kind.arrived_at;
+        const did = arrived != null ? "Quantum travel" : "Course set";
         // Without an arrival the log only says a course was set.
         const r = row(
           `e${entry.seq}`,
           entry.at,
           "ship",
-          arrived != null ? `Quantum travel to ${to}` : `Course set for ${to}`,
+          to == null ? did : `${did} ${arrived != null ? "to" : "for"} ${to}`,
         );
         if (kind.from) r.meta.push({ text: `from ${kind.from}` });
         const ship = kind.vehicle ? names.vehicle(kind.vehicle).name : null;
@@ -908,7 +950,7 @@ export function readSession(session: Session, names: Names, now: number): Sessio
         if (arrived == null) r.meta.push({ text: "no arrival seen" });
         r.facets = ["travel"];
         if (kind.from) r.facts.push({ label: "From", value: kind.from });
-        r.facts.push({ label: "To", value: to });
+        r.facts.push({ label: "To", value: to ?? "Not named in Game.log" });
         if (ship) r.facts.push({ label: "Ship", value: ship });
         r.facts.push({ label: "Course set", value: clockSeconds(entry.at), mono: true });
         r.sources = [{ label: "Course set", value: saidBy(entry) }];
