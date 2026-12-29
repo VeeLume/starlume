@@ -47,7 +47,7 @@
 <section class="strip" aria-label="Your ship">
   <div class="cell now" class:flying={jump}>
     {#if jump}
-      <span>{jump.to ? `To ${shortName(jump.to)}` : "In quantum travel"}</span>
+      <span>{jump.goal ? `To ${shortName(jump.goal)}` : "In quantum travel"}</span>
       <b role="timer">{jump.arrival === null ? "–" : clock(jump.arrival)}</b>
     {:else}
       <span>{node ? roleOf(atlas, node) : voyage ? `In ${voyage.system}` : "Your ship"}</span>
@@ -72,7 +72,7 @@
       <div class="line done" style="right: {(100 - done).toFixed(2)}%"></div>
       <span class="left" style="left: {((done + 100) / 2).toFixed(2)}%">{gm(jump.left)}</span>
       <button type="button" class="stop past" style="left: 0" disabled={!jump.from} onclick={() => jump.from && onshow(jump.from)}><i>{name(jump.from, "Start")}</i></button>
-      <button type="button" class="stop" style="left: 100%" disabled={!jump.to} onclick={() => jump.to && onshow(jump.to)}><i>{name(jump.to, "Not named")}</i></button>
+      <button type="button" class="stop" style="left: 100%" disabled={!jump.to} onclick={() => jump.to && onshow(jump.to)}><i>{name(jump.to, jump.goal ? "Stop" : "Not named")}</i></button>
       <svg class="ship" viewBox="-13 -13 26 26" style="left: {done.toFixed(2)}%" aria-hidden="true"><path d="M11 0-8 8-4 0-8-8Z" /></svg>
   </div>
   {/if}

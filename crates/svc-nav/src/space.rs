@@ -8,6 +8,10 @@
 //! then it is the one place that is as far away as the jump is long. The same
 //! way a jump tells where it began, where that had no name.
 //!
+//! To a station at a Lagrange point (5.0) the way has two parts: the long one
+//! ends at the point and has no name, a hop of some seconds then goes to the
+//! station. Both are ways to the station.
+//!
 //! Positions are Gm from the star of a system, as the star map has them.
 
 use std::collections::HashMap;
@@ -21,6 +25,9 @@ use svc_telemetry::{Frame, QuantumState};
 const TOLD_BY_LENGTH: f64 = 1.0;
 /// A place is as far away as a jump is long give or take this, Gm,
 const LENGTH_OFF: f64 = 0.03;
+/// and one this exact is it, whatever else is about as far: the jumps seen to
+/// Lagrange points were 0.0004 off at most.
+const EXACT: f64 = 0.002;
 /// and places this near one another are one: a planet and what is at it.
 const ONE_SPOT: f64 = 0.01;
 /// A jump is over with less than this left, Gm.
@@ -39,6 +46,8 @@ pub struct Place {
     pub system: String,
     /// Gm from the star.
     pub at: V3,
+    /// The Lagrange or jump point it stands at: a long way to it ends there.
+    pub point: Option<V3>,
     /// The body it is at.
     pub up: Option<String>,
     pub body: bool,
@@ -63,20 +72,36 @@ impl Places {
         Self { all, named }
     }
 
-    fn get(&self, name: &str) -> Option<&Place> {
+    /// By what the game calls it.
+    pub fn get(&self, name: &str) -> Option<&Place> {
         Some(&self.all[*self.named.get(&name.to_ascii_lowercase())?])
+    }
+
+    fn of(&self, id: &str) -> Option<&Place> {
+        self.all.iter().find(|p| p.id == id)
     }
 
     /// The one place `far` from there; `None` when it could be several.
     fn as_far(&self, system: &str, from: V3, far: f64) -> Option<&Place> {
-        let off = |s: &Place| (gap(from, s.at) - far).abs();
+        let off = |s: &Place| s.off(from, far);
         let mut fit: Vec<&Place> = (self.all.iter())
             .filter(|s| s.system == system && off(s) < LENGTH_OFF)
             .collect();
         fit.sort_by(|a, b| off(a).total_cmp(&off(b)));
         let best = *fit.first()?;
+        if off(best) < EXACT {
+            fit.retain(|s| off(s) < EXACT);
+        }
         (fit.iter().all(|s| gap(s.at, best.at) < ONE_SPOT))
             .then(|| fit.iter().find(|s| s.body).copied().unwrap_or(best))
+    }
+}
+
+impl Place {
+    /// How far a jump that long from there would miss it, Gm.
+    fn off(&self, from: V3, far: f64) -> f64 {
+        let miss = |at: V3| (gap(from, at) - far).abs();
+        self.point.map_or(f64::INFINITY, miss).min(miss(self.at))
     }
 }
 
@@ -92,6 +117,11 @@ pub struct Jump {
     /// Star map entries; `None` where nobody knows.
     pub from: Option<String>,
     pub to: Option<String>,
+    /// It ends at the Lagrange or jump point that place stands at, short of
+    /// it: a hop to it follows.
+    pub short: bool,
+    /// Where the whole way goes, when that is somewhere else than `to`.
+    pub goal: Option<String>,
     /// Gm from the star.
     pub start: Option<[f64; 3]>,
     pub end: Option<[f64; 3]>,
@@ -211,6 +241,9 @@ impl Space {
             let near = (self.told.clone())
                 .filter(|told| to.as_ref().is_none_or(|t| t.up.as_ref() == Some(&told.id)));
             self.be_at(near.or(to));
+            if jump.short {
+                self.at = jump.end;
+            }
         }
     }
 
@@ -238,7 +271,9 @@ impl Space {
         }
     }
 
-    pub fn frame(&mut self, places: &Places, frame: &Frame) {
+    /// `goal`: the star map entry the course goes to, when it is known from
+    /// elsewhere than the telemetry.
+    pub fn frame(&mut self, places: &Places, frame: &Frame, goal: Option<&str>) {
         let hierarchy = (frame.actor.as_ref())
             .and_then(|a| a.location.as_ref())
             .map_or(&[][..], |l| &l.hierarchy);
@@ -277,13 +312,18 @@ impl Space {
             return;
         };
         let named = (quantum.destination.as_ref()).and_then(|to| places.get(&to.id));
+        let goal = goal.and_then(|id| places.of(id));
         if self.jump.is_none() {
-            self.bound = (self.at)
-                .and_then(|from| self.as_long(places, from, left))
+            // Far enough away it is the goal, whatever else is as far.
+            let fits = |to: &&Place| self.at.is_some_and(|at| to.off(at, left) < LENGTH_OFF);
+            self.bound = (goal.filter(fits))
+                .or_else(|| self.as_long(places, self.at?, left))
                 .cloned();
             self.jump = Some(Jump {
                 from: self.place.as_ref().map(|p| p.id.clone()),
                 to: None,
+                short: false,
+                goal: None,
                 start: self.at,
                 end: None,
                 all: left,
@@ -303,8 +343,13 @@ impl Space {
             if let Some((id, at)) = start {
                 (jump.from, jump.start) = (Some(id), Some(at));
             }
+            let point = (self.bound.as_ref())
+                .filter(|_| named.is_none() && jump.all > TOLD_BY_LENGTH)
+                .and_then(|to| to.point);
+            jump.short = point.is_some();
             jump.to = self.bound.as_ref().map(|to| to.id.clone());
-            jump.end = self.bound.as_ref().map(|to| to.at);
+            jump.end = point.or(self.bound.as_ref().map(|to| to.at));
+            jump.goal = (goal.map(|g| g.id.clone())).filter(|g| jump.to.as_ref() != Some(g));
             jump.left = left;
             jump.arrival = quantum.eta_s.map(f64::from);
         }
@@ -333,6 +378,7 @@ mod tests {
             id: id.into(),
             system: "One".into(),
             at: [x, 0.0, 0.0],
+            point: (id == "stop").then_some([200.0, 0.0, 0.0]),
             up: up.map(str::to_owned),
             body: up.is_none(),
         };
@@ -341,8 +387,13 @@ mod tests {
             place("farm", 10.001, Some("rock")),
             place("ice", 40.0, None),
             place("dust", 90.0, None),
+            place("stop", 200.015, Some("point")),
+            // As far from the rock as the point is, on the other side.
+            place("twin", -180.001, None),
+            // About as far from the ice as the point is.
+            place("base", -120.015, None),
         ];
-        let names = ["rock", "farm", "ice", "dust"];
+        let names = ["rock", "farm", "ice", "dust", "stop", "twin", "base"];
         Places::new(all, names.map(|n| (format!("one_{n}"), n.to_owned())))
     }
 
@@ -374,9 +425,13 @@ mod tests {
     }
 
     fn flown(frames: &[Frame]) -> Space {
+        flown_to(None, frames)
+    }
+
+    fn flown_to(goal: Option<&str>, frames: &[Frame]) -> Space {
         let (places, mut space) = (places(), Space::default());
         for f in frames {
-            space.frame(&places, f);
+            space.frame(&places, f, goal);
         }
         space
     }
@@ -412,6 +467,47 @@ mod tests {
         assert_eq!(began(&[rest, jump(60.0)]), None);
         // Already under way: how long it is nobody knows.
         assert_eq!(began(&[jump(50.0)]), None);
+    }
+
+    #[test]
+    fn to_a_station_at_a_point_both_parts_go_there() {
+        let long = |left| frame("", Some((None, left)), 1.0);
+        let hop = |left| frame("", Some((Some("One_Stop"), left)), 1.0);
+        let rest = frame("", None, 1.0);
+        // From the ice the base is about as far, the point exactly.
+        let start = frame("One_Ice", None, 1.0);
+        let mut way = vec![start, long(160.0)];
+        let jump = flown(&way).state().jump.unwrap();
+        assert_eq!((jump.to.as_deref(), jump.short), (Some("stop"), true));
+        assert_eq!((jump.end, jump.goal), (Some([200.0, 0.0, 0.0]), None));
+        way.extend([long(0.0), rest.clone()]);
+        let at = flown(&way).state();
+        assert_eq!(at.place.as_deref(), Some("stop"));
+        assert_eq!(at.at, Some([200.0, 0.0, 0.0]), "it stands at the point");
+        way.push(hop(0.015));
+        let jump = flown(&way).state().jump.unwrap();
+        assert_eq!((jump.to.as_deref(), jump.short), (Some("stop"), false));
+        way.extend([hop(0.0), rest]);
+        assert_eq!(flown(&way).state().at, Some([200.015, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn a_known_course_says_which_of_two_it_is() {
+        let way = [
+            frame("One_Rock", None, 1.0),
+            frame("One_Rock", Some((None, 190.0)), 1.0),
+        ];
+        assert_eq!(flown(&way).state().jump.unwrap().to, None);
+        let jump = flown_to(Some("stop"), &way).state().jump.unwrap();
+        assert_eq!((jump.to.as_deref(), jump.goal), (Some("stop"), None));
+        // The first part of the way there goes somewhere else.
+        let way = [
+            frame("One_Rock", None, 1.0),
+            frame("One_Rock", Some((Some("One_Ice"), 30.0)), 1.0),
+        ];
+        let jump = flown_to(Some("stop"), &way).state().jump.unwrap();
+        assert_eq!(jump.to.as_deref(), Some("ice"));
+        assert_eq!(jump.goal.as_deref(), Some("stop"));
     }
 
     #[test]

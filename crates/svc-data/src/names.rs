@@ -16,6 +16,7 @@
 //! the shop's sign. (The `Shop_*` manufacturer records look like the join
 //! and are not: most carry a placeholder name.)
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::str::FromStr;
 
@@ -101,10 +102,15 @@ impl<'a> PlaceNames<'a> {
     /// it: `pyro3` is the record name, `OOC_Stanton_3b_Wala` spells the
     /// record's (`Stanton3b`) in parts.
     pub fn body(&self, entity: &str) -> Option<PlaceName> {
-        match entity.split('_').collect::<Vec<_>>()[..] {
-            ["OOC", system, code, ..] => self.get(&format!("{system}{code}")),
-            _ => self.get(entity),
-        }
+        self.get(&record_of(entity))
+    }
+}
+
+/// The record name behind the name of an entity ([`PlaceNames::body`]).
+pub fn record_of(entity: &str) -> Cow<'_, str> {
+    match entity.split('_').collect::<Vec<_>>()[..] {
+        ["OOC", system, code, ..] => format!("{system}{code}").into(),
+        _ => entity.into(),
     }
 }
 

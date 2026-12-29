@@ -108,7 +108,11 @@ const book: SessionNames = {
   items: { [ITEM]: named("Pocket Multitool") },
   resources: { [RESOURCE]: named("Quartz") },
   contracts: { Vega_EscortHauler: { name: "Vega Escort Hauler", parents: [], resolved: false } },
-  destinations: { NewCorvo_LOC: { name: "New Corvo", parents: [], resolved: false } },
+  destinations: {
+    NewCorvo_LOC: { name: "New Corvo", parents: [], resolved: false },
+    // What nobody learned yet.
+    "930000000009": { name: "930000000009", parents: [], resolved: false },
+  },
   item_classes: {
     tnkr_rifle_01: named("Tinker Rifle"),
     tnkr_optics_x4_s2: named("Tinker 4x Scope"),
@@ -575,7 +579,7 @@ describe("readSession", () => {
       ]);
       // Not the one passed on the way, and not the planet around it.
       expect(nameQuery(s).areas).toEqual([1003, 1001, 1002]);
-      expect(nameQuery(s).destinations).toEqual([]);
+      expect(nameQuery(s).destinations).toEqual(["930000000009"]);
       expect(row(s).title).toBe("Quantum travel to Tarn Point Station");
       expect(toOf(row(s))).toBe("Tarn Point Station");
       // Asked, and not answered yet.
@@ -606,6 +610,21 @@ describe("readSession", () => {
       }
       const set = row(flight([{ at: ARRIVED, area: 1002 }], [], { ...byId, arrived_at: null } as EntryKind));
       expect(set.title).toBe("Course set");
+    });
+
+    it("is known before arriving once it was learned", () => {
+      const learned = namesFrom({ ...book, destinations: { "930000000009": { name: "Tarn Point Station", parents: [], resolved: true } } });
+      const set = row(flight([], [], { ...byId, arrived_at: null } as EntryKind), learned);
+      expect(set.title).toBe("Course set for Tarn Point Station");
+    });
+
+    it("is the same place on every trip of a session", () => {
+      const again = entry(2, ARRIVED + 10 * MIN, { ...byId, arrived_at: null } as EntryKind);
+      const { rows } = readSession(flight([{ at: ARRIVED + 24_000, area: 1002 }], [again]), names, T0 + 30 * MIN);
+      expect(rows.filter((r) => r.facets.includes("travel")).map((r) => r.title)).toEqual([
+        "Quantum travel to Tarn Point Station",
+        "Course set for Tarn Point Station",
+      ]);
     });
   });
 

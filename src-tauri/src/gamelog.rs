@@ -93,6 +93,7 @@ pub(crate) fn sync(app: &AppHandle) {
             // The thread is gone without an end signal: the session log
             // closes its session here.
             crate::session::on_log_stopped(app);
+            crate::nav::on_log_signal(&WatchSignal::SessionEnded);
             tracing::info!("Game.log watcher stopped");
             let _ = app.emit(
                 GAMELOG_CHANGED_EVENT,
@@ -121,6 +122,7 @@ fn start(app: &AppHandle) -> svc_log::LogWatch {
             // signals in order and the log's path, and a lagged receiver
             // would lose part of a session.
             crate::session::on_log_signal(&app, &signal);
+            crate::nav::on_log_signal(&signal);
             let change = match signal {
                 WatchSignal::SessionStarted { .. } => {
                     // The on-demand copy of the last session is stale now.

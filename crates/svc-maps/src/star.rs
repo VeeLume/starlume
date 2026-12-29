@@ -175,6 +175,7 @@ pub struct StarIndex {
     pub map: StarMap,
     ids: HashSet<String>,
     same: HashMap<String, String>,
+    points: HashMap<String, [f64; 3]>,
 }
 
 impl StarIndex {
@@ -190,12 +191,13 @@ impl StarIndex {
             }
         }
         let mut same = HashMap::new();
+        let mut points = HashMap::new();
         let mut systems: Vec<StarSystem> = names
             .into_iter()
             .map(|name| {
                 let bodies = sort_bodies(bodies.iter().filter(|b| b.system == name));
                 let of = places.iter().filter(|p| p.system == name);
-                let places = sort_places(of, &bodies, &mut same);
+                let places = sort_places(of, &bodies, &mut same, &mut points);
                 StarSystem {
                     name,
                     bodies,
@@ -215,6 +217,7 @@ impl StarIndex {
             map: StarMap::default(),
             ids,
             same,
+            points,
         };
         index.map.links = links
             .iter()
@@ -231,6 +234,12 @@ impl StarIndex {
         for place in places.filter(|p| p.id == id) {
             place.refinery = true;
         }
+    }
+
+    /// Where the Lagrange or jump point is that a station stands at, Gm: up
+    /// to some 15,000 km from it. A long jump to the station ends there.
+    pub fn point_of(&self, id: &str) -> Option<[f64; 3]> {
+        self.points.get(id).copied()
     }
 
     /// The place on the map a star map entry is, if it is one.
@@ -408,6 +417,7 @@ fn sort_places<'a>(
     raw: impl Iterator<Item = &'a RawPlace>,
     bodies: &[StarBody],
     same: &mut HashMap<String, String>,
+    points_at: &mut HashMap<String, [f64; 3]>,
 ) -> Vec<StarPlace> {
     let mut out: Vec<StarPlace> = Vec::new();
     let mut points: Vec<StarPlace> = Vec::new();
@@ -498,6 +508,7 @@ fn sort_places<'a>(
                 }
                 station.point = Some(point.name);
                 station.around = point.around;
+                points_at.insert(station.id.clone(), point.position);
                 same.insert(point.id, station.id.clone());
             }
             None => out.push(point),
@@ -616,6 +627,7 @@ mod tests {
         assert_eq!(stop.around.as_deref(), Some("hurston"));
         assert!(stop.refinery);
         assert_eq!(index.id("l1"), Some("stop"));
+        assert_eq!(index.point_of("stop"), Some([9.0, 0.0, 0.0]));
         assert_eq!(index.id("elsewhere"), None);
     }
 

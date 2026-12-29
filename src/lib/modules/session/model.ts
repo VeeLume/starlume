@@ -156,7 +156,17 @@ function areasReached(session: Session, trip: Entry): number[] {
 /** Where a quantum trip went; `null` when nothing in the log says. */
 function tripTo(session: Session, trip: Entry, names: Names): string | null {
   if (trip.kind.type !== "quantum_travel") return null;
-  if (!isEntityId(trip.kind.to)) return names.destination(trip.kind.to).name;
+  const { to } = trip.kind;
+  const named = names.destination(to);
+  if (named.resolved || !isEntityId(to)) return named.name;
+  const reached = (one: Entry) => (one.kind.type === "quantum_travel" && one.kind.to === to ? placeReached(session, one, names) : null);
+  // The same number is the same place, on any trip of a session.
+  const all = [reached(trip), ...session.timeline.map(reached)].filter((r) => r != null);
+  return all.find((r) => r !== PENDING) ?? all[0] ?? (named === pending ? PENDING : null);
+}
+
+/** The place come into right after `trip` arrived. */
+function placeReached(session: Session, trip: Entry, names: Names): string | null {
   for (const area of areasReached(session, trip)) {
     const is = names.area(area);
     if (!is) return PENDING;
@@ -205,7 +215,7 @@ export function nameQuery(session: Session): SessionNameQuery {
         if (kind.contract) contracts.add(kind.contract);
         break;
       case "quantum_travel":
-        if (!isEntityId(kind.to)) destinations.add(kind.to);
+        destinations.add(kind.to);
         if (kind.vehicle) vehicles.add(kind.vehicle);
         break;
       case "attachments":
