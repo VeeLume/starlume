@@ -172,7 +172,7 @@ pub struct AppSettings {
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
     /// The overlay's layers that are on, by id (`"mining"`, `"nav"`,
-    /// `"needs"`, `"air"`).
+    /// `"needs"`, `"air"`, `"stops"`).
     /// Default: mining.
     #[serde(default = "default_overlay_layers")]
     pub overlay_layers: Vec<String>,

@@ -4,7 +4,7 @@
   // Discord. Its switch and how it behaves beside other windows; a tab per
   // layer, each with a preview of the game and its parts: the mining layer's
   // two plates, each on or off, with the facts the player picks, the
-  // navigation layer's one, the thirst and hunger chips, and the "No air" sign. Everything
+  // navigation layer's one, the thirst and hunger chips, the "No air" sign and the stopping distances. Everything
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Segmented, Settings, Switch } from "@veelume/ui";
@@ -16,6 +16,7 @@
   import NavPreview from "$lib/maps/way/NavPreview.svelte";
   import NeedsPreview from "$lib/overlay/NeedsPreview.svelte";
   import NoAirPreview from "$lib/overlay/NoAirPreview.svelte";
+  import StopsPreview from "$lib/overlay/StopsPreview.svelte";
   import { NEEDS_PARTS } from "$lib/overlay/needs";
   import { NAV_FACTS } from "$lib/maps/way/plate";
   import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
@@ -28,7 +29,7 @@
   let error = $state("");
   let exeInput = $state("");
 
-  type LayerId = "mining" | "nav" | "needs" | "air" | "qt";
+  type LayerId = "mining" | "nav" | "needs" | "air" | "stops" | "qt";
   // Page-local UI state (frontend rule 1): the open layer and the zoom.
   let layer = $state<LayerId>("mining");
   let zoom = $state<"whole" | "close">("whole");
@@ -75,12 +76,14 @@
   const navOn = $derived(!!settings?.overlay_layers?.includes("nav"));
   const needsOn = $derived(!!settings?.overlay_layers?.includes("needs"));
   const airOn = $derived(!!settings?.overlay_layers?.includes("air"));
+  const stopsOn = $derived(!!settings?.overlay_layers?.includes("stops"));
   /** The layers that draw something. */
   const shown = $derived({
     mining: !!settings?.overlay_enabled && miningOn,
     nav: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && navOn,
     needs: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && needsOn,
     air: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && airOn,
+    stops: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && stopsOn,
     qt: false,
   });
   const nav = $derived(settings?.overlay_nav);
@@ -133,6 +136,7 @@
     { id: "nav", label: "Navigation", later: false },
     { id: "needs", label: "Thirst and hunger", later: false },
     { id: "air", label: "No air", later: false },
+    { id: "stops", label: "Stopping distance", later: false },
     { id: "qt", label: "Quantum exits", later: true },
   ];
 </script>
@@ -378,6 +382,34 @@
               <span>
                 {#if settings.telemetry_enabled}
                   About, until the game shows it in red at 25 %, by how fast it falls right now. Sitting lasts longer than walking.
+                {:else}
+                  Needs the game's telemetry, which is off.
+                {/if}
+              </span>
+            </span>
+            {#if !settings.telemetry_enabled}
+              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
+            {/if}
+          </div>
+        </section>
+      </div>
+    {:else if layer === "stops"}
+      <div class="layer-head">
+        <span class="txt">
+          <b>Stopping distance</b>
+          <span>How far you still fly at your speed, for each side of the ship you fly ahead with. The shortest one is lit.</span>
+        </span>
+        <Switch label="Stopping distance layer" checked={stopsOn} onchange={(v) => toggleLayer("stops", v)} />
+      </div>
+      <StopsPreview on={shown.stops} />
+      <div class="parts">
+        <section class="part">
+          <div class="part-head">
+            <span class="txt">
+              <b>Your ship</b>
+              <span>
+                {#if settings.telemetry_enabled}
+                  With its own thrusters, without boost. Fly straight at full thrust in space, once forward and once back, and it counts what you carry outside too.
                 {:else}
                   Needs the game's telemetry, which is off.
                 {/if}

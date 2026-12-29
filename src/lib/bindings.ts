@@ -72,6 +72,12 @@ async overlayNeedsState() : Promise<OverlayNeedsView | null> {
     return await TAURI_INVOKE("overlay_needs_state");
 },
 /**
+ * The distances as they are now (catch-up for the overlay page).
+ */
+async overlayStopsState() : Promise<Stops | null> {
+    return await TAURI_INVOKE("overlay_stops_state");
+},
+/**
  * Whether the frontend's startup update check is due, and if so, mark it
  * done. Every window build mounts the layout, so without this a rebuilt
  * window would re-check (and re-prompt) on every reopen; the first mount
@@ -2356,7 +2362,7 @@ no_air: NoAirSettings;
 overlay_debug: OverlayDebug; 
 /**
  * The overlay's layers that are on, by id (`"mining"`, `"nav"`,
- * `"needs"`, `"air"`).
+ * `"needs"`, `"air"`, `"stops"`).
  * Default: mining.
  */
 overlay_layers?: string[] }
@@ -6984,6 +6990,10 @@ inS: number | null;
  * Stopping from this speed takes so far, m.
  */
 way: number }
+/**
+ * How far the ship flies until it stands, m, by the side it flies ahead with.
+ */
+export type Stops = { nose: number; tail: number; left: number; right: number; top: number; bottom: number }
 /**
  * What the ship stores.
  */

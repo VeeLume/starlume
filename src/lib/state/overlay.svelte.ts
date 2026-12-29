@@ -13,6 +13,7 @@ import {
   type OverlayMiningView,
   type OverlayNavView,
   type OverlayNeedsView,
+  type Stops,
 } from "$lib/bindings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -23,6 +24,7 @@ let _phase = $state<OverlayMiningPhase | null>(null);
 let _nav = $state.raw<OverlayNavView | null>(null);
 let _needs = $state.raw<OverlayNeedsView | null>(null);
 let _air = $state.raw<NoAirView | null>(null);
+let _stops = $state.raw<Stops | null>(null);
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -52,6 +54,10 @@ export const overlayStore = {
   /** The sign that there is nothing to breathe; `null` while there is. */
   get air() {
     return _air;
+  },
+  /** How far the ship flies until it stands; `null` while it is slow. */
+  get stops() {
+    return _stops;
   },
 };
 
@@ -134,5 +140,14 @@ export async function followAir(): Promise<UnlistenFn> {
     _air = e.payload;
   });
   _air = await commands.noAirState();
+  return stop;
+}
+
+/** Catch up and follow the stopping distances. */
+export async function followStops(): Promise<UnlistenFn> {
+  const stop = await listen<Stops | null>("overlay:stops", (e) => {
+    _stops = e.payload;
+  });
+  _stops = await commands.overlayStopsState();
   return stop;
 }
