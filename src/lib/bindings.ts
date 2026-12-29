@@ -3035,6 +3035,28 @@ export type CopySourceView = "pledge" | "in_game" | "rental" | "unknown"
  * Whose a copy is (My Items' ownership states a ship can have).
  */
 export type CopyStateView = "owned" | "rented" | "bricked"
+/**
+ * How long the way of a course takes.
+ */
+export type CourseTrip = { 
+/**
+ * Gm; `None` while the drives it can be burn differently.
+ */
+far: number | null; 
+/**
+ * s, with the quickest and the slowest drive it can be. The same when it
+ * is known.
+ */
+quickest: number; slowest: number }
+export type CourseView = { 
+/**
+ * The star map entry it goes to; `None`: nobody knows.
+ */
+to: string | null; 
+/**
+ * `None` while nothing says which drive it is.
+ */
+trip: CourseTrip | null }
 export type CraftGoal = { 
 /**
  * The blueprint's record GUID.
@@ -4631,7 +4653,15 @@ space: InSpace;
 /**
  * The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
  */
-pad: string | null }
+pad: string | null; 
+/**
+ * The quantum drive it has fitted; `None`: not known yet, or crafted.
+ */
+drive: string | null; 
+/**
+ * The course that is set, until the jump begins.
+ */
+course: CourseView | null }
 /**
  * Thirst or hunger, as its chip shows it.
  */

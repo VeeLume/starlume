@@ -28,6 +28,8 @@ const LENGTH_OFF: f64 = 0.03;
 /// and one this exact is it, whatever else is about as far: the jumps seen to
 /// Lagrange points were 0.0004 off at most.
 const EXACT: f64 = 0.002;
+/// The jumps of a way are as long together as the whole, give or take this.
+const SUM: f64 = 0.005;
 /// and places this near one another are one: a planet and what is at it.
 const ONE_SPOT: f64 = 0.01;
 /// A jump is over with less than this left, Gm.
@@ -37,6 +39,8 @@ const OVER: f64 = 0.002;
 /// down it burns less, for up to 9 Gm in all (a Galaxy on 5.0).
 const LEARNS: f64 = 15.0;
 const MIDDLE: f64 = 0.35;
+/// What was measured like this is that near.
+const MEASURED: f64 = 0.03;
 
 /// A planet, moon or place of the star map.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,7 +82,7 @@ impl Places {
     }
 
     /// By its star map entry.
-    pub(crate) fn of(&self, id: &str) -> Option<&Place> {
+    pub fn of(&self, id: &str) -> Option<&Place> {
         self.all.iter().find(|p| p.id == id)
     }
 
@@ -99,6 +103,23 @@ impl Places {
         }
         (fit.iter().all(|s| gap(s.at, best.at) < ONE_SPOT))
             .then(|| fit.iter().find(|s| s.body).copied().unwrap_or(best))
+    }
+
+    /// The jumps of a way of `far` Gm to a place, Gm: straight there, or
+    /// with a stop at its Lagrange point, or at the planet it or the place
+    /// one is `at` belongs to.
+    pub fn legs(&self, from: V3, at: Option<&Place>, to: &Place, far: f64) -> Vec<f64> {
+        let mut stops: Vec<V3> = to.point.into_iter().collect();
+        for end in [Some(to), at].into_iter().flatten() {
+            let up = |of: &&Place| self.of(of.up.as_deref()?);
+            let above = std::iter::successors(Some(end), up).skip(1).take(3);
+            stops.extend(above.map(|body| body.at));
+        }
+        (stops.into_iter())
+            .map(|stop| vec![gap(from, stop), gap(stop, to.at)])
+            .find(|legs| (legs.iter().sum::<f64>() - far).abs() < SUM)
+            .filter(|_| (gap(from, to.at) - far).abs() > SUM)
+            .unwrap_or_else(|| vec![far])
     }
 }
 
@@ -211,6 +232,21 @@ impl Space {
     /// with; `None`: the game data has none.
     pub fn stock(&mut self, class: String, burn: Option<f64>) {
         self.stock.insert(class, burn);
+    }
+
+    /// It has a drive fitted that burns so many times what the one it is sold
+    /// with does.
+    pub fn fitted(&mut self, class: &str, times: f64) {
+        let Some(burn) = self.stock.get(class).copied().flatten() else {
+            return;
+        };
+        let burn = burn * times;
+        // What a jump measured is as good, if it was with this drive.
+        let was = self.burnt.get(class);
+        if was.is_none_or(|was| (was / burn - 1.0).abs() > MEASURED) {
+            self.burnt.insert(class.to_owned(), burn);
+            self.learned = true;
+        }
     }
 
     /// As earlier sessions learned it.
@@ -530,6 +566,30 @@ mod tests {
     }
 
     #[test]
+    fn a_way_to_a_moon_or_from_one_stops_at_the_planet() {
+        let place = |id: &str, at: V3, up: Option<&str>| Place {
+            id: id.into(),
+            system: "One".into(),
+            at,
+            point: None,
+            up: up.map(str::to_owned),
+            body: true,
+        };
+        let far = place("far", [0.0, 50.0, 0.0], None);
+        let moon = place("moon", [100.0, 0.3, 0.0], Some("planet"));
+        let planet = place("planet", [100.0, 0.0, 0.0], None);
+        let all = Places::new(vec![far.clone(), planet, moon.clone()], []);
+        let (long, straight) = (gap(far.at, [100.0, 0.0, 0.0]), gap(far.at, moon.at));
+        assert_eq!(all.legs(far.at, Some(&far), &moon, long + 0.3), [long, 0.3]);
+        assert_eq!(
+            all.legs(moon.at, Some(&moon), &far, long + 0.3),
+            [0.3, long]
+        );
+        assert_eq!(all.legs(far.at, None, &moon, straight), [straight]);
+        assert_eq!(all.legs(far.at, None, &moon, 7.0), [7.0]);
+    }
+
+    #[test]
     fn a_long_jump_ends_there_and_says_what_the_drive_burns() {
         let jump = |left, fuel| frame("", Some((Some("One_Dust"), left)), fuel);
         let mut space = flown(&[
@@ -583,5 +643,7 @@ mod tests {
         assert_eq!((space.asks(), space.state().range), (None, Some(200.0)));
         space.remember(HashMap::from([("Ship".to_owned(), 0.002)]));
         assert_eq!(space.state().range, Some(250.0));
+        space.fitted("Ship", 0.5);
+        assert_eq!(space.state().range, Some(400.0));
     }
 }

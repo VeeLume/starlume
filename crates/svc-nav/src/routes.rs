@@ -59,6 +59,17 @@ impl Routes {
         std::mem::take(&mut self.learned).then(|| self.burns.clone())
     }
 
+    /// What the drive burns, known from elsewhere. Says how many times that is
+    /// what the one the ship is sold with does.
+    pub fn fitted(&mut self, ship: &str, burns: f64) -> Option<f64> {
+        let burns = (burns / STEP).round() * STEP;
+        if self.burns.get(ship).or(self.stock.get(ship)) != Some(&burns) {
+            self.burns.insert(ship.to_owned(), burns);
+            self.learned = true;
+        }
+        self.stock.get(ship).map(|stock| burns / stock)
+    }
+
     /// The log has a route of a `ship` to `number`. Of another ship than the
     /// one that is flown nobody knows where it starts.
     pub fn route(&mut self, space: &Space, ship: &str, number: &str, fuel: f64) {
@@ -95,23 +106,19 @@ impl Routes {
         fit.next().is_none().then_some(place)
     }
 
-    /// The last route went to that star map entry: what the drive burns.
-    pub fn went_to(&mut self, places: &Places, entry: &str) {
-        let Some(route) = self.last.take() else {
-            return;
-        };
-        let place = places.of(entry).filter(|p| !p.body);
-        let Some(way) = place.map(|p| p.way(route.from)).filter(|w| *w > STRAIGHT) else {
-            return;
-        };
+    /// The last route went to that star map entry: the ship, and what its
+    /// drive burns.
+    pub fn went_to(&mut self, places: &Places, entry: &str) -> Option<(String, f64)> {
+        let route = self.last.take()?;
+        let place = places.of(entry).filter(|p| !p.body)?;
+        let way = Some(place.way(route.from)).filter(|w| *w > STRAIGHT)?;
         let burns = route.fuel / way;
         let whole = (burns / STEP).round() * STEP;
-        if whole > 0.0
-            && (burns / whole - 1.0).abs() < NEAR_STEP
-            && self.burns.insert(route.ship, whole) != Some(whole)
-        {
-            self.learned = true;
+        if whole <= 0.0 || (burns / whole - 1.0).abs() >= NEAR_STEP {
+            return None;
         }
+        self.learned |= self.burns.insert(route.ship.clone(), whole) != Some(whole);
+        Some((route.ship, whole))
     }
 }
 
