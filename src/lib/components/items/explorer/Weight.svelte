@@ -19,15 +19,15 @@
     color: var(--text-dim);
   }
   .Heavy {
-    color: var(--bad);
+    color: var(--destructive-text);
     border-color: var(--danger-border);
   }
   .Medium {
-    color: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+    color: var(--warning-text);
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
   }
   .Light {
-    color: var(--good);
-    border-color: color-mix(in srgb, var(--good) 40%, transparent);
+    color: var(--success-text);
+    border-color: color-mix(in srgb, var(--success) 40%, transparent);
   }
 </style>

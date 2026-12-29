@@ -76,7 +76,7 @@
     align-items: center;
     gap: 4px;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .link:hover {
     text-decoration: underline;

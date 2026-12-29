@@ -10,7 +10,7 @@
   // overlaid on the cached catalog.
   import { onDestroy, onMount, type Component } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
-  import { Button, Placeholder, Surface, createBrowseState, type GroupDef, type GroupHeader, type Status } from "@veelume/ui";
+  import { Button, Placeholder, Surface, createBrowseState, sampleRows, type GroupDef, type GroupHeader, type Status } from "@veelume/ui";
   import type { BlueprintRowView, ManufacturerRowView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
@@ -130,6 +130,13 @@
   type Entry =
     | { key: string; title: string; type: "set"; set: CraftSet; main: string; sub: string; mainOrder: number; subOrder: number }
     | { key: string; title: string; type: "family"; family: Family; main: string; sub: string; mainOrder: number; subOrder: number };
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(12).map(({ key, title }): Entry => {
+    const variant = { guid: key, name: title, family: key, familyName: title, variant: null, category: null, itemType: "WeaponPersonal", subType: "", size: 1, grade: 1, class: null, manufacturer: null, craftSeconds: 60, materials: [{ name: "nnnnnnnn", scu: 1, count: null, minQuality: 0 }] };
+    const shelf = shelfOf(variant);
+    const family = { key, title, shelf, maker: "nnnnnnnn", variants: [variant], ownedCount: 0, planned: false, bookmarked: false, craftable: false };
+    return { key, title, type: "family", family, main: shelf.main, sub: shelf.sub, mainOrder: 0, subOrder: 0 };
+  });
   const sets = $derived(foldSets(families.filter((f) => f.shelf.top === "Armour")));
   const entries = $derived<Entry[]>([
     ...sets.map((s) => ({
@@ -364,10 +371,10 @@
       </div>
       <span class="grow"></span>
       {#if syncable}
-        <span class="read" title={readAgo ? `What you own was read from the game ${readAgo}` : ""}
+        <span class="read" data-tip={readAgo ? `What you own was read from the game ${readAgo}` : ""}
           >{readAgo ? `Read ${readAgo.split(",")[0]}` : "Not read yet"}</span
         >
-        <Button variant="outline" disabled={blueprintsStore.refreshing} onclick={() => void refreshOwnedBlueprints()}>
+        <Button variant="secondary" disabled={blueprintsStore.refreshing} onclick={() => void refreshOwnedBlueprints()}>
           {blueprintsStore.refreshing ? "Reading…" : "Sync"}
         </Button>
       {:else}
@@ -393,7 +400,7 @@
       >
         {#snippet main()}
             <Surface.Root {descriptor} {browse} selected={v.sel || null} class="min-h-0 flex-1">
-              <Surface.List {status} header={noHeader} group={section} onselect={(e: Entry) => pick(e.key)}>
+              <Surface.List {status} sample={SAMPLE} header={noHeader} group={section} onselect={(e: Entry) => pick(e.key)}>
                 {#snippet row(e: Entry, isSelected: boolean)}
                   {#if e.type === "set"}
                     <SetRow set={e.set} selected={isSelected} onclick={() => pick(e.key)} />
@@ -460,7 +467,7 @@
     color: var(--text-faint);
   }
   a.read {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .shelf {
     display: flex;

@@ -7,8 +7,9 @@
   // native dialog: turning the first feature on is the consent, and the
   // backend records it with the master switch. Offline makes them inert;
   // the choices are kept. Nothing here gates Next.
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
-  import { Button, Settings, Switch } from "@veelume/ui";
+  import { Tag, Button, Settings, Switch } from "@veelume/ui";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import type { ModuleDescriptor } from "$lib/modules/types";
   import { settingsStore, applySettings } from "$lib/state/settings.svelte";
@@ -65,9 +66,9 @@
           hint="Reads your public RSI profile once, so a handle rename keeps your data."
         >
           {#if verified}
-            <span class="status-pill good"><i></i>Verified</span>
+            <Pill label="Verified" tone="success" />
           {:else}
-            <Button variant="outline" onclick={verify} disabled={offline || verifying}>
+            <Button variant="secondary" onclick={verify} disabled={offline || verifying}>
               {verifying ? "Verifying…" : "Verify"}
             </Button>
           {/if}
@@ -87,7 +88,7 @@
               <div class="feature" class:off={offline}>
                 <div>
                   <b>{f?.name ?? u.feature}</b>
-                  <span class="tag">{u.required ? "needed" : "optional"}</span>
+                  <Tag class="ml-1.5" label={u.required ? "needed" : "optional"} />
                   {#if f}<span class="hint">{f.description}</span>{/if}
                   {#if u.required && !allowed(u.feature)}
                     <span class="hint warn">{m.name} stays empty without it.</span>
@@ -130,7 +131,7 @@
   .group {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid color-mix(in srgb, var(--warn) 18%, var(--border));
+    border-top: 1px solid color-mix(in srgb, var(--warning) 18%, var(--border));
   }
   .mod {
     margin: 0;
@@ -151,18 +152,13 @@
   .feature b {
     font-weight: var(--weight-medium);
   }
-  .tag {
-    margin-left: 6px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-  }
   .hint {
     display: block;
     font-size: var(--text-small);
     color: var(--text-dim);
   }
   .hint.warn {
-    color: color-mix(in srgb, var(--warn) 85%, var(--text));
+    color: color-mix(in srgb, var(--warning) 85%, var(--text));
   }
   .state {
     margin: 0;

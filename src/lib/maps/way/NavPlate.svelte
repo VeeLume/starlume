@@ -130,7 +130,7 @@
     width: 0.7em;
     height: 0.7em;
     margin-right: 0.3em;
-    fill: var(--accent);
+    fill: var(--primary);
   }
   .go.down {
     transform: rotate(180deg);
@@ -144,7 +144,7 @@
     display: block;
     width: calc(var(--s) * 38px);
     height: calc(var(--s) * 38px);
-    fill: var(--accent);
+    fill: var(--primary);
   }
   .arrow.none svg {
     fill: var(--text-faint);
@@ -193,10 +193,10 @@
     color: var(--text);
   }
   .t-soon b {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .t-now b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .brake {
     position: absolute;
@@ -205,7 +205,7 @@
     transform: translate(-50%, calc(var(--s) * -8px));
     padding: calc(var(--s) * 4px) calc(var(--s) * 22px);
     border-radius: calc(var(--s) * 9px);
-    background: var(--bad);
+    background: var(--destructive);
     color: var(--bg);
     font-family: var(--font-display);
     font-weight: 700;
@@ -213,7 +213,7 @@
     line-height: 1.2;
   }
   .go-down {
-    background: var(--accent);
+    background: var(--primary);
   }
   .t-soon .go {
     fill: currentColor;
@@ -242,21 +242,21 @@
     vector-effect: non-scaling-stroke;
   }
   .path {
-    stroke: var(--accent);
+    stroke: var(--primary);
     stroke-dasharray: 6 4;
   }
   .flown {
     stroke: var(--text-strong);
   }
   .flown.off {
-    stroke: var(--warn);
+    stroke: var(--warning);
   }
   .pull {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     margin-bottom: calc(var(--s) * 6px);
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .pull b {
     font-family: var(--font-display);
@@ -288,16 +288,16 @@
     vector-effect: non-scaling-stroke;
   }
   .ship {
-    stroke: var(--bad);
+    stroke: var(--destructive);
   }
   .stop {
-    stroke: var(--warn);
+    stroke: var(--warning);
     stroke-dasharray: 5 4;
   }
   .target {
     stroke: var(--text-strong);
   }
   circle {
-    fill: var(--bad);
+    fill: var(--destructive);
   }
 </style>

@@ -17,20 +17,20 @@
     [family.maker, family.shelf.sized ? `S${rep.size}` : "", classText(rep)].filter(Boolean).join(" · "),
   );
 
-  const DOT: Record<Readiness, string> = { good: "var(--good)", short: "var(--warn)", none: "var(--text-faint)" };
+  const DOT: Record<Readiness, string> = { good: "var(--success)", short: "var(--warning)", none: "var(--text-faint)" };
   const WORD: Record<Readiness, string> = { good: "you have enough", short: "you have too little", none: "you have none" };
   const stateOf = (m: (typeof rep.materials)[number]) => readiness(craftingStore.stock.get(m.name), m, m.minQuality);
 </script>
 
 <button type="button" class="row" class:on={selected} style="--hue: {look.hue}" {onclick}>
   <span class="tile"><Icon size={15} /></span>
-  <span class="name">{family.title}{#if n > 1}<span class="n" title="{n} colourways">×{n}</span>{/if}</span>
-  <span class="facts" title={rep.manufacturer ?? ""}>{facts}</span>
+  <span class="name">{family.title}{#if n > 1}<span class="n" data-tip="{n} colourways">×{n}</span>{/if}</span>
+  <span class="facts" data-tip={rep.manufacturer ?? ""}>{facts}</span>
   <span class="mats">
     {#each rep.materials as m, i (i)}
       {#if craftingStore.stockRead}
         {@const s = stateOf(m)}
-        <span class="mat" title="{m.name}: {WORD[s]}"><i style="background: {DOT[s]}"></i>{m.name}</span>
+        <span class="mat" data-tip="{m.name}: {WORD[s]}"><i style="background: {DOT[s]}"></i>{m.name}</span>
       {:else}
         <span class="mat">{m.name}</span>
       {/if}
@@ -44,9 +44,9 @@
   <span class="marks">
     <!-- Read-only here: a family holds several blueprints, so Plan and
          Bookmark live on the recipe sheet, which has picked one. -->
-    {#if family.planned}<span class="planned" title="In your plans"><Target size={12} /></span>
-    {:else if family.bookmarked}<span class="marked" title="Bookmarked in Plans"><Bookmark size={12} /></span>{/if}
-    {#if family.craftable}<span class="craft" title="You can craft this now"><Hammer size={12} /></span>{/if}
+    {#if family.planned}<span class="planned" data-tip="In your plans" role="img" aria-label="In your plans"><Target size={12} /></span>
+    {:else if family.bookmarked}<span class="marked" data-tip="Bookmarked in Plans" role="img" aria-label="Bookmarked in Plans"><Bookmark size={12} /></span>{/if}
+    {#if family.craftable}<span class="craft" data-tip="You can craft this now" role="img" aria-label="You can craft this now"><Hammer size={12} /></span>{/if}
   </span>
   <span class="time">{fmtTime(rep.craftSeconds)}</span>
 </button>
@@ -76,8 +76,8 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -129,7 +129,7 @@
     gap: 4px;
     font-family: var(--font-mono);
     font-size: var(--text-small);
-    color: var(--good);
+    color: var(--success-text);
   }
   .marks {
     display: inline-flex;
@@ -140,7 +140,7 @@
     color: var(--hue-teal);
   }
   .planned {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .marked {
     color: var(--hue-sand);

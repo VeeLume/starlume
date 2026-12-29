@@ -56,8 +56,8 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .pic {
     flex: none;
@@ -106,7 +106,7 @@
     text-align: right;
   }
   .full {
-    color: var(--good);
+    color: var(--success-text);
   }
   .n {
     flex: none;

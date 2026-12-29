@@ -166,7 +166,7 @@
     bottom: 0;
     transform: translateX(-50%);
     white-space: nowrap;
-    color: var(--good);
+    color: var(--success-text);
   }
   .th {
     grid-row: span 2;
@@ -191,10 +191,10 @@
     color: var(--text-dim);
   }
   .th small.good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .th small.warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .st {
     display: inline-grid;
@@ -209,7 +209,7 @@
   }
   .st.good {
     color: var(--bg);
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .k {
     font-size: 0.66rem;
@@ -233,10 +233,10 @@
     display: block;
     height: 100%;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--good) 65%, transparent);
+    background: color-mix(in srgb, var(--success) 65%, transparent);
   }
   .bar i.over {
-    background: color-mix(in srgb, var(--warn) 70%, transparent);
+    background: color-mix(in srgb, var(--warning) 70%, transparent);
   }
   .bar i.part {
     flex: none;
@@ -249,7 +249,7 @@
     bottom: -4px;
     width: 2px;
     margin-left: -1px;
-    background: var(--good);
+    background: var(--success);
     border-radius: 1px;
   }
   .v {
@@ -259,6 +259,6 @@
     color: var(--text-dim);
   }
   .v.over {
-    color: var(--warn);
+    color: var(--warning-text);
   }
 </style>

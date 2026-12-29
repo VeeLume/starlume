@@ -5,11 +5,12 @@
   // stores"): it renders at once and refreshes silently. Nothing here gates
   // Next; no install is one line, not a blocker. Verifying the account moved
   // to the privacy step, where the network is decided.
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
   import { scStore, loadSc } from "$lib/state/sc.svelte";
   import { dataStore, loadStatus } from "$lib/state/data.svelte";
   import { activityFor, activityLabel } from "$lib/state/activities.svelte";
-  import { channelHue } from "$lib/channels";
+  import { channelHue, channelTone } from "$lib/channels";
   import { installVersion } from "$lib/home/version";
 
   const status = $derived(scStore.status);
@@ -39,7 +40,7 @@
       <div class="line">
         <span class="mark ok">✓</span>
         <span>
-          <span class="hue-chip" style:--hue={channelHue(i.channel)}>{i.channel.toUpperCase()}</span>
+          <Pill label={i.channel.toUpperCase()} tone={channelTone(i.channel)} />
           <b class="ver">{installVersion(i.version)}</b>
           <small class="path">{i.directory}</small>
         </span>
@@ -114,13 +115,13 @@
     word-break: break-all;
   }
   .mark.ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .mark.faint {
     color: var(--text-faint);
   }
   .mark.busy {
-    color: var(--accent);
+    color: var(--primary-text);
     display: inline-block;
     animation: spin 1.6s linear infinite;
   }

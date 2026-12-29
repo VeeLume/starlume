@@ -4,6 +4,7 @@
   // time, oldest first. Flat, no card: chat stays light next to the forum
   // cards. A message's quote (the mentioned member's last message) sits
   // above it; unread messages carry a dot.
+  import Pill from "$lib/components/Pill.svelte";
   import { ExternalLink } from "lucide-svelte";
   import { openPost } from "$lib/state/devtracker.svelte";
   import type { ChatRun } from "./feed";
@@ -21,24 +22,24 @@
   <Monogram name={run.author} />
   <div class="head">
     <span class="author">{run.author}</span>
-    {#if run.place}<span class="hue-chip" style:--hue="var(--hue-chat)"># {run.place}</span>{/if}
-    <span class="span" title={postAge(last.time_ms)}>
+    {#if run.place}<Pill label="# {run.place}" tone="hue-chat" />{/if}
+    <span class="span" data-tip={postAge(last.time_ms)}>
       {clock(first.time_ms)}{#if run.messages.length > 1}–{clock(last.time_ms)}{/if}
     </span>
   </div>
   <div class="messages">
     {#each run.messages as m (m.key)}
       <div class="message" class:filtered={!m.shown}>
-        <span class="dot" class:unread={m.unread} title={m.unread ? "Unread" : undefined}></span>
+        <span class="dot" class:unread={m.unread} data-tip={m.unread ? "Unread" : undefined} role={m.unread ? "img" : undefined} aria-label={m.unread ? "Unread" : undefined}></span>
         <div class="content">
           {#if m.quote}<PostQuote quote={m.quote} />{/if}
           <PostBody post={m} />
         </div>
         <div class="meta">
-          {#if m.ops}<span class="badge accent" title="Game-ops signal">ops</span>{/if}
-          {#if !m.shown}<span class="badge" title="Why it is filtered out">{m.reason}</span>{/if}
+          {#if m.ops}<Pill label="ops" tone="primary" tip="Game-ops signal" />{/if}
+          {#if !m.shown && m.reason}<Pill label={m.reason} tip="Why it is filtered out" />{/if}
           <time datetime={new Date(m.time_ms).toISOString()}>{clock(m.time_ms)}</time>
-          <button type="button" class="open" title="Open on Spectrum" onclick={() => void openPost(m.key)}>
+          <button type="button" class="open" data-tip="Open on Spectrum" aria-label="Open on Spectrum" onclick={() => void openPost(m.key)}>
             <ExternalLink size={13} />
           </button>
         </div>
@@ -98,7 +99,7 @@
     border-radius: var(--radius-pill);
   }
   .dot.unread {
-    background: var(--accent);
+    background: var(--primary);
   }
   .content {
     display: flex;
@@ -128,6 +129,6 @@
     opacity: 1;
   }
   .open:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
 </style>

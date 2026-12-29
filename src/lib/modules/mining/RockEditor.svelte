@@ -3,7 +3,7 @@
   // composition line (element, percent, quality). Inert is the remainder and
   // is left out. The draft lives in the mining store, so it survives a
   // navigation; editing a rolled rock makes it a typed one.
-  import { Select } from "@veelume/ui";
+  import { Button, Select } from "@veelume/ui";
   import { Plus, X } from "lucide-svelte";
   import type { MiningCatalogView } from "$lib/bindings";
   import { addRockRow, clearRock, markTyped, miningStore, parseNumber, removeRockRow } from "$lib/state/mining.svelte";
@@ -39,17 +39,15 @@
       />
       <input class="input" inputmode="decimal" placeholder="43.65" bind:value={row.percent} aria-label="Percent" />
       <input class="input" inputmode="numeric" placeholder="—" bind:value={row.quality} aria-label="Quality" />
-      <button class="btn subtle icon" onclick={() => removeRockRow(i)} title="Remove row" aria-label="Remove row">
-        <X size={14} />
-      </button>
+      <Button variant="ghost" size="icon" title="Remove row" onclick={() => removeRockRow(i)}><X size={14} /></Button>
     </div>
   {/each}
 </div>
 
 <div class="foot">
-  <button class="btn subtle add" onclick={addRockRow}><Plus size={14} /> Add element</button>
+  <Button variant="ghost" onclick={addRockRow}><Plus size={14} /> Add element</Button>
   <span class="dim small" class:error={total > 100.05}>inert {Math.max(0, 100 - total).toFixed(2)}%</span>
-  <button class="btn subtle" onclick={clearRock}>Clear</button>
+  <Button variant="ghost" onclick={clearRock}>Clear</Button>
 </div>
 </div>
 
@@ -80,10 +78,6 @@
   .head {
     padding: 0 2px;
   }
-  .icon {
-    padding: 4px 6px;
-    display: inline-flex;
-  }
   .foot {
     display: flex;
     align-items: center;
@@ -92,11 +86,6 @@
   }
   .foot .small {
     margin-left: auto;
-  }
-  .add {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
   }
   .small {
     font-size: var(--text-small);

@@ -9,7 +9,7 @@
   import Card from "./Card.svelte";
   import Weight from "./Weight.svelte";
   import Quality from "./Quality.svelte";
-  import Tag from "./Tag.svelte";
+  import Pill from "$lib/components/Pill.svelte";
   import Delta from "./Delta.svelte";
   import { CATEGORY_ICON, fmtN } from "./ui";
 
@@ -51,7 +51,7 @@
         <span class="slot">{s}</span>
         <span
           class="part {k ? k.state : 'empty'}"
-          title={k ? `${SLOT_NAME[s]}: ${k.part.item.kind.name} (${k.state})` : `${SLOT_NAME[s]}: empty`}
+          data-tip={k ? `${SLOT_NAME[s]}: ${k.part.item.kind.name} (${k.state})` : `${SLOT_NAME[s]}: empty`}
           >{k ? shortPartName(k.part.item.kind.name) : "—"}</span
         >
       {/each}
@@ -62,16 +62,16 @@
     {#if q != null}<Quality {q} prefix="avg Q" title="Average ingredient quality (the data records none for the item)" />{/if}
     {#if top}<Delta d={top} />{/if}
     {#if weapon}
-      <span class="faint num" title={mag?.part.item.kind.name}
+      <span class="faint num" data-tip={mag?.part.item.kind.name}
         >{mag ? `MAG ${mag.part.item.ammo != null ? `${mag.part.item.ammo} rds` : mag.state}` : "no mag"}</span
       >
     {/if}
     {#if sized && item.kind.size}<span class="faint num">S{item.kind.size}</span>{/if}
     {#if item.ammo != null}<span class="faint num">{item.ammo} rds</span>{/if}
-    {#if item.ownership === "rented"}<Tag label="rented" tone="warning" />{/if}
-    {#if item.ownership === "bricked"}<Tag label="bricked" tone="destructive" />{/if}
+    {#if item.ownership === "rented"}<Pill label="rented" tone="warning" />{/if}
+    {#if item.ownership === "bricked"}<Pill label="bricked" tone="destructive" />{/if}
   </span>
-  {#if where}<span class="where" title={where}>{where}</span>{/if}
+  {#if where}<span class="where" data-tip={where}>{where}</span>{/if}
 </Card>
 
 <style>

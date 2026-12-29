@@ -5,7 +5,7 @@
   // switches the column's items off and on again, as in game; a shield
   // generator's minimum is the numbered block at the bottom of its column.
   // Every change is computed Rust-side (sc-vehicles' network), never here.
-  import { Segmented } from "@veelume/ui";
+  import { Button, Segmented } from "@veelume/ui";
   import { Atom, Box, ChevronsRight, Crosshair, Fan, Flame, HeartPulse, Rss, Shield, Zap } from "lucide-svelte";
   import type { ColumnView, ModeView, PowerView } from "$lib/bindings";
 
@@ -97,12 +97,12 @@
     <b class:over={free < 0}>{free}</b><span class="of">/ {power.supply} pips free</span>
   </div>
   <div class="sig">
-    <span title="IR signature"><Flame size={16} /><b>{k(power.ir)}</b><small>IR</small></span
+    <span data-tip="IR signature"><Flame size={16} /><b>{k(power.ir)}</b><small>IR</small></span
     >
-    <span title="EM signature"><Zap size={16} /><b>{k(power.em)}</b><small>EM</small></span
+    <span data-tip="EM signature"><Zap size={16} /><b>{k(power.em)}</b><small>EM</small></span
     >
     <span
-      title={crossSection ? `Radar cross-section, the largest side: ${crossSection.map((v, i) => `${["side", "front", "top"][i]} ${k(v)}`).join(", ")}` : "Radar cross-section"}
+      data-tip={crossSection ? `Radar cross-section, the largest side: ${crossSection.map((v, i) => `${["side", "front", "top"][i]} ${k(v)}`).join(", ")}` : "Radar cross-section"}
       ><Box size={16} /><b>{crossSection ? k(Math.max(...crossSection)) : "—"}</b><small>CS</small></span
     >
     {#if crossSection}
@@ -115,13 +115,13 @@
     {/if}
   </div>
   <div class="bars">
-    <div class="cool" title="Coolant asked for over coolant made">
+    <div class="cool" data-tip="Coolant asked for over coolant made">
       <Fan size={16} /><span class="cap">Cooling</span>
       <span class="tr"><i class:hot={coolPct === null || coolPct > 85} style:width="{Math.min(coolPct ?? 100, 100)}%"></i></span>
       <b>{coolPct === null ? "—" : `${coolPct} %`}</b>
     </div>
     {#if aimAssist}
-      <div class="cool" title="How far the radar's aim assist reaches at its power (full power: {Math.round(aimAssist[1]).toLocaleString('en-US')} m)">
+      <div class="cool" data-tip="How far the radar's aim assist reaches at its power (full power: {Math.round(aimAssist[1]).toLocaleString('en-US')} m)">
         <Rss size={16} /><span class="cap">Aim assist</span>
         <span class="tr"><i style:width="{Math.min((aimAssist[0] / aimAssist[1]) * 100, 100)}%"></i></span>
         <b>{Math.round(aimAssist[0]).toLocaleString("en-US")} m</b>
@@ -129,7 +129,7 @@
     {/if}
     {#if resist.length}
       <!-- Follows the shields' pips, so it sits where they are set. -->
-      <div class="cool" title="Shield resistance at the shields' power now">
+      <div class="cool" data-tip="Shield resistance at the shields' power now">
         <Shield size={16} /><span class="cap">Resists</span>
         <span class="rs">{#each resist as [type, v] (type)}<span><b>{Math.round(v * 100)} %</b><small>{type}</small></span>{/each}</span>
       </div>
@@ -143,7 +143,7 @@
         <div class="stack">
           {#each blocks(c) as b (b.level)}
             {#if b.kind === "hollow"}
-              <span class="blk hollow" class:dead={c.excluded || c.off} title="{name}: the parts ask for more than the pool holds"></span>
+              <span class="blk hollow" class:dead={c.excluded || c.off} data-tip="{name}: the parts ask for more than the pool holds" role="img" aria-label="{name}: the parts ask for more than the pool holds"></span>
             {:else}
             <button
               type="button"
@@ -154,7 +154,7 @@
               class:dead={c.excluded || c.off}
               style:height="{b.size * 11 + (b.size - 1) * 3}px"
               disabled={c.excluded || c.off}
-              title={b.set && !b.powered && !c.excluded && !c.off ? `${name}: set, but powers nothing (a part's minimum does not fit)` : undefined}
+              data-tip={b.set && !b.powered && !c.excluded && !c.off ? `${name}: set, but powers nothing (a part's minimum does not fit)` : undefined}
               aria-label="{name}: {b.level} pips"
               onclick={() => onlevel(c.id, b.set && c.level === b.level ? b.level - b.size : b.level)}
               >{b.kind === "min" ? b.size : ""}</button
@@ -166,7 +166,7 @@
           type="button"
           class="ico"
           class:off={c.off}
-          title="{c.off ? 'Switch on' : 'Switch off'} {name.toLowerCase()}"
+          data-tip="{c.off ? 'Switch on' : 'Switch off'} {name.toLowerCase()}"
           aria-label="{c.off ? 'Switch on' : 'Switch off'} {name}"
           onclick={() => ontoggle(c.items)}
         >
@@ -186,7 +186,7 @@
       onchange={(v) => onmode(v as ModeView)}
     />
     <span class="grow"></span>
-    <button type="button" class="btn" onclick={onreset}>Power-on</button>
+    <Button variant="secondary" onclick={onreset}>Power-on</Button>
   </div>
 </section>
 
@@ -210,10 +210,10 @@
   }
   .mfd-h b {
     font: 700 1.15rem var(--font-mono);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .mfd-h b.over {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .of {
     font: 0.8rem var(--font-mono);
@@ -228,7 +228,7 @@
     gap: 8px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--border);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .sig span {
     display: flex;
@@ -288,7 +288,7 @@
     grid-template-columns: 16px 72px minmax(0, 1fr) 64px;
     gap: 8px;
     align-items: center;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .tr {
     height: 6px;
@@ -300,10 +300,10 @@
     display: block;
     height: 100%;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .tr i.hot {
-    background: var(--warn);
+    background: var(--warning);
   }
   .cool b {
     font: 700 0.95rem var(--font-mono);
@@ -350,19 +350,19 @@
     cursor: pointer;
   }
   .blk:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .blk.on {
-    background: color-mix(in srgb, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--primary) 70%, transparent);
     border-color: transparent;
     color: var(--bg);
   }
   .blk.min {
-    background: color-mix(in srgb, var(--accent) 30%, var(--bg-sunk));
+    background: color-mix(in srgb, var(--primary) 30%, var(--bg-sunk));
     color: var(--text-strong);
   }
   .blk.min.on {
-    background: color-mix(in srgb, var(--accent) 55%, var(--bg-sunk));
+    background: color-mix(in srgb, var(--primary) 55%, var(--bg-sunk));
   }
   .blk.hollow {
     height: 11px;
@@ -386,7 +386,7 @@
     width: 34px;
     height: 30px;
     border-radius: var(--radius);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .ico:hover {

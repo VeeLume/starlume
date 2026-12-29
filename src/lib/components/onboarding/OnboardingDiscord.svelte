@@ -2,6 +2,7 @@
   // Onboarding: Discord sign-in. Framework step, optional — community
   // features (friends, groups, later sharing) need it, but a text-patch-only
   // user can skip it entirely. Mirrors Settings → Account.
+  import { Button } from "@veelume/ui";
   import { onMount, onDestroy } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { commands } from "$lib/bindings";
@@ -66,7 +67,7 @@
     <p>
       Signed in{authStore.profile ? ` as ${authStore.profile.username}` : ""}.
     </p>
-    <button class="btn" onclick={logout}>Sign out</button>
+    <Button variant="secondary" onclick={logout}>Sign out</Button>
   {:else}
     <label class="server">
       Server URL
@@ -79,7 +80,7 @@
       />
     </label>
     {#if auth?.server_configured}
-      <button class="btn primary" onclick={login}>Sign in with Discord</button>
+      <Button onclick={login}>Sign in with Discord</Button>
       {#if auth.dev_profile}
         <p class="dim">
           Dev profile <code>{auth.dev_profile}</code> — the sign-in link is shown
@@ -108,22 +109,18 @@
     margin-bottom: 12px;
     max-width: 360px;
   }
-  .primary {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
   .dim {
     color: var(--text-dim);
     font-size: 0.85em;
   }
   .manual-url {
     word-break: break-all;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .manual-url code {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

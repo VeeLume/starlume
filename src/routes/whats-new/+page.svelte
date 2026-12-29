@@ -9,10 +9,11 @@
   //
   // `?v=0.2.0` shows one release's changes from Settings → About, without
   // module pages and without marking anything.
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { Button, Settings, Switch, Wizard, type WizardHeaderProps, type WizardStep } from "@veelume/ui";
+  import { Tag, Button, Settings, Switch, Wizard, type WizardHeaderProps, type WizardStep } from "@veelume/ui";
   import { X } from "lucide-svelte";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import type { ModuleDescriptor } from "$lib/modules/types";
@@ -114,7 +115,7 @@
   {@const on = isOn(m.id)}
   <div class="page">
     <div class="main">
-      <span class="hue-chip" style:--hue="var(--hue-teal)">New module</span>
+      <Pill class="self-start" label="New module" tone="hue-teal" />
       <div class="guide-head">
         <h1>{m.name}</h1>
         <p>{m.description}</p>
@@ -138,7 +139,7 @@
             <div class="feature" class:off={!settings?.online_enabled}>
               <div>
                 <b>{f?.name ?? u.feature}</b>
-                <span class="tag">{u.required ? "needed" : "optional"}</span>
+                <Tag class="ml-1.5" label={u.required ? "needed" : "optional"} />
                 {#if f}<span class="hint">{f.description}</span>{/if}
                 {#if u.required && !allowed(u.feature)}
                   <span class="hint warn">{m.name} stays empty without it.</span>
@@ -205,7 +206,7 @@
               {/if}
             </div>
             {#if c.href}
-              <Button variant="outline" onclick={() => goto(c.href!)}>{c.action ?? "Open"}</Button>
+              <Button variant="secondary" onclick={() => goto(c.href!)}>{c.action ?? "Open"}</Button>
             {/if}
           </div>
         {/each}
@@ -251,7 +252,7 @@
     {#if skip}
       <Button variant="ghost" onclick={skip}>Later</Button>
     {:else}
-      <button class="x" title="Close" onclick={() => goto("/settings/about")}><X size={16} /></button>
+      <button class="x" data-tip="Close" aria-label="Close" onclick={() => goto("/settings/about")}><X size={16} /></button>
     {/if}
   </header>
 {/snippet}
@@ -272,7 +273,7 @@
       <div class="page one">
         <div class="main">
           <div class="guide-head"><h1>You're up to date</h1><p>Nothing new since your last look.</p></div>
-          <Button variant="outline" onclick={() => goto("/settings/about")}>Earlier releases</Button>
+          <Button variant="secondary" onclick={() => goto("/settings/about")}>Earlier releases</Button>
         </div>
       </div>
     {/if}
@@ -330,7 +331,7 @@
   }
   .tabs-u button.on {
     color: var(--text);
-    border-bottom-color: var(--accent);
+    border-bottom-color: var(--primary);
     font-weight: var(--weight-semibold);
   }
   .x {
@@ -363,9 +364,6 @@
     gap: 14px;
     min-width: 0;
     max-width: 680px;
-  }
-  .main > .hue-chip {
-    align-self: flex-start;
   }
   .turn {
     display: flex;
@@ -400,7 +398,7 @@
     gap: 16px;
     align-items: center;
     padding: 8px 0;
-    border-top: 1px solid color-mix(in srgb, var(--warn) 18%, var(--border));
+    border-top: 1px solid color-mix(in srgb, var(--warning) 18%, var(--border));
   }
   .feature.off {
     opacity: 0.5;
@@ -408,18 +406,13 @@
   .feature b {
     font-weight: var(--weight-medium);
   }
-  .tag {
-    margin-left: 6px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-  }
   .hint {
     display: block;
     font-size: var(--text-small);
     color: var(--text-dim);
   }
   .hint.warn {
-    color: color-mix(in srgb, var(--warn) 85%, var(--text));
+    color: color-mix(in srgb, var(--warning) 85%, var(--text));
   }
   .state {
     margin: 0;
@@ -450,10 +443,10 @@
     color: var(--text-faint);
   }
   .ok {
-    color: var(--good);
+    color: var(--success-text);
   }
   .u {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .faint {
     color: var(--text-faint);

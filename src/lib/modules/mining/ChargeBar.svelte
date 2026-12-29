@@ -101,38 +101,38 @@
   }
   .tl {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 0.625rem;
     fill: var(--text-faint);
   }
   .s-climb {
     fill: color-mix(in srgb, var(--text) 12%, transparent);
   }
   .s-good {
-    fill: color-mix(in srgb, var(--good) 70%, transparent);
+    fill: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .s-warn1 {
-    fill: color-mix(in srgb, var(--bad) 32%, transparent);
+    fill: color-mix(in srgb, var(--destructive) 32%, transparent);
   }
   .s-warn2 {
-    fill: color-mix(in srgb, var(--bad) 50%, transparent);
+    fill: color-mix(in srgb, var(--destructive) 50%, transparent);
   }
   .s-bad {
-    fill: color-mix(in srgb, var(--bad) 70%, transparent);
+    fill: color-mix(in srgb, var(--destructive) 70%, transparent);
   }
   .win-ring {
     fill: none;
-    stroke: var(--good);
+    stroke: var(--success);
     stroke-width: 1.5;
   }
   .num {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: var(--weight-bold);
     fill: var(--text);
   }
   .act {
     font-family: var(--font-body);
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: var(--weight-semibold);
     fill: var(--text);
   }
@@ -140,13 +140,13 @@
     fill: var(--text-dim);
   }
   .t-good {
-    fill: var(--good);
+    fill: var(--success);
   }
   .t-warn1,
   .t-warn2 {
-    fill: var(--warn);
+    fill: var(--warning);
   }
   .t-bad {
-    fill: var(--bad);
+    fill: var(--destructive);
   }
 </style>

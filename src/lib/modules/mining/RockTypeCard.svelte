@@ -7,7 +7,7 @@
   // for several places rolls quality at the one picked under Roll at
   // (quality depends on the place; masses and classes don't). The roll ends
   // the card; "Use in calculator" takes it over.
-  import { Select } from "@veelume/ui";
+  import { Figure, Figures, Button, Select } from "@veelume/ui";
   import type { AreaRockView, GeneratedView, MiningCatalogView, SpawnPlaceView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
   import { CLASSES, int, kt, namesOf, oreName, pct, type Pick } from "./format";
@@ -94,14 +94,14 @@
       <span class="faint small">quality is per place</span>
     </div>
   {/if}
-  <div class="stat-tiles">
-    <div class="stat-tile"><b>{pct(rock.share)}</b><span>of rocks there</span></div>
+  <Figures class="grid-cols-2!">
+    <Figure label="Of rocks there" value={pct(rock.share)} />
     {#if rock.mass}
-      <div class="stat-tile"><b>{kt(rock.mass.min)} t</b><span>lightest</span></div>
-      <div class="stat-tile"><b>{kt(rock.mass.mode)} t</b><span>most common</span></div>
-      <div class="stat-tile"><b>{kt(rock.mass.max)} t</b><span>heaviest</span></div>
+      <Figure label="Lightest" value="{kt(rock.mass.min)} t" />
+      <Figure label="Most common" value="{kt(rock.mass.mode)} t" />
+      <Figure label="Heaviest" value="{kt(rock.mass.max)} t" />
     {/if}
-  </div>
+  </Figures>
 
   {#if rolled && rolled.masses.length}
     <p class="label">{ship && classes ? `Your ${ship} on ${int(rolled.rolled)} of them, by mass` : "By mass"}</p>
@@ -129,10 +129,10 @@
     <p class="error">{error}</p>
   {:else if rolled}
     <div class="rolled" class:stale>
-      <div class="stat-tiles">
-        <div class="stat-tile"><b>{int(rolled.mass)} t</b><span>mass</span></div>
-        <div class="stat-tile"><b>{rolled.scu.toFixed(1)}</b><span>SCU</span></div>
-      </div>
+      <Figures class="grid-cols-2!">
+        <Figure label="Mass" value="{int(rolled.mass)} t" />
+        <Figure label="SCU" value={String(rolled.scu.toFixed(1))} />
+      </Figures>
       <div class="comp">
         {#each rolled.entries as e, i (i)}
           <span class="p">{e.percent.toFixed(2)}</span>
@@ -151,7 +151,7 @@
         {#if rolled.place}· rolled at {rolled.place.name}{/if}
       </span>
     {/if}
-    <button class="btn primary" disabled={!rolled || stale} onclick={onuse}>Use in calculator</button>
+    <Button disabled={!rolled || stale} onclick={onuse}>Use in calculator</Button>
   {/snippet}
 </NowCard>
 

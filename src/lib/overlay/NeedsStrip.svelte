@@ -57,10 +57,10 @@
     height: 100%;
   }
   .t-low .row {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .t-red .row {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .bar {
     display: flex;
@@ -73,12 +73,12 @@
     background: color-mix(in srgb, var(--text) 60%, transparent);
   }
   .t-low .was {
-    background: var(--warn);
+    background: var(--warning);
   }
   .t-red .was {
-    background: var(--bad);
+    background: var(--destructive);
   }
   .came {
-    background: var(--accent);
+    background: var(--primary);
   }
 </style>

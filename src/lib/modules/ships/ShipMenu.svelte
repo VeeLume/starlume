@@ -86,7 +86,7 @@
           <span class="fh"><span>Ship</span><span>Role</span><span>Crew</span><span>Cargo</span></span>
           {#each found as s (s.guid)}
             <button type="button" class="hull row" class:sel={s.guid === value} onclick={() => pick(s.guid)}>
-              <span>{s.name}</span><small>{s.role ?? ""}</small><b title={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "—"}</b>
+              <span>{s.name}</span><small>{s.role ?? ""}</small><b data-tip={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "—"}</b>
             </button>
           {:else}
             <p class="none">No ship matches.</p>
@@ -255,7 +255,7 @@
   }
   .hull.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .hull.pic {
     justify-content: flex-start;

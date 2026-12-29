@@ -150,7 +150,7 @@
     color: var(--text-faint);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .pick {
     display: flex;

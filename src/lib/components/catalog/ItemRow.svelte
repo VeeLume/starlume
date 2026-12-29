@@ -44,15 +44,15 @@
 <div class="cat-grid row" class:member class:on={selected} style="--hue: {look.hue}">
   <span>{#if !member}<span class="tile"><Icon size={16} /></span>{/if}</span>
   <span class="cell">
-    <button type="button" class="name" title={row.title} aria-expanded={family ? row.open : undefined} aria-pressed={family ? undefined : selected} {onclick}
-      >{row.title}{#if family}<span class="times" title="{row.members.length} colourways">×{row.members.length}</span>{/if}</button
+    <button type="button" class="name" data-tip={row.title} aria-expanded={family ? row.open : undefined} aria-pressed={family ? undefined : selected} {onclick}
+      >{row.title}{#if family}<span class="times" data-tip="{row.members.length} colourways">×{row.members.length}</span>{/if}</button
     >
     {#if !member && row.item.maker}<small>{row.item.maker}</small>{/if}
   </span>
   <span class="cell stat">
     {#if !member}
-      <span title={row.item.stat}>{row.item.stat ?? ""}</span>
-      {#if row.item.note}<small title={row.item.note}>{row.item.note}</small>{/if}
+      <span data-tip={row.item.stat}>{row.item.stat ?? ""}</span>
+      {#if row.item.note}<small data-tip={row.item.note}>{row.item.note}</small>{/if}
     {/if}
   </span>
   <SourceIcons sources={row.sources} />
@@ -66,9 +66,9 @@
   <span class="end">
     {#if family}
       {#if inPlans === "planned"}
-        <span class="planned" title="One of its colourways is planned"><Target size={14} /></span>
+        <span class="planned" data-tip="One of its colourways is planned" role="img" aria-label="One of its colourways is planned"><Target size={14} /></span>
       {:else if inPlans}
-        <span class="marked" title="One of its colourways is bookmarked"><Bookmark size={14} fill="currentColor" /></span>
+        <span class="marked" data-tip="One of its colourways is bookmarked" role="img" aria-label="One of its colourways is bookmarked"><Bookmark size={14} fill="currentColor" /></span>
       {/if}
       <Chevron open={row.open} />
     {:else}
@@ -96,7 +96,7 @@
     inset: 0;
   }
   .name:focus-visible::after {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .row.member {
@@ -108,8 +108,8 @@
   }
   .row.on,
   .row.member.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -166,7 +166,7 @@
   .held {
     text-align: right;
     font-size: 0.875rem;
-    color: var(--good);
+    color: var(--success-text);
     font-variant-numeric: tabular-nums;
   }
   .end {
@@ -185,7 +185,7 @@
     display: grid;
   }
   .planned {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .marked {
     color: var(--hue-sand);

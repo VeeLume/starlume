@@ -57,8 +57,8 @@
     border-color: color-mix(in srgb, var(--text) 18%, var(--border));
   }
   .item-card.on {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+    background: color-mix(in srgb, var(--primary) 7%, var(--bg-raised));
   }
   .ico {
     flex: 0 0 auto;

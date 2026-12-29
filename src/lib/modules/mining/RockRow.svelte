@@ -41,9 +41,9 @@
   const good = $derived(classes ? Math.round((classes.easy + classes.manageable) * 100) : null);
 </script>
 
-<button class="rk" class:cls={withClasses} class:on {disabled} {title} {onclick}>
+<button class="rk" class:cls={withClasses} class:on {disabled} data-tip={title} {onclick}>
   <span class="nm">{name}</span>
-  <span class="n" title={figureTitle}>{figure}</span>
+  <span class="n" data-tip={figureTitle}>{figure}</span>
   {#if withClasses}
     {#if classes}<ClassBar shares={classes} />{:else}<span></span>{/if}
     <span class="n g" class:w={good !== null && good < 65} class:b={good !== null && good < 40}>{good ?? "—"}</span>
@@ -108,14 +108,14 @@
     color: var(--text-dim);
   }
   .n.g {
-    color: var(--good);
+    color: var(--success-text);
     font-weight: var(--weight-semibold);
   }
   .n.g.w {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .n.g.b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .mrow {
     grid-column: 1 / -1;

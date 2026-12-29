@@ -9,7 +9,7 @@
   // a click outside closes. A head's laser a blueprint makes can be tried as
   // crafted at a quality (one for every material): the solver gives it the
   // recipe's power, and Plans takes it from here.
-  import { Segmented } from "@veelume/ui";
+  import { NumberInput, Segmented } from "@veelume/ui";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { addCraftPlan, loadPlans, plansStore } from "$lib/state/plans.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
@@ -132,10 +132,8 @@
     const next = lasers.map((l, i) => (i === head ? { ...l, quality } : l));
     (oncraft ?? onpick)(next);
   }
-  function setQuality(raw: string) {
-    const v = Math.round(Number(raw));
-    if (!Number.isFinite(v)) return;
-    tried = Math.min(Math.max(v, 0), 1000);
+  function setQuality(v: number) {
+    tried = Math.min(Math.max(Math.round(v), 0), 1000);
     setCraft(tried);
   }
   const plansOn = $derived(settingsStore.current?.enabled_modules.includes("plans") ?? false);
@@ -183,17 +181,14 @@
         value={crafted === null ? "sold" : "crafted"}
         onchange={(v) => setCraft(v === "sold" ? null : tried)}
       />
-      <label class="cq" class:dim={crafted === null} title="The quality every material reaches; 500 is stock"
+      <label class="cq" class:dim={crafted === null} data-tip="The quality every material reaches; 500 is stock"
         >Quality
-        <input
-          class="input"
-          type="number"
-          min="0"
-          max="1000"
-          step="50"
+        <NumberInput
+          class="w-20"
+          label="Quality"
           value={crafted ?? tried}
           disabled={crafted === null}
-          onchange={(e) => setQuality(e.currentTarget.value)}
+          onchange={(v) => v !== null && setQuality(v)}
         /></label
       >
       <span class="grow"></span>
@@ -257,7 +252,7 @@
     padding: 12px 16px 14px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border));
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg-sunk) 85%, transparent);
   }
   .ph {
@@ -289,11 +284,6 @@
   }
   .cq.dim {
     opacity: 0.5;
-  }
-  .cq .input {
-    width: 72px;
-    font-size: var(--text-small);
-    padding-block: 3px;
   }
   .ttl {
     font-weight: var(--weight-semibold);
@@ -383,10 +373,10 @@
     white-space: nowrap;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);

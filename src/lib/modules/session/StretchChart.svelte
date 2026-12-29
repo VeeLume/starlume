@@ -215,7 +215,7 @@
 
 <style>
   .chart {
-    --ink: var(--accent);
+    --ink: var(--primary);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -253,7 +253,7 @@
     color: var(--text);
   }
   .read .plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .key {
     display: inline-flex;

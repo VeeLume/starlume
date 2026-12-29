@@ -172,8 +172,8 @@ export function paintVoyage(ctx: CanvasRenderingContext2D, d: VoyageDrawn | null
     ctx.stroke();
   };
   line(d.flown, inks.clear(28, "--text"), 1.6);
-  line(d.ahead, inks.clear(95, "--accent"), 2.2);
-  ctx.strokeStyle = inks.clear(90, "--accent");
+  line(d.ahead, inks.clear(95, "--primary"), 2.2);
+  ctx.strokeStyle = inks.clear(90, "--primary");
   ctx.lineWidth = 1.3;
   if (d.goal) {
     ctx.beginPath();
@@ -186,9 +186,9 @@ export function paintVoyage(ctx: CanvasRenderingContext2D, d: VoyageDrawn | null
   ctx.arc(x, y, 13, 0, Math.PI * 2);
   ctx.fillStyle = inks.clear(80, "--bg-sunk");
   ctx.fill();
-  ctx.fillStyle = inks.clear(22, "--accent");
+  ctx.fillStyle = inks.clear(22, "--primary");
   ctx.fill();
-  ctx.strokeStyle = inks.clear(90, "--accent");
+  ctx.strokeStyle = inks.clear(90, "--primary");
   ctx.lineWidth = 1.3;
   ctx.stroke();
   ctx.save();

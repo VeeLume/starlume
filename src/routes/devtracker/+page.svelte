@@ -5,6 +5,7 @@
   // Its patch-note threads go to the News page instead (an app page,
   // decision 2026-10-15). Renders the cached feed at once; the poll runs
   // Rust-side.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import { Button, Switch } from "@veelume/ui";
   import { RefreshCw, X } from "lucide-svelte";
@@ -66,7 +67,7 @@
     <div class="tabs">
       <button class="tab" class:active={tab === "feed"} onclick={() => (tab = "feed")}>
         Feed
-        {#if overview?.unread}<span class="count-badge owned">{overview.unread}</span>{/if}
+        {#if overview?.unread}<Pill label={String(overview.unread)} tone="primary" />{/if}
       </button>
       <button class="tab" class:active={tab === "filters"} onclick={() => (tab = "filters")}>
         Filters &amp; follow list
@@ -87,7 +88,7 @@
         Mark all read
       </Button>
       <Button
-        variant="outline"
+        variant="secondary"
         disabled={devtrackerStore.refreshing}
         title="Check for new posts"
         onclick={() => void refreshDevtracker()}
@@ -136,7 +137,7 @@
       {#if author}
         <span class="chip">
           All posts by <strong>{author.nickname}</strong>, filtered-out included
-          <button title="Back to the feed" onclick={() => (author = null)}><X size={13} /></button>
+          <button data-tip="Back to the feed" aria-label="Back to the feed" onclick={() => (author = null)}><X size={13} /></button>
         </span>
         <span class="grow"></span>
       {/if}
@@ -209,7 +210,7 @@
     color: var(--text-dim);
   }
   .chip button:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .hidden {
     display: none;
@@ -255,7 +256,7 @@
     max-width: 75ch;
   }
   h2 {
-    font-size: 16px;
+    font-size: 1rem;
     margin: 12px 0 0;
   }
 </style>

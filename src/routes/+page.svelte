@@ -4,6 +4,7 @@
   // the user orders and hides them in customize mode, saved Rust-side as
   // `AppSettings.home_cards` (frontend rule 6). Cards read stores only:
   // Home fetches nothing and starts no polling.
+  import Pill from "$lib/components/Pill.svelte";
   import { Button } from "@veelume/ui";
   import { ArrowRight, ChevronDown, ChevronUp, Eye, EyeOff, SlidersHorizontal } from "lucide-svelte";
   import { settingsStore, applySettings } from "$lib/state/settings.svelte";
@@ -84,7 +85,7 @@
       <section class="home-card" class:wide={card.wide} class:hidden-card={!card.visible}>
         <header>
           <h2>{card.title}</h2>
-          {#if !customizing && card.badge?.()}<span class="hue-chip badge-count">{card.badge()}</span>{/if}
+          {#if !customizing && card.badge?.()}<Pill label={String(card.badge())} tone="primary" />{/if}
           {#if customizing}
             <span class="grow"></span>
             {@render controls(card, i)}
@@ -151,7 +152,7 @@
   /* Customize: every card outlined, its controls in place. */
   .customizing .home-card,
   .customizing .frameless {
-    outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+    outline: 1px dashed color-mix(in srgb, var(--primary) 45%, transparent);
     outline-offset: 3px;
   }
   .overlay {
@@ -165,9 +166,6 @@
     padding: 2px 4px;
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--bg) 80%, transparent);
-  }
-  .badge-count {
-    --hue: var(--accent);
   }
   .home-card.hidden-card {
     opacity: 0.55;
@@ -190,7 +188,7 @@
     align-items: center;
     gap: 4px;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .open:hover {

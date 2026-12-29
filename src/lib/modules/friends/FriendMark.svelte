@@ -28,10 +28,10 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--good);
+    background: var(--success);
     border: 2px solid var(--bg);
   }
   i.menu {
-    background: var(--warn);
+    background: var(--warning);
   }
 </style>

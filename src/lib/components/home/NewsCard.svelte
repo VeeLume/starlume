@@ -2,6 +2,7 @@
   // News on Home: the newest comm-link with its image, then the next three
   // headlines. Opens like the News page (videos on YouTube). Reads the
   // comm-links store; the refresh runs Rust-side.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import type { CommLinkView } from "$lib/bindings";
@@ -23,7 +24,7 @@
     <span class="media">{#if first.image}<img src={convertFileSrc(first.image)} alt="" />{/if}</span>
     <span class="lead-text">
       <span class="meta">
-        {#if first.kind === "video"}<span class="hue-chip" style:--hue="var(--hue-video)">Video</span>{/if}
+        {#if first.kind === "video"}<Pill label="Video" tone="hue-video" />{/if}
         <span>{when(first)}</span>
       </span>
       <span class="lead-title">{first.title}</span>
@@ -53,7 +54,7 @@
     min-width: 0;
   }
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
     border-radius: var(--radius);
   }
@@ -95,7 +96,7 @@
   }
   .lead:hover .lead-title,
   .row:hover .row-title {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .rows {
     display: flex;

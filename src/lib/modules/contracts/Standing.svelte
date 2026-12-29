@@ -7,8 +7,10 @@
   // the most rep a run open to you gives, what the next rank opens), and
   // three charts: missions per rank (blueprint share), median pay per rank,
   // and the kinds of work it gives.
+  import { sentence } from "$lib/text";
   import { onMount } from "svelte";
-  import { Button, Expand, createExpansion } from "@veelume/ui";
+  import { Figure, Figures, Button, createExpansion } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { MissionEntryView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -113,7 +115,7 @@
       <span class="note">Your rank with each faction is not read yet</span>
     {/if}
     <span class="grow"></span>
-    <Button variant={standingStore.known ? "outline" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
+    <Button variant={standingStore.known ? "secondary" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
       {standingStore.refreshing ? "Reading…" : standingStore.known ? "Read again" : "Read your standing"}
     </Button>
   </div>
@@ -173,21 +175,19 @@
               />
 
               {#if f.you >= 0}
-                <div class="stat-tiles">
-                  <div class="stat-tile"><b>{gap != null ? fmt(gap) : "—"}</b><span>{nx ? `rep to ${nx}` : "top rank"}</span></div>
-                  <div class="stat-tile">
-                    <b>{f.bestRep != null ? `+${fmt(f.bestRep)}` : "—"}</b><span>most rep per run open to you</span>
-                  </div>
+                <Figures>
+                  <Figure label={sentence(nx ? `rep to ${nx}` : "top rank")} value={String(gap != null ? fmt(gap) : "—")} />
+                  <Figure label="Most rep per run open to you" value={String(f.bestRep != null ? `+${fmt(f.bestRep)}` : "—")} />
                   {#if nx}
-                    <div class="stat-tile"><b>{runs ?? "—"}</b><span>runs of it to {nx}</span></div>
-                    <div class="stat-tile"><b>{fmt(f.perRank[f.you + 1].missions)}</b><span>missions {nx} opens</span></div>
+                    <Figure label="Runs of it to {nx}" value={String(runs ?? "—")} />
+                    <Figure label="Missions {nx} opens" value={fmt(f.perRank[f.you + 1].missions)} />
                   {/if}
-                  <div class="stat-tile"><b>{fmt(f.openBlueprints.length)}</b><span>blueprints open to you</span></div>
+                  <Figure label="Blueprints open to you" value={fmt(f.openBlueprints.length)} />
                   {#if blueprintsStore.fetchedAt != null}
-                    <div class="stat-tile"><b>{fmt(newBlueprints(f))}</b><span>of them new to you</span></div>
+                    <Figure label="Of them new to you" value={fmt(newBlueprints(f))} />
                   {/if}
-                  <div class="stat-tile"><b>{fmt(f.done)}</b><span>contracts done</span></div>
-                </div>
+                  <Figure label="Contracts done" value={fmt(f.done)} />
+                </Figures>
               {/if}
 
               <div class="charts" bind:clientWidth={chartsWidth}>
@@ -232,7 +232,7 @@
                   <ul class="kinds">
                     {#each f.kinds as k (k.name)}
                       <li>
-                        <span class="kn" title={k.name}>{k.name}</span>
+                        <span class="kn" data-tip={k.name}>{k.name}</span>
                         <span class="kb">
                           <i style:width="{(k.missions / most) * 100}%"></i>
                           {#if f.open != null}<i class="o" style:width="{(k.open / most) * 100}%"></i>{/if}
@@ -266,7 +266,7 @@
     color: var(--text-dim);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
     font-size: var(--text-small);
     margin: 0;
   }
@@ -348,7 +348,7 @@
     display: block;
   }
   .key.open i {
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
   }
   .kinds {
     list-style: none;
@@ -382,7 +382,7 @@
     background: color-mix(in srgb, var(--text-dim) 28%, transparent);
   }
   .kb i.o {
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
   }
   .kc {
     text-align: right;
@@ -390,7 +390,7 @@
     font-variant-numeric: tabular-nums;
   }
   .chart text {
-    font-size: 11px;
+    font-size: 0.6875rem;
     fill: var(--text-faint);
   }
   .chart text.v {
@@ -404,7 +404,7 @@
     fill: color-mix(in srgb, var(--text-dim) 28%, transparent);
   }
   .chart .bar.you {
-    fill: color-mix(in srgb, var(--accent) 45%, transparent);
+    fill: color-mix(in srgb, var(--primary) 45%, transparent);
   }
   .chart .bar.bp {
     fill: color-mix(in srgb, var(--hue-rose) 45%, transparent);
@@ -428,7 +428,7 @@
   }
   .lk {
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .lk:hover {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Tag } from "@veelume/ui";
   // One row of the Mission ships tab. The columns are the page's
   // `.ship-grid`, shared with its header row.
   import { SOURCE_LOOK } from "$lib/catalog/look";
@@ -28,13 +29,13 @@
 <button type="button" bind:clientWidth={width} class="ship-grid row" class:on={selected} aria-pressed={selected} style="--hue: {look.hue}" {onclick}>
   <span class="tile"><Icon size={16} /></span>
   <span class="cell">
-    <span class="name" title={ship.name}>{ship.name}</span>
+    <span class="name" data-tip={ship.name}>{ship.name}</span>
     {#if ship.role}<small>{ship.role}</small>{/if}
   </span>
   <span class="num">{fmtN(ship.missions.length)}</span>
   <span class="num">{fmtN(ship.parts.length)}</span>
   <span class="tags">
-    {#each ship.unsold.slice(0, tags) as p (p.guid)}<span class="tag">{p.name}</span>{/each}
+    {#each ship.unsold.slice(0, tags) as p (p.guid)}<Tag label={p.name} />{/each}
     {#if rest > 0}<span class="rest">+{rest}</span>{/if}
   </span>
 </button>
@@ -54,12 +55,12 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .tile {
     display: grid;
@@ -103,16 +104,6 @@
     gap: 5px;
     min-width: 0;
     overflow: hidden;
-  }
-  .tag {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    padding: 2px 7px;
-    border-radius: var(--radius-chip);
-    font-size: 0.75rem;
-    color: color-mix(in srgb, var(--hue) 60%, var(--text-strong));
-    background: color-mix(in srgb, var(--hue) 12%, transparent);
   }
   .rest {
     flex: none;

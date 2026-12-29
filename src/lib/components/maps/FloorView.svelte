@@ -3,7 +3,7 @@
   // other on the left, and the buttons on top leave one kind of thing on the
   // plan.
   import { untrack } from "svelte";
-  import { Loading } from "@veelume/ui";
+  import { SearchField, Button, Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import { KINDS, LOOK } from "$lib/maps/look";
   import { finds, mainFloor, spotsOf, storeys } from "$lib/maps/model";
@@ -90,13 +90,12 @@
 <svelte:window {onkeydown} />
 
 <div class="line">
-  <input
-    class="input"
-    type="search"
+  <SearchField
+    class="w-70 flex-none"
     value={v.q}
-    oninput={(e) => url.set("q", e.currentTarget.value)}
+    onsearch={(q) => url.set("q", q)}
     placeholder="Card, fuse, door or terminal"
-    aria-label="Search this place"
+    label="Search this place"
   />
 </div>
 
@@ -124,7 +123,7 @@
     <div class="empty">
       {#if error}
         <p class="error">{error}</p>
-        <button type="button" class="btn" onclick={() => loadMap(channel, site.id)}>Try again</button>
+        <Button variant="secondary" onclick={() => loadMap(channel, site.id)}>Try again</Button>
       {:else}
         <Loading label="Drawing the map" detail="It is made from your game files once per patch, in a few seconds." />
       {/if}
@@ -185,7 +184,7 @@
     color: var(--text-strong);
   }
   .floors button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .floors button span {

@@ -2,6 +2,7 @@
 // difficulty word, the charge bar's steps from the throttle guide, the
 // rock classes in power order, and module effects as chips.
 
+import type { Tone as PillTone } from "@veelume/ui";
 import type {
   EvalView,
   GuideView,
@@ -68,11 +69,20 @@ export function difficulty(e: EvalView, guide: GuideView | null): { word: string
 }
 
 export const TONE_HUE: Record<Tone, string> = {
-  good: "var(--good)",
-  warn: "var(--warn)",
-  bad: "var(--bad)",
+  good: "var(--success)",
+  warn: "var(--warning)",
+  bad: "var(--destructive)",
   faint: "var(--text-faint)",
   power: "var(--hue-apricot)",
+};
+
+/** The same as a pill's tone. */
+export const TONE_PILL: Record<Tone, PillTone> = {
+  good: "success",
+  warn: "warning",
+  bad: "destructive",
+  faint: "neutral",
+  power: "hue-apricot",
 };
 
 /** The rock classes ordered by power: too much, then by how cleanly our
@@ -80,9 +90,9 @@ export const TONE_HUE: Record<Tone, string> = {
  *  little. */
 export const CLASSES: { id: RockClassView; label: string; hue: string }[] = [
   { id: "tooMuchPower", label: "too much power", hue: "var(--hue-apricot)" },
-  { id: "easy", label: "easy", hue: "var(--good)" },
-  { id: "manageable", label: "manageable", hue: "var(--warn)" },
-  { id: "hard", label: "hard", hue: "var(--bad)" },
+  { id: "easy", label: "easy", hue: "var(--success)" },
+  { id: "manageable", label: "manageable", hue: "var(--warning)" },
+  { id: "hard", label: "hard", hue: "var(--destructive)" },
   { id: "impossible", label: "can't break", hue: "var(--text-faint)" },
 ];
 

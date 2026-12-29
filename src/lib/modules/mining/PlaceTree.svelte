@@ -8,7 +8,7 @@
   // search (a place, a rest stop or the game's code, PYR3 L3) shows the
   // matches with their parents, opened.
   import { untrack } from "svelte";
-  import { createExpansion } from "@veelume/ui";
+  import { SearchField, createExpansion } from "@veelume/ui";
   import type { PlaceNodeView, PlaceSystemView } from "$lib/bindings";
   import Chevron from "$lib/components/Chevron.svelte";
 
@@ -107,13 +107,7 @@
   {/if}
 {/snippet}
 
-<input
-  class="input search"
-  type="search"
-  placeholder="Place, rest stop or PYR3 L3"
-  aria-label="Find a place"
-  bind:value={q}
-/>
+<SearchField placeholder="Place, rest stop or PYR3 L3" label="Find a place" value={q} onsearch={(v) => (q = v)} />
 <div class="tree">
   {#each shown as s (s.name)}
     <div class="grp">{s.name}</div>
@@ -123,9 +117,6 @@
 </div>
 
 <style>
-  .search {
-    width: 100%;
-  }
   .tree {
     display: flex;
     flex-direction: column;
@@ -221,13 +212,13 @@
   }
   .sc {
     font-weight: var(--weight-semibold);
-    color: var(--good);
+    color: var(--success-text);
   }
   .sc.w {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .sc.b {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .kids {
     margin-left: 14px;

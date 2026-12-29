@@ -9,7 +9,7 @@
   const text = $derived(sourcesText(sources));
 </script>
 
-<span class="ways" role="img" aria-label={text} title={text}>
+<span class="ways" role="img" aria-label={text} data-tip={text}>
   {#each SOURCES as s (s)}
     {@const look = SOURCE_LOOK[s]}
     {@const Icon = look.icon}

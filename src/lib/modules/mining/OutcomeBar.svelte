@@ -27,9 +27,9 @@
     height: 100%;
   }
   .ok {
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .ov {
-    background: color-mix(in srgb, var(--bad) 60%, transparent);
+    background: color-mix(in srgb, var(--destructive) 60%, transparent);
   }
 </style>

@@ -373,7 +373,7 @@
     </section>
     {#if shown}
       <aside class="sheet" aria-label="Details">
-        <button type="button" class="close" title="Close (Esc)" aria-label="Close the details" onclick={closeSheet}>
+        <button type="button" class="close" data-tip="Close (Esc)" aria-label="Close the details" onclick={closeSheet}>
           <X size={16} />
         </button>
         <Detail node={shown} {tree} showBricked={bricked} {here} ongo={go} />
@@ -469,7 +469,7 @@
     padding: 2px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--primary-text);
     font: inherit;
     font-size: var(--text-small);
     cursor: pointer;

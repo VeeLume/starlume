@@ -17,7 +17,9 @@
   import { maybeOpenGuide } from "$lib/state/guide.svelte";
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
-  import { Notify, Shell, setKitContext, type NavGroup } from "@veelume/ui";
+  import { Notify, Shell, setKitContext, type NavGroup, type NavItem } from "@veelume/ui";
+  import type { NavEntry } from "$lib/modules/types";
+  import { itemCatalog } from "$lib/state/itemCatalog.svelte";
   import { House, Layers, Library, Map as MapIcon, Newspaper, PackageSearch, Settings } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
@@ -64,8 +66,15 @@
   // in the `news` section: the dev tracker, Plans), the game tools
   // (registry order), what runs alongside the game (the `companion`
   // section: Session Log, Friends, Discord, Text Patching), then Catalogs
-  // (shell-level, unreleased). Kit NavItems — the shell owns active-state
-  // matching; rows render through the rail's `item` snippet below.
+  // (shell-level, unreleased). The rail draws the rows and lists a section's
+  // sub pages under it while one is in it.
+  const navItem = (e: NavEntry): NavItem => ({
+    path: e.href,
+    label: e.label,
+    icon: e.icon,
+    count: e.badge && (() => e.badge?.() || null),
+    pages: e.pages,
+  });
   const moduleNav = $derived(
     moduleRegistry
       .filter((d) => settingsStore.current?.enabled_modules.includes(d.id))
@@ -74,32 +83,47 @@
   // Items is the app's own reference page (module rule 4) and stands right
   // before My Items, or last without it. The Map is the app's own too.
   const gameNav = $derived.by(() => {
-    const rows = moduleNav.filter((e) => !e.section).map((e) => ({ path: e.href, label: e.label, icon: e.icon }));
+    const rows = moduleNav.filter((e) => !e.section).map(navItem);
     const at = rows.findIndex((r) => r.path === "/items");
     return [
-      ...rows.toSpliced(at < 0 ? rows.length : at, 0, { path: "/catalog", label: "Items", icon: PackageSearch }),
+      ...rows.toSpliced(at < 0 ? rows.length : at, 0, {
+        path: "/catalog",
+        label: "Items",
+        icon: PackageSearch,
+        pages: [
+          { path: "/catalog", label: "All items", count: () => itemCatalog.listed },
+          { path: "/catalog/ships", label: "Mission ships", count: () => itemCatalog.ships?.length },
+        ],
+      }),
       { path: "/map", label: "Map", icon: MapIcon },
     ];
   });
-  /** A module's count at the end of its row (friends online), by path. */
-  const navBadge = $derived(new Map(moduleNav.map((e) => [e.href, e.badge?.() ?? null])));
   const navGroups: NavGroup[] = $derived(
     [
       [
         { path: "/", label: "Home", icon: House },
         { path: "/news", label: "News", icon: Newspaper },
-        ...moduleNav.filter((e) => e.section === "news").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
+        ...moduleNav.filter((e) => e.section === "news").map(navItem),
       ],
       gameNav,
       [
-        ...moduleNav.filter((e) => e.section === "companion").map((e) => ({ path: e.href, label: e.label, icon: e.icon })),
+        ...moduleNav.filter((e) => e.section === "companion").map(navItem),
         // The overlay over the game: shell-level (its layers come from
         // modules).
         { path: "/overlay", label: "Overlay", icon: Layers },
       ],
       SHOW_UNRELEASED
         ? [
-            { path: "/data", label: "Catalogs", icon: Library },
+            {
+              path: "/data/items",
+              label: "Catalogs",
+              icon: Library,
+              pages: [
+                { path: "/data/items", label: "Items" },
+                { path: "/data/resources", label: "Resources" },
+                { path: "/data/manufacturers", label: "Manufacturers" },
+              ],
+            },
           ]
         : [],
     ]
@@ -216,8 +240,7 @@
   {@render children()}
 {:else}
 <Shell.Root groups={navGroups}>
-  <!-- The brand speaks the display face (Lekton); the nav rows and the
-       account footer the body face, at 16 px icons (design pass). -->
+  <!-- The brand speaks the display face (Lekton), the rest the body face. -->
   <Shell.Rail>
     {#snippet header({ showLabels })}
       <div
@@ -241,22 +264,6 @@
           align="start"
         />
       </div>
-    {/snippet}
-    {#snippet item({ item: nav, active, showLabels })}
-      {@const Icon = nav.icon}
-      {@const count = navBadge.get(nav.path)}
-      <a
-        href={nav.path}
-        class="nav-row"
-        class:active
-        class:icon-only={!showLabels}
-        aria-current={active ? "page" : undefined}
-        title={showLabels ? undefined : nav.label}
-      >
-        {#if Icon}<Icon size={16} />{/if}
-        {#if showLabels}<span class="truncate">{nav.label}</span>{/if}
-        {#if count}<span class="nav-count">{count}</span>{/if}
-      </a>
     {/snippet}
     {#snippet footer({ showLabels })}
       <div class="w-full font-sans">
@@ -322,56 +329,6 @@
     color: var(--text-strong);
     letter-spacing: 0.04em;
   }
-  /* Nav rows (the rail's `item` snippet): body face, 16 px icons, a soft
-   * violet tint on the active page — the design-pass mockup. */
-  .nav-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: var(--radius);
-    font-family: var(--font-body);
-    font-size: 0.93rem;
-    color: var(--text-dim);
-    text-decoration: none;
-    transition: background-color var(--transition-fast) var(--easing);
-  }
-  .nav-row :global(svg) {
-    flex: none;
-  }
-  .nav-row:hover {
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-    color: var(--text);
-  }
-  .nav-row.active {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--text-strong);
-  }
-  .nav-row.icon-only {
-    justify-content: center;
-    width: 40px;
-    padding: 0;
-  }
-
-  .nav-count {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    color: var(--good);
-  }
-  /* On the icon rail the count sits on the icon's corner. */
-  .icon-only {
-    position: relative;
-  }
-  .icon-only .nav-count {
-    position: absolute;
-    top: 2px;
-    right: 4px;
-    font-size: var(--text-badge);
-  }
-
   .avatar-fallback {
     display: flex;
     flex-shrink: 0;
@@ -379,7 +336,7 @@
     justify-content: center;
     border-radius: 999px;
     background: var(--accent-fill);
-    color: var(--accent);
+    color: var(--primary-text);
     font-size: 0.8rem;
     font-weight: 700;
   }

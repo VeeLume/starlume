@@ -147,10 +147,10 @@
     text-align: right;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);

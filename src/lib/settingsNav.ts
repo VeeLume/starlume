@@ -9,7 +9,7 @@ export const settingsCategories: SettingsCategory[] = [
   {
     id: "general",
     label: "General",
-    description: "Tray behavior, startup",
+    description: "Tray, startup, contrast, text size",
     icon: SlidersHorizontal,
     path: "/settings/general",
   },

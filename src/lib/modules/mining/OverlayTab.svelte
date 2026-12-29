@@ -4,12 +4,14 @@
   // from the Calculator; what the layer needs and whether it has it; how
   // its reading goes. The rocks and the counts live Rust-side
   // (overlay_mining.rs, frontend rule 6); this page only shows them.
+  import Pill from "$lib/components/Pill.svelte";
+  import { Figure, Figures, Button } from "@veelume/ui";
   import { goto } from "$app/navigation";
   import { commands, type LoadoutView, type MiningCatalogView, type OverlayRockView } from "$lib/bindings";
   import { miningStore, miningUi, useReading } from "$lib/state/mining.svelte";
   import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
   import { applySettings, settingsStore } from "$lib/state/settings.svelte";
-  import { difficulty, int, lasersLine, namesOf, oreName, secs, steps as stepsOf, TONE_HUE } from "./format";
+  import { difficulty, int, lasersLine, namesOf, oreName, secs, steps as stepsOf, TONE_PILL } from "./format";
   import { settingOf } from "./overlayHud";
 
   let { catalog, loadout }: { catalog: MiningCatalogView; loadout: LoadoutView } = $props();
@@ -76,27 +78,25 @@
             <div class="row">
               <span class="ore">{oreOf(last)}</span>
               <span class="mass">{int(last.view.reading.mass ?? 0)} t</span>
-              <span class="hue-chip" style:--hue={TONE_HUE[v.tone]}>{v.word}</span>
+              <Pill class="ml-auto" label={v.word} tone={TONE_PILL[v.tone]} />
             </div>
             <div class="big"><b>{k.value}</b>{#if k.word}<span>{k.word}</span>{/if}</div>
           </div>
           <div class="side">
-            <div class="stat-tiles">
+            <Figures>
               {#if d}
-                <div class="stat-tile"><b>{Math.round(d.controlled * 100)}</b><span>crack</span></div>
-                <div class="stat-tile"><b>{secs(d.medianTimeS)}</b><span>time</span></div>
+                <Figure label="Crack" value={String(Math.round(d.controlled * 100))} />
+                <Figure label="Time" value={secs(d.medianTimeS)} />
               {/if}
               {#if last.view.report}
-                <div class="stat-tile"><b>{last.view.report.rock.scu.toFixed(1)}</b><span>SCU ore</span></div>
+                <Figure label="SCU ore" value={String(last.view.report.rock.scu.toFixed(1))} />
               {/if}
               {#if e && last.view.report}
-                <div class="stat-tile">
-                  <b>{int(e.margin * last.view.report.rock.mass)} t</b><span>max mass</span>
-                </div>
+                <Figure label="Max mass" value="{int(e.margin * last.view.report.rock.mass)} t" />
               {/if}
-            </div>
+            </Figures>
             <div class="acts">
-              <button class="btn primary" onclick={() => open(last)}>Open in Calculator</button>
+              <Button onclick={() => open(last)}>Open in Calculator</Button>
             </div>
           </div>
         </div>
@@ -111,10 +111,10 @@
         <div class="rows">
           {#each rocks as r (r.at)}
             {@const v = verdict(r)}
-            <button class="r" onclick={() => open(r)} title="Open in Calculator">
+            <button class="r" onclick={() => open(r)} data-tip="Open in Calculator">
               <span class="ore">{oreOf(r)}</span>
               <span class="m">{int(r.view.reading.mass ?? 0)} t</span>
-              <span><span class="hue-chip" style:--hue={TONE_HUE[v.tone]}>{v.word}</span></span>
+              <span><Pill label={v.word} tone={TONE_PILL[v.tone]} /></span>
               <span class="t">{timeOf(r)}</span>
             </button>
           {/each}
@@ -132,7 +132,7 @@
           <span>
             <b>{layerOn ? "Overlay on, mining layer on" : !settings?.overlay_enabled ? "Overlay off" : "Mining layer off"}</b>
           </span>
-          <button class="btn" class:primary={!layerOn} onclick={() => goto("/overlay")}>Overlay settings</button>
+          <Button variant={!layerOn ? "primary" : "secondary"} onclick={() => goto("/overlay")}>Overlay settings</Button>
         </div>
         {#if settings?.telemetry_enabled}
           <div class="c">
@@ -146,9 +146,9 @@
             <span>
               <b>Reads in every vehicle</b><small>Telemetry is off, so it can't tell a mining ship from a fighter</small>
             </span>
-            <button class="btn primary" onclick={() => void applySettings({ telemetry_enabled: true })}>
+            <Button onclick={() => void applySettings({ telemetry_enabled: true })}>
               Turn on telemetry
-            </button>
+            </Button>
           </div>
         {/if}
         {#if status?.problem}
@@ -167,7 +167,7 @@
               <b>No laser in your Calculator loadout</b><small>Every rock would read "No laser"</small>
             {/if}
           </span>
-          <button class="btn" onclick={() => (miningUi.view = "calc")}>Change</button>
+          <Button variant="secondary" onclick={() => (miningUi.view = "calc")}>Change</Button>
         </div>
       </div>
     </section>
@@ -175,20 +175,20 @@
     {#if reads && reads.panels > 0}
       <section class="card box">
         <p class="label">Reading</p>
-        <div class="stat-tiles">
-          <div class="stat-tile"><b>{reads.confirmed} of {reads.panels}</b><span>confirmed</span></div>
+        <Figures>
+          <Figure label="Confirmed" value="{reads.confirmed} of {reads.panels}" />
           {#if reads.readMs !== null}
-            <div class="stat-tile"><b>{(reads.readMs / 1000).toFixed(2)} s</b><span>a read</span></div>
+            <Figure label="A read" value="{(reads.readMs / 1000).toFixed(2)} s" />
           {/if}
-          <div class="stat-tile"><b>{rocks.length}</b><span>rocks</span></div>
-          <div class="stat-tile"><b>{reads.kept}</b><span>kept to label</span></div>
-        </div>
+          <Figure label="Rocks" value={String(rocks.length)} />
+          <Figure label="Kept to label" value={String(reads.kept)} />
+        </Figures>
         {#if status?.recording}
           <p class="dim">Recording every read to {status.recording}</p>
         {/if}
         {#if reads.kept > 0}
           <div class="acts">
-            <button class="btn" onclick={() => void commands.overlayCapturesReveal()}>Open the kept scans</button>
+            <Button variant="secondary" onclick={() => void commands.overlayCapturesReveal()}>Open the kept scans</Button>
           </div>
         {/if}
       </section>
@@ -253,9 +253,6 @@
     align-items: baseline;
     gap: 8px;
   }
-  .plate .row .hue-chip {
-    margin-left: auto;
-  }
   .ore {
     font-family: var(--font-display);
     font-weight: 700;
@@ -317,7 +314,7 @@
     background: var(--accent-fill);
   }
   .r:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .r .m,
   .r .t {
@@ -342,13 +339,13 @@
     width: 16px;
     height: 16px;
     fill: none;
-    stroke: var(--good);
+    stroke: var(--success);
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
   .c.no svg {
-    stroke: var(--warn);
+    stroke: var(--warning);
   }
   .c b {
     font-weight: 500;
@@ -360,7 +357,7 @@
     font-size: 0.8rem;
   }
   .c.no {
-    background: color-mix(in srgb, var(--warn) 8%, transparent);
+    background: color-mix(in srgb, var(--warning) 8%, transparent);
     border-radius: var(--radius);
     border-top-color: transparent;
     padding: 10px;

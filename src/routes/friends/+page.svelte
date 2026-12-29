@@ -4,7 +4,7 @@
   // Rust-side on its own timer (scfriends.rs).
   import { onMount } from "svelte";
   import { Bell, BellRing, RefreshCw } from "lucide-svelte";
-  import { Button, createBrowseState } from "@veelume/ui";
+  import { SearchField, Button, createBrowseState } from "@veelume/ui";
   import type { ScFriend } from "$lib/bindings";
   import {
     refreshScFriends,
@@ -36,7 +36,7 @@
     class:on={f.notify}
     aria-pressed={f.notify}
     aria-label="Notifications for {f.name}"
-    title={f.notify
+    data-tip={f.notify
       ? "Notifies you when they come online or go offline"
       : "Notify me when they come online or go offline"}
     onclick={() => void setFriendNotify(f.account_id, !f.notify)}
@@ -77,14 +77,7 @@
     {:else if view.friends.length === 0}
       <p class="dim">Your in-game friends list is empty.</p>
     {:else}
-      <input
-        class="input search"
-        type="search"
-        placeholder="Find a friend"
-        aria-label="Find a friend"
-        value={browse.values.q}
-        oninput={(e) => browse.set("q", e.currentTarget.value)}
-      />
+      <SearchField class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
 
       <section>
         <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
@@ -155,10 +148,7 @@
     font-size: var(--text-small);
   }
   .late {
-    color: var(--warn);
-  }
-  .search {
-    width: min(100%, 280px);
+    color: var(--warning-text);
   }
   h2 {
     margin: 0 0 8px;
@@ -265,10 +255,10 @@
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
   .bell.on {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .bell:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .server {
     margin-top: 24px;

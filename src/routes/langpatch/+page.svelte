@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   // Layout (design pass, 2026-10-15): list and detail, so the page fits the
@@ -11,7 +12,7 @@
   import { Button, Segmented, Switch, storedValue } from "@veelume/ui";
   import { AlertTriangle, Cpu, Crosshair, Puzzle, Ruler, Target } from "lucide-svelte";
   import type { LangpatchInstallView } from "$lib/bindings";
-  import { channelHue } from "$lib/channels";
+  import { channelHue, channelTone } from "$lib/channels";
   import { installChangelist, installVersion } from "$lib/home/version";
   import { postAge } from "$lib/modules/devtracker/time";
   import { gameTag } from "$lib/components/langpatch/preview";
@@ -144,8 +145,8 @@
           {@const text = stateText(install)}
           <article class="install" class:off={!install.selected} style:--hue={channelHue(install.channel_key)}>
             <div class="install-top">
-              <span class="hue-chip">{install.channel.toUpperCase()}</span>
-              <span class="version" title={installChangelist(install.version) ? `build ${installChangelist(install.version)}` : undefined}>
+              <Pill label={install.channel.toUpperCase()} tone={channelTone(install.channel_key)} />
+              <span class="version" data-tip={installChangelist(install.version) ? `build ${installChangelist(install.version)}` : undefined}>
                 {installVersion(install.version)}
               </span>
               <span class="grow"></span>
@@ -166,7 +167,7 @@
             {#if install.selected}
               <div class="acts">
                 <Button
-                  variant={install.state === "foreign" ? "primary" : "outline"}
+                  variant={install.state === "foreign" ? "primary" : "secondary"}
                   disabled={langpatchStore.busy}
                   onclick={() => applyLangpatch(install.channel_key)}
                   title={install.state === "foreign" ? "Patch it with your settings again" : undefined}
@@ -224,11 +225,11 @@
             class="input"
             type="text"
             placeholder="Language pack (optional)"
-            title="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working."
+            data-tip="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working." aria-label="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working."
             bind:value={packInput}
           />
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={langpatchStore.busy}
             onclick={() => mutate((u) => (u.language_pack = packInput.trim() || null))}
           >
@@ -248,7 +249,7 @@
               <h3>
                 {selected.name}
                 {#if selected.uses_replace_ops && overview.language_pack}
-                  <span class="replaces" title="Replaces whole values — overwrites language-pack text for its keys">
+                  <span class="replaces" data-tip="Replaces whole values — overwrites language-pack text for its keys">
                     overwrites pack text
                   </span>
                 {/if}
@@ -266,7 +267,7 @@
                     {@const tag = gameTag(option.description)}
                     <!-- An option is a setting, on or off: a Switch (style guide); the
                          label's text toggles it too. -->
-                    <label class="check opt-check" title={option.description}>
+                    <label class="check opt-check" data-tip={option.description}>
                       <Switch
                         label={option.label}
                         disabled={!selected.enabled}
@@ -282,7 +283,7 @@
               {#each choices as option (option.id)}
                 {#if option.kind.type === "Choice"}
                   <div class="choice-row">
-                    <span title={option.description}>{option.label}</span>
+                    <span data-tip={option.description}>{option.label}</span>
                     <Segmented
                       options={option.kind.choices}
                       value={selected.values[option.id] ?? option.default}
@@ -401,7 +402,7 @@
     color: var(--text-strong);
   }
   .why b.warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .acts {
     display: flex;
@@ -429,11 +430,11 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .pitem:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .pitem.sel {
-    background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    background: color-mix(in srgb, var(--primary) 10%, var(--bg-raised));
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   }
   .pitem :global(svg) {
     color: var(--text-faint);
@@ -501,7 +502,7 @@
     margin-left: 8px;
     font-size: var(--text-small);
     font-weight: var(--weight-normal);
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .detail.off .opts {
     opacity: 0.55;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Tag } from "@veelume/ui";
   // The crew plan: one column per operator. On top what each brings (the
   // laser and where it sits, modules, power with its share, and R/I/W —
   // their change to the rock's resistance, instability and window); below,
@@ -59,7 +60,7 @@
         {#if o.lead}
           <span class="role lead">lead</span>
         {:else}
-          <button class="role" onclick={() => onlead(o.index)} title="Make {names[k]} the lead">support</button>
+          <button class="role" onclick={() => onlead(o.index)} data-tip="Make {names[k]} the lead">support</button>
         {/if}
       </span>
     {/each}
@@ -77,7 +78,7 @@
     <span class="rl">modules</span>
     {#each operators as o, k (o.index)}
       <span class="cl tags" class:me={k === me}>
-        {#each mods[k] ?? [] as m, j (j)}<span class="tag" class:act={activeIds.has(m)}>{name(m)}</span>{/each}
+        {#each mods[k] ?? [] as m, j (j)}<Tag label={name(m)} class={activeIds.has(m) ? "ring-1 ring-primary ring-inset" : ""} />{/each}
       </span>
     {/each}
   </div>
@@ -94,11 +95,11 @@
     <span class="rl">on the rock</span>
     {#each operators as o, k (o.index)}
       <span class="cl fx" class:me={k === me}>
-        <span class={tone(o.effect.resistance, false)} title="resistance"><small>R</small>{rel(o.effect.resistance)}</span>
-        <span class={tone(o.effect.instability, false)} title="instability"
+        <span class={tone(o.effect.resistance, false)} data-tip="resistance"><small>R</small>{rel(o.effect.resistance)}</span>
+        <span class={tone(o.effect.instability, false)} data-tip="instability"
           ><small>I</small>{rel(o.effect.instability)}</span
         >
-        <span class={tone(o.effect.window, true)} title="window"><small>W</small>{rel(o.effect.window)}</span>
+        <span class={tone(o.effect.window, true)} data-tip="window"><small>W</small>{rel(o.effect.window)}</span>
       </span>
     {/each}
   </div>
@@ -193,8 +194,8 @@
     color: var(--text);
   }
   .role.lead {
-    color: color-mix(in srgb, var(--good) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--good) 40%, transparent);
+    color: color-mix(in srgb, var(--success) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--success) 40%, transparent);
   }
   .cl {
     display: flex;
@@ -216,12 +217,6 @@
     flex-direction: row;
     flex-wrap: wrap;
     gap: 3px;
-  }
-  .cl.tags .tag {
-    font-size: 0.72rem;
-  }
-  .tag.act {
-    box-shadow: inset 0 0 0 1px var(--accent-border);
   }
   .pw {
     font-family: var(--font-mono);
@@ -252,10 +247,10 @@
     margin-right: 3px;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .zero {
     color: var(--text-faint);
@@ -273,16 +268,16 @@
     background: color-mix(in srgb, var(--text) 12%, transparent);
   }
   .s-good {
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .s-warn1 {
-    background: color-mix(in srgb, var(--bad) 32%, transparent);
+    background: color-mix(in srgb, var(--destructive) 32%, transparent);
   }
   .s-warn2 {
-    background: color-mix(in srgb, var(--bad) 50%, transparent);
+    background: color-mix(in srgb, var(--destructive) 50%, transparent);
   }
   .s-bad {
-    background: color-mix(in srgb, var(--bad) 70%, transparent);
+    background: color-mix(in srgb, var(--destructive) 70%, transparent);
   }
   .c {
     font-size: 0.86rem;
@@ -292,14 +287,14 @@
     min-width: 0;
   }
   .t-good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .t-warn1,
   .t-warn2 {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .t-bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .all {
     grid-column: 2 / -1;

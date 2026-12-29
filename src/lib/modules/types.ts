@@ -9,7 +9,7 @@
 // The `id` must match between the two halves.
 
 import type { Component } from "svelte";
-import type { NavIcon } from "@veelume/ui";
+import type { NavIcon, NavItem } from "@veelume/ui";
 
 /** Props every onboarding step component receives, a module's setup included. */
 export interface OnboardingStepProps {
@@ -54,6 +54,9 @@ export interface NavEntry {
   /** A count at the row's end (friends online); read reactively, so it may
    *  read a store. `null` = none. */
   badge?: () => number | null;
+  /** Its pages, listed under it in the sidebar while one is in it. The first
+   *  is the entry's own. */
+  pages?: NavItem[];
 }
 
 /** A section a module contributes to the Me page — the unified place for

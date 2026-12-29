@@ -87,7 +87,7 @@
             <input value={l.who ?? ""} placeholder={seat(l, i)} aria-label="Who works this head" onchange={(e) => rename(i, e.currentTarget.value)} />
           {:else}<span>{seat(l, i)}</span>{/if}
           {#if ontoggle}
-            <span class="fire" title={!l.off && firing === 1
+            <span class="fire" data-tip={!l.off && firing === 1
                 ? "One head stays on"
                 : l.off
                   ? "Not on the rock: nobody in the seat, no power, or the beam off"
@@ -102,14 +102,14 @@
             </span>
           {/if}
           {#if structure}
-            <button type="button" class="rm" onclick={() => removeHead(i)} title="Remove this head" aria-label="Remove head"><X size={13} /></button>
+            <button type="button" class="rm" onclick={() => removeHead(i)} data-tip="Remove this head" aria-label="Remove head"><X size={13} /></button>
           {/if}
         </div>
       {/if}
       <button type="button" class="laser" class:on={open === `L${i}`} class:chg={laserChanged(i)} data-part onclick={() => onopen(`L${i}`)}>
         <span class="l">
           <b>{laser ? laserShort(laser.name) : "Unknown laser"}</b>
-          {#if laser && l.quality != null}<span class="crafted" title="Tried as crafted, every material at this quality">crafted Q{l.quality}</span>{/if}
+          {#if laser && l.quality != null}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{l.quality}</span>{/if}
           {#if laser}
             <small
               >S{laser.size} · {Math.round(powerOf(l, laser.power)).toLocaleString("en-US")}{#if laser.optimalRangeM !== null && laser.maxRangeM !== null}
@@ -157,7 +157,7 @@
   .crafted {
     font: 600 0.66rem var(--font-mono);
     letter-spacing: 0.04em;
-    color: var(--accent);
+    color: var(--primary-text);
     white-space: nowrap;
   }
   .heads {
@@ -227,7 +227,7 @@
     cursor: pointer;
   }
   .rm:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
     border-color: var(--danger-border);
   }
   .laser,
@@ -320,12 +320,12 @@
   }
   .laser:hover,
   .slot:hover {
-    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+    border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
   }
   .laser.on,
   .slot.on {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .chg::after {
     content: "";
@@ -335,7 +335,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--warn);
+    background: var(--warning);
   }
   .faint {
     color: var(--text-faint);
@@ -350,7 +350,7 @@
     background: none;
     font: inherit;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
 </style>

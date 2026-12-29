@@ -42,7 +42,7 @@
 {/each}
 {#if offer?.has.length}<div class="has"><ServiceList of={offer.has} {lit} /></div>{/if}
 {#if offer?.shops.length}
-  <h4>Shops<span title="Reported by players on uexcorp.space">UEX</span></h4>
+  <h4>Shops<span data-tip="Reported by players on uexcorp.space">UEX</span></h4>
   <dl>
     {#each offer.shops as s (s.kind)}<dt class:lit={lit.includes(s.kind)}>{service(s.kind).name}</dt><dd>{s.names.join(", ")}</dd>{/each}
   </dl>
@@ -151,7 +151,7 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .close:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .what {

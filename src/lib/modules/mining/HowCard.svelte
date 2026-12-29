@@ -10,7 +10,7 @@
   // bar grows with the card, capped at the window's height, and stays in
   // view while a long plan scrolls. Sharing the plan with the crew's apps
   // waits for the server.
-  import { Segmented } from "@veelume/ui";
+  import { Button, Segmented } from "@veelume/ui";
   import type { LoadoutView, MiningCatalogView, MiningReportView, YourSetupView } from "$lib/bindings";
   import Monogram from "$lib/components/Monogram.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
@@ -102,7 +102,7 @@
 
 <svelte:window bind:innerHeight={viewHeight} />
 
-<NowCard hue="var(--good)" chip="▲ HOW TO CRACK" version="">
+<NowCard hue="var(--success)" chip="▲ HOW TO CRACK" version="">
   {#snippet top()}
     {#if crew}
       <span class="for">for</span>
@@ -112,8 +112,8 @@
         value={String(me)}
         onchange={(v) => (miningUi.me = Number(v))}
       />
-      <button class="btn share" disabled title="Each player's app opens the same rock (needs the server)"
-        >Share with crew <span class="soon">later</span></button
+      <span class="share" data-tip="Each player's app opens the same rock (needs the server)"
+        ><Button variant="secondary" disabled>Share with crew <span class="soon">later</span></Button></span
       >
     {/if}
   {/snippet}
@@ -139,17 +139,17 @@
       {#if backOff || fixes.length}
         <div class="fixes">
           {#if backOff}
-            <button type="button" class="btn" onclick={() => void setDistance(backOff.bestM)}>
+            <Button variant="secondary" onclick={() => void setDistance(backOff.bestM)}>
               Back off to {Math.round(backOff.bestM)} m <span class="w">a slower climb</span>
-            </button>
+            </Button>
           {/if}
           {#each fixes as f (f.key)}
-            <button type="button" class="btn" onclick={() => void f.apply()}>
+            <Button variant="secondary" onclick={() => void f.apply()}>
               {#if f.who}<Monogram name={f.who} size={20} />{/if}
               {f.verb === "Add" ? `Bring ${f.name}` : f.name}
               {#if guide.unholdable}<span class="w">window {pct1(f.eval.windowHigh - f.eval.windowLow)}</span>{/if}
               <b class="gn">{Math.round((f.eval.difficulty?.controlled ?? 0) * 100)}</b>
-            </button>
+            </Button>
           {/each}
         </div>
       {/if}
@@ -218,10 +218,10 @@
     font-weight: var(--weight-bold);
     font-size: 1.9rem;
     line-height: 1;
-    color: color-mix(in srgb, var(--good) 70%, var(--text));
+    color: color-mix(in srgb, var(--success) 70%, var(--text));
   }
   .big.warn {
-    color: color-mix(in srgb, var(--warn) 75%, var(--text));
+    color: color-mix(in srgb, var(--warning) 75%, var(--text));
   }
   .sub {
     font-weight: var(--weight-medium);
@@ -236,8 +236,8 @@
     border-radius: 9px;
     font-size: var(--text-small);
     color: var(--text-dim);
-    background: color-mix(in srgb, var(--warn) 7%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warn) 26%, transparent);
+    background: color-mix(in srgb, var(--warning) 7%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 26%, transparent);
   }
   .fix b {
     color: var(--text);
@@ -247,19 +247,13 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .fixes .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 10px;
-  }
   .w {
     font-size: 0.74rem;
     color: var(--text-faint);
   }
   .gn {
     font-family: var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .fly {
     display: grid;

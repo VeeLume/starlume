@@ -3,7 +3,7 @@
   import { commands } from "$lib/bindings";
 </script>
 
-<button type="button" title="uexcorp.space" onclick={() => void commands.openCreditLink("https://uexcorp.space")}>UEX</button>
+<button type="button" data-tip="uexcorp.space" onclick={() => void commands.openCreditLink("https://uexcorp.space")}>UEX</button>
 
 <style>
   button {

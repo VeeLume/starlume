@@ -241,7 +241,7 @@
     padding: 12px 16px 14px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border));
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg-sunk) 85%, transparent);
   }
   .ph {
@@ -282,7 +282,7 @@
   .progress i {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--primary);
     transition: width 0.3s;
   }
   .gh {
@@ -318,11 +318,11 @@
     cursor: pointer;
   }
   .card:hover {
-    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+    border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
   }
   .card.cur {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .sn {
     display: flex;
@@ -346,7 +346,7 @@
   }
   .sl em {
     font-style: normal;
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .mono {
     font-family: var(--font-mono);
@@ -354,10 +354,10 @@
     white-space: nowrap;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);

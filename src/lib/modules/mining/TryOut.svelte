@@ -5,6 +5,7 @@
   // a crew mate adds beside your ship. Without a saved loadout (`saved`
   // false) only the try-out and Save as new. `figure` replaces the bars
   // (Loadouts measured on every rock draws the try-out's comfort zone).
+  import { Button } from "@veelume/ui";
   import type { Snippet } from "svelte";
   import type { EvalView } from "$lib/bindings";
   import OutcomeBar from "./OutcomeBar.svelte";
@@ -91,14 +92,14 @@
         onkeydown={(e) => e.key === "Enter" && void saveAs()}
       />
       <span class="grow"></span>
-      <button type="button" class="btn" onclick={() => (naming = false)}>Cancel</button>
-      <button type="button" class="btn primary" disabled={!newName.trim()} onclick={() => void saveAs()}>Save as new</button>
+      <Button variant="secondary" onclick={() => (naming = false)}>Cancel</Button>
+      <Button disabled={!newName.trim()} onclick={() => void saveAs()}>Save as new</Button>
     {:else}
       <span class="faint">{saved ? `${changes} change${changes === 1 ? "" : "s"}` : "Not saved yet"}</span>
       <span class="grow"></span>
-      {#if saved}<button type="button" class="btn" onclick={onrevert}>Revert</button>{/if}
-      <button type="button" class="btn" class:primary={!saved} onclick={startNaming}>Save as new</button>
-      {#if saved}<button type="button" class="btn primary" onclick={onsave}>{saveLabel}</button>{/if}
+      {#if saved}<Button variant="secondary" onclick={onrevert}>Revert</Button>{/if}
+      <Button variant={!saved ? "primary" : "secondary"} onclick={startNaming}>Save as new</Button>
+      {#if saved}<Button onclick={onsave}>{saveLabel}</Button>{/if}
     {/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
@@ -134,7 +135,7 @@
   .add i {
     display: block;
     height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   b {
     font-family: var(--font-mono);
@@ -147,20 +148,16 @@
     margin-left: 4px;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .acts {
     display: flex;
     align-items: center;
     gap: 6px;
     font-size: var(--text-small);
-  }
-  .acts .btn {
-    padding: 3px 10px;
-    white-space: nowrap;
   }
   .acts .input {
     width: 12rem;

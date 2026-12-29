@@ -53,7 +53,7 @@
 </script>
 
 {#snippet line(s: SessionSummary, quiet: boolean)}
-  <a class="se" class:quiet class:on={open === s.id} href={hrefOf(s.id)} title={about(s)}>
+  <a class="se" class:quiet class:on={open === s.id} href={hrefOf(s.id)} data-tip={about(s)}>
     <span class="t">{clock(s.started_at)}</span>
     <span class="d">{hours(played(s, now))}</span>
     <span class="v" class:plus={s.net > 0}>{s.net === 0 ? "" : signed(s.net)}</span>
@@ -120,8 +120,8 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--good);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent);
+    background: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   }
   .days {
     flex: 1;
@@ -176,7 +176,7 @@
     white-space: nowrap;
   }
   .v.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .quiet .t,
   .quiet .d,

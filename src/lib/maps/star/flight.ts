@@ -124,18 +124,18 @@ export function paintFlight(ctx: CanvasRenderingContext2D, d: FlightDrawn | null
   stroke(d.track, dark, 4);
   stroke(d.track, inks.clear(100, "--text-strong"), 2);
   stroke(d.way, dark, 4);
-  stroke(d.way, inks.clear(100, "--accent"), 2, [7, 6]);
+  stroke(d.way, inks.clear(100, "--primary"), 2, [7, 6]);
   stroke(d.ring, inks.clear(55, "--text-strong"), 1, [2, 4]);
   if (d.target) {
     const { x, y } = d.target;
-    for (const [ink, wide] of [[dark, 5], [inks.clear(100, "--accent"), 2.2]] as const) { // prettier-ignore
+    for (const [ink, wide] of [[dark, 5], [inks.clear(100, "--primary"), 2.2]] as const) { // prettier-ignore
       ctx.beginPath();
       ctx.arc(x, y, 9, 0, Math.PI * 2);
       ctx.strokeStyle = ink;
       ctx.lineWidth = wide;
       ctx.stroke();
     }
-    ctx.fillStyle = inks.clear(100, "--accent");
+    ctx.fillStyle = inks.clear(100, "--primary");
     ctx.beginPath();
     ctx.arc(x, y, 3, 0, Math.PI * 2);
     ctx.fill();

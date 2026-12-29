@@ -26,7 +26,7 @@
   });
 </script>
 
-<span class="avatar" class:muted style="--avatar-size: {size}" {title}>
+<span class="avatar" class:muted style="--avatar-size: {size}" data-tip={title}>
   {#if src && !broken}
     <img {src} alt="" onerror={() => (broken = true)} />
   {:else}
@@ -43,7 +43,7 @@
     place-items: center;
     border-radius: 50%;
     overflow: hidden;
-    background: linear-gradient(135deg, var(--accent), var(--accent-dim));
+    background: linear-gradient(135deg, var(--primary), var(--accent-dim));
     color: var(--on-accent);
     font-weight: 700;
     font-size: calc(var(--avatar-size) * 0.45);

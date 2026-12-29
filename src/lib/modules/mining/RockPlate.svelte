@@ -88,15 +88,15 @@
     flex: none;
   }
   .dot.good {
-    background: var(--good);
-    box-shadow: 0 0 calc(var(--s) * 6px) var(--good);
+    background: var(--success);
+    box-shadow: 0 0 calc(var(--s) * 6px) var(--success);
   }
   .dot.wait {
     background: var(--text-dim);
   }
   .dot.warn {
-    background: var(--warn);
-    box-shadow: 0 0 calc(var(--s) * 6px) var(--warn);
+    background: var(--warning);
+    box-shadow: 0 0 calc(var(--s) * 6px) var(--warning);
   }
   .name {
     display: flex;
@@ -109,8 +109,8 @@
   }
   @keyframes changed {
     from {
-      background: color-mix(in srgb, var(--accent) 34%, transparent);
-      box-shadow: 0 0 0 calc(var(--s) * 5px) color-mix(in srgb, var(--accent) 34%, transparent);
+      background: color-mix(in srgb, var(--primary) 34%, transparent);
+      box-shadow: 0 0 0 calc(var(--s) * 5px) color-mix(in srgb, var(--primary) 34%, transparent);
     }
     to {
       background: transparent;
@@ -255,7 +255,7 @@
     background: color-mix(in srgb, var(--text) 8%, transparent);
   }
   .step.t-good span {
-    color: var(--good);
+    color: var(--success-text);
   }
   .why {
     margin: 0;
@@ -267,13 +267,13 @@
     --tone: color-mix(in srgb, var(--text) 22%, transparent);
   }
   .t-good {
-    --tone: color-mix(in srgb, var(--good) 75%, transparent);
+    --tone: color-mix(in srgb, var(--success) 75%, transparent);
   }
   .t-warn1 {
-    --tone: color-mix(in srgb, var(--bad) 40%, transparent);
+    --tone: color-mix(in srgb, var(--destructive) 40%, transparent);
   }
   .t-warn2 {
-    --tone: color-mix(in srgb, var(--bad) 70%, transparent);
+    --tone: color-mix(in srgb, var(--destructive) 70%, transparent);
   }
   .step i,
   .tbar i {

@@ -23,7 +23,7 @@
     <button type="button" class:best aria-expanded={open} onclick={() => (open = !open)}>
       <span class="thumb"><BoxPicture box={lead} /></span>
       <span class="text">
-        <span class="name"><span title={site.name}>{site.name}</span><Chevron {open} /></span>
+        <span class="name"><span data-tip={site.name}>{site.name}</span><Chevron {open} /></span>
         {#if where}<small>{where}</small>{/if}
         <small>{boxName(lead)}</small>
       </span>
@@ -31,7 +31,7 @@
     </button>
     {#if site.onMap.length}
       {@const tip = site.places > 1 ? "Show them on the map" : "Show it on the map"}
-      <a href={mapHref(site.onMap, item)} title={tip} aria-label={tip}><MapIcon size={15} /></a>
+      <a href={mapHref(site.onMap, item)} data-tip={tip} aria-label={tip}><MapIcon size={15} /></a>
     {/if}
   </div>
   {#if open}
@@ -100,7 +100,7 @@
   }
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .thumb {
@@ -132,7 +132,7 @@
     color: var(--text-dim);
   }
   button:hover .name {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   small {
     font-size: 0.75rem;

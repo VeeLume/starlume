@@ -201,7 +201,7 @@
   };
   const ready = $derived(filled ? detail!.slots.filter((_, i) => stateOf(i) === "good").length : 0);
 
-  const HUE: Record<Readiness, string> = { good: "var(--good)", short: "var(--warn)", none: "var(--bad)" };
+  const HUE: Record<Readiness, string> = { good: "var(--success)", short: "var(--warning)", none: "var(--destructive)" };
 
   /** Stat rows under their sections, in sheet order. */
   const sections = $derived.by(() => {
@@ -214,13 +214,13 @@
     return out;
   });
 
-  const tone = (improved: boolean | null) => (improved == null ? "var(--text-faint)" : improved ? "var(--good)" : "var(--bad)");
+  const tone = (improved: boolean | null) => (improved == null ? "var(--text-faint)" : improved ? "var(--success)" : "var(--destructive)");
 
   /** A slot's effect, judged by the stat it moves: recoil is better down. */
   function effectTone(property: string | null, up: boolean | null) {
     if (up == null) return "var(--text-faint)";
     const better = detail?.stats.find((s) => s.property === property)?.higherIsBetter;
-    return better == null ? "var(--text-dim)" : up === better ? "var(--good)" : "var(--bad)";
+    return better == null ? "var(--text-dim)" : up === better ? "var(--success)" : "var(--destructive)";
   }
 
   /** Where stock quality sits on a slider: along its stops when it has
@@ -272,7 +272,7 @@
         class:set={owned}
         disabled={inGame}
         aria-pressed={owned}
-        title={inGame ? "Owned in the game" : owned ? "You marked this blueprint as yours" : "Mark this blueprint as yours"}
+        data-tip={inGame ? "Owned in the game" : owned ? "You marked this blueprint as yours" : "Mark this blueprint as yours"}
         onclick={() => void toggleMark("owned", variant.guid)}><Check size={12} />Owned</button
       >
       <span class="grow"></span>
@@ -309,8 +309,8 @@
         <!-- Always reserved, so a change that appears here moves nothing. -->
         <span class="save">
           {#if changed}
-            <button type="button" class="sb quiet" title="Put the sliders back on the plan's minimums" onclick={toPlan}>Back</button>
-            <button type="button" class="sb main" title="Take the count and the qualities below as the plan's minimums" onclick={() => void savePlan()}
+            <button type="button" class="sb quiet" data-tip="Put the sliders back on the plan's minimums" onclick={toPlan}>Back</button>
+            <button type="button" class="sb main" data-tip="Take the count and the qualities below as the plan's minimums" onclick={() => void savePlan()}
               >Save</button
             >
           {/if}
@@ -337,15 +337,15 @@
             {#if slot.name}<span class="slot-name">{slot.name}</span>{/if}
             <span class="material">{slot.material.name}</span>
             <span class="need">{fmtNeed(slot.material)}</span>
-            <span class="band" title="The game gives every {slot.material.name} in this quality band the one quality shown"
+            <span class="band" data-tip="The game gives every {slot.material.name} in this quality band the one quality shown"
               >{bandText(slot.bands, qualities[i] ?? 0)}</span
             >
             <span class="qval">Q{qualities[i] ?? 0}</span>
           </div>
           <div class="q">
-            <span class="stock" style="left: {stockAt(i, slot.material.minQuality, detail.defaultQuality)}" title="Stock quality"></span>
+            <span class="stock" style="left: {stockAt(i, slot.material.minQuality, detail.defaultQuality)}" data-tip="Stock quality" role="img" aria-label="Stock quality"></span>
             {#if planned}
-              <span class="mine" style="left: {stockAt(i, slot.material.minQuality, planned[i])}" title="Your plan's minimum, Q{planned[i]}"></span>
+              <span class="mine" style="left: {stockAt(i, slot.material.minQuality, planned[i])}" data-tip="Your plan's minimum, Q{planned[i]}" role="img" aria-label="Your plan's minimum, Q{planned[i]}"></span>
             {/if}
             {#if stops[i]?.length}
               <!-- One stop per quality the material comes in. -->
@@ -374,7 +374,7 @@
             <div class="held">
               <span
                 class="have"
-                title={holdingText(craftingStore.stock.get(slot.material.name), slot.material, qualities[i] ?? 0, craftingStore.stockRead)}
+                data-tip={holdingText(craftingStore.stock.get(slot.material.name), slot.material, qualities[i] ?? 0, craftingStore.stockRead)}
               >
                 {#if craftingStore.stockRead}<i style="background: {HUE[stateOf(i)]}"></i>{/if}
                 {heldShort(craftingStore.stock.get(slot.material.name), slot.material, qualities[i] ?? 0, craftingStore.stockRead)}
@@ -383,7 +383,7 @@
                 {#each slot.modifiers as m, mi (mi)}
                   {@const e = effectText(m, qualities[i] ?? 0)}
                   {#if e}
-                    <span class="effect" title="{m.name ?? 'Effect'}: {reachText(m)}"
+                    <span class="effect" data-tip="{m.name ?? 'Effect'}: {reachText(m)}"
                       >{m.name ?? "Effect"}<b style="color: {effectTone(m.property, e.up)}">{e.pct == null ? e.factor : fmtPct(e.pct)}</b></span
                     >
                   {/if}
@@ -403,7 +403,7 @@
             {#if sec.group}<div class="sub">{sec.group}</div>{/if}
             {#each sec.stats as s (s.label)}
               {@const r = evalStat(s, detail.slots, qualities)}
-              <div class="stat" title="Stock {s.base == null ? '—' : fmtValue(s.base, s.unit)}">
+              <div class="stat" data-tip="Stock {s.base == null ? '—' : fmtValue(s.base, s.unit)}">
                 <span class="k">{s.label}</span>
                 <span class="v">{r.value == null ? "—" : fmtValue(r.value, s.unit)}</span>
                 <span class="d" style="color: {tone(r.improved)}">{r.pct == null ? "same" : fmtPct(r.pct)}</span>
@@ -580,20 +580,20 @@
     cursor: pointer;
   }
   .own:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: var(--primary);
     color: var(--text);
   }
   .own:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .own:disabled {
     cursor: default;
   }
   .own.set {
-    color: var(--good);
-    border-color: color-mix(in srgb, var(--good) 45%, transparent);
-    background: color-mix(in srgb, var(--good) 12%, transparent);
+    color: var(--success-text);
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+    background: color-mix(in srgb, var(--success) 12%, transparent);
   }
   .step {
     flex: 0 0 auto;
@@ -650,7 +650,7 @@
     cursor: pointer;
   }
   .sb.main {
-    background: var(--accent);
+    background: var(--primary);
     color: var(--accent-foreground, var(--bg));
   }
   .sb.quiet {
@@ -660,7 +660,7 @@
     color: var(--text);
   }
   .sb:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   section {
@@ -752,7 +752,7 @@
     top: -4px;
     bottom: -4px;
     width: 2px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .held {
     display: flex;

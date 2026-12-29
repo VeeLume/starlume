@@ -2,15 +2,16 @@
   // Resource catalog on the kit surface — every ResourceType with refining
   // edge + density. Small corpus; cached whole in catalog.svelte.ts. Rows
   // expand in place (`many` — a shallow peek) to the full description.
+  import Pill from "$lib/components/Pill.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { onMount } from "svelte";
   import {
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { ResourceRowView } from "$lib/bindings";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { getResources } from "$lib/state/catalog.svelte";
@@ -87,12 +88,7 @@
           >
             {#snippet meta()}
               {#if r.legality}
-                <span
-                  class="badge danger"
-                  title="Illegal in {r.legality.jurisdictions.join(', ')}"
-                >
-                  {r.legality.kind}
-                </span>
+                <Pill label={r.legality.kind} tone="destructive" tip="Illegal in {r.legality.jurisdictions.join(', ')}" />
               {/if}
             {/snippet}
             {#snippet right()}
@@ -127,7 +123,7 @@
     font-size: 0.82rem;
   }
   .danger-text {
-    color: var(--bad);
+    color: var(--destructive-text);
     font-weight: var(--weight-medium);
   }
 </style>

@@ -34,7 +34,7 @@
     const v = Math.max(0, Math.min(1, seg.class === "manageable" ? Math.min(seg.share ?? 0, 0.79) : (seg.share ?? 0)));
     const mix = (a: string, b: string, t: number) => `color-mix(in srgb, ${b} ${Math.round(t * 100)}%, ${a})`;
     const c =
-      v <= 0.2 ? "var(--bad)" : v < 0.5 ? mix("var(--bad)", "var(--warn)", (v - 0.2) / 0.3) : v < 0.8 ? mix("var(--warn)", "var(--good)", (v - 0.5) / 0.3) : "var(--good)";
+      v <= 0.2 ? "var(--destructive)" : v < 0.5 ? mix("var(--destructive)", "var(--warning)", (v - 0.2) / 0.3) : v < 0.8 ? mix("var(--warning)", "var(--success)", (v - 0.5) / 0.3) : "var(--success)";
     return `color-mix(in srgb, ${c} 70%, transparent)`;
   }
   const solid = (seg: BandSegmentView) => `color-mix(in srgb, ${hueOf(seg.class)} 70%, transparent)`;
@@ -86,7 +86,7 @@
     <span class="bubble" style:left={at(value)}>{fmt(value)}<span class="sh">{stale ? " · updating…" : label2}</span></span>
     <span class="needle" style:left={at(value)}></span>
     <span class="rail" style:background-image={gradient}></span>
-    <span class="scan" style:left={at(scan)} title="Scanned mass"></span>
+    <span class="scan" style:left={at(scan)} data-tip="Scanned mass" role="img" aria-label="Scanned mass"></span>
     <input
       type="range"
       min="0"
@@ -189,7 +189,7 @@
     cursor: grabbing;
   }
   .track:has(input:focus-visible) .bubble {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .axis {
@@ -244,9 +244,9 @@
     height: 6px;
     background: linear-gradient(
       to right,
-      color-mix(in srgb, var(--bad) 70%, transparent) 20%,
-      color-mix(in srgb, var(--warn) 70%, transparent) 50%,
-      color-mix(in srgb, var(--good) 70%, transparent) 80%
+      color-mix(in srgb, var(--destructive) 70%, transparent) 20%,
+      color-mix(in srgb, var(--warning) 70%, transparent) 50%,
+      color-mix(in srgb, var(--success) 70%, transparent) 80%
     );
   }
   .ends {
