@@ -23,15 +23,24 @@ pub fn flight(cooked: &CookedData, class: &str) -> Option<Flight> {
 /// How far a full quantum tank takes the ship with the drive it is sold
 /// with, Gm. `None` for one without a drive, or not of this build.
 pub fn quantum_range(cooked: &CookedData, class: &str) -> Option<f64> {
+    Some(quantum(cooked, class)?.range() / 1e9).filter(|gm| gm.is_finite() && *gm > 0.0)
+}
+
+/// What that drive burns per Gm, in millionths of an SCU, as the game's log
+/// counts it.
+pub fn quantum_burns(cooked: &CookedData, class: &str) -> Option<f64> {
+    Some(quantum(cooked, class)?.fuel(1e9) * 1e6).filter(|burns| *burns > 0.0)
+}
+
+fn quantum(cooked: &CookedData, class: &str) -> Option<Quantum> {
     let index = &cooked.ships;
     let (_, vehicle) = index.by_record_name(class)?;
-    let quantum = Quantum::compute(
+    Quantum::compute(
         &vehicle.stock,
         &index.vehicles,
         &index.components,
         &index.profiles,
-    )?;
-    Some(quantum.range() / 1e9).filter(|gm| gm.is_finite() && *gm > 0.0)
+    )
 }
 
 #[cfg(test)]

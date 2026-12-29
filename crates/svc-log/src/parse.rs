@@ -288,11 +288,19 @@ fn quantum_target_selected(body: &str) -> Option<LogEventKind> {
 /// <…> [Notice] <Calculate Route> [ItemNavigation][CL][41200] | NOT AUTH | RSI_…[…]|CSCItemNavigation::CalculateRoute|Projected Start Location is Nyx Gateway for route to destination Orison_LOC [Team_CGP4][QuantumTravel]
 /// ```
 ///
-/// The same tag's `Successfully calculated route to … fuel estimate …`
-/// line, and `<Calculate Route!>` (`Adding surface location …`), add
-/// nothing to it and are not events.
+/// The same tag has the fuel for it, `Successfully calculated route to
+/// Orison_LOC fuel estimate 1198718.500000`. `<Calculate Route!>` (`Adding
+/// surface location …`) adds nothing and is not an event.
 fn quantum_route(body: &str) -> Option<LogEventKind> {
-    let (_, message) = navigation(body)?;
+    let (vehicle_class, message) = navigation(body)?;
+    if let Some(route) = message.strip_prefix("Successfully calculated route to ") {
+        let (destination, fuel) = route.rsplit_once(" fuel estimate ")?;
+        return Some(LogEventKind::QuantumFuelEstimated {
+            vehicle_class,
+            destination: owned(destination)?,
+            fuel: fuel.parse().ok().filter(|f: &f64| f.is_finite())?,
+        });
+    }
     let rest = message.strip_prefix("Projected Start Location is ")?;
     // The origin is a display name and may hold anything; the destination
     // is an internal name without spaces, so split at the last separator.
@@ -1384,11 +1392,18 @@ mod tests {
                 destination: "Orison_LOC".into(),
             })
         );
-        // The lines that follow it say nothing more.
+        // Of the lines that follow it one has the fuel.
         let surface = r#"<2026-11-14T15:03:23.595Z> [Notice] <Calculate Route!> [ItemNavigation][CL][41200] | NOT AUTH | RSI_Constellation_Mk5_Centaurus_930000000001[930000000001]|CSCItemNavigation::CalculateRoute|Adding surface location Orison_LOC to end of route. New final index 1 [Team_CGP4][QuantumTravel]"#;
         let fuel = r#"<2026-11-14T15:03:23.595Z> [Notice] <Calculate Route> [ItemNavigation][CL][41200] | NOT AUTH | RSI_Constellation_Mk5_Centaurus_930000000001[930000000001]|CSCItemNavigation::CalculateRoute|Successfully calculated route to Orison_LOC fuel estimate 1198718.500000 [Team_CGP4][QuantumTravel]"#;
         assert_eq!(kind(surface), None);
-        assert_eq!(kind(fuel), None);
+        assert_eq!(
+            kind(fuel),
+            Some(LogEventKind::QuantumFuelEstimated {
+                vehicle_class: Some("RSI_Constellation_Mk5_Centaurus".into()),
+                destination: "Orison_LOC".into(),
+                fuel: 1_198_718.5,
+            })
+        );
     }
 
     #[test]

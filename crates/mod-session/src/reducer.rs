@@ -625,6 +625,8 @@ impl Reducer {
             // The server's objective pushes repeat the HUD's and add the
             // hidden ones: too many for a timeline.
             E::ObjectiveUpserted { .. } => return false,
+            // For the map, which knows how far places are.
+            E::QuantumFuelEstimated { .. } => return false,
             E::MissionMarkerCreated {
                 mission_id,
                 contract,

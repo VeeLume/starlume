@@ -193,6 +193,11 @@ fn learned_name(
 ) -> Option<DisplayName> {
     match known {
         Known::Named(name) => places.body(name).map(DisplayName::from),
+        Known::Far(entry) => {
+            let map = cooked.star_map();
+            map.name_of(entry)
+                .map(|name| DisplayName::resolved(name.to_owned()))
+        }
         Known::Near(areas) => {
             let names = area_names(areas, Some(cooked));
             let first = areas.iter().map(|a| &names[a]).find(|a| !a.region)?;

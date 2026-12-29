@@ -239,10 +239,12 @@ export function nameQuery(session: Session): SessionNameQuery {
 }
 
 /** The part of `query` that `book` has no answer for; `null` when it has
- *  them all. */
+ *  them all. `again`: a destination's number nobody knew is asked once more,
+ *  it may have been learned since. */
 export function unanswered(
   query: SessionNameQuery,
   book: SessionNames | null | undefined,
+  again = false,
 ): SessionNameQuery | null {
   const lacks = (map: object | undefined, key: string | number) =>
     !map || !(key in map);
@@ -254,7 +256,9 @@ export function unanswered(
     items: query.items.filter((i) => lacks(book?.items, i.guid)),
     resources: query.resources.filter((k) => lacks(book?.resources, k)),
     contracts: query.contracts.filter((k) => lacks(book?.contracts, k)),
-    destinations: query.destinations.filter((k) => lacks(book?.destinations, k)),
+    destinations: query.destinations.filter(
+      (k) => lacks(book?.destinations, k) || (again && isEntityId(k) && !book?.destinations[k]?.resolved),
+    ),
     areas: query.areas.filter((k) => lacks(book?.areas, k)),
     item_classes: query.item_classes.filter((k) => lacks(book?.item_classes, k)),
   };

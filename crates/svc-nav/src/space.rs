@@ -77,8 +77,13 @@ impl Places {
         Some(&self.all[*self.named.get(&name.to_ascii_lowercase())?])
     }
 
-    fn of(&self, id: &str) -> Option<&Place> {
+    /// By its star map entry.
+    pub(crate) fn of(&self, id: &str) -> Option<&Place> {
         self.all.iter().find(|p| p.id == id)
+    }
+
+    pub(crate) fn of_system(&self, system: &str) -> impl Iterator<Item = &Place> {
+        self.all.iter().filter(move |p| p.system == system)
     }
 
     /// The one place `far` from there; `None` when it could be several.
@@ -98,6 +103,11 @@ impl Places {
 }
 
 impl Place {
+    /// How far the drive goes from there to it, Gm: by the point it is at.
+    pub(crate) fn way(&self, from: V3) -> f64 {
+        (self.point).map_or_else(|| gap(from, self.at), |p| gap(from, p) + gap(p, self.at))
+    }
+
     /// How far a jump that long from there would miss it, Gm.
     fn off(&self, from: V3, far: f64) -> f64 {
         let miss = |at: V3| (gap(from, at) - far).abs();

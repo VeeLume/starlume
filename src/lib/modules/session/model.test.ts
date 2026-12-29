@@ -618,6 +618,14 @@ describe("readSession", () => {
       expect(set.title).toBe("Course set for Tarn Point Station");
     });
 
+    it("is asked for again only while nobody knows it", () => {
+      const query = nameQuery(flight([]));
+      expect(unanswered(query, book)).toBeNull();
+      expect(unanswered(query, book, true)?.destinations).toEqual(["930000000009"]);
+      const learned = { ...book, destinations: { "930000000009": { name: "Tarn Point Station", parents: [], resolved: true } } };
+      expect(unanswered(query, learned, true)).toBeNull();
+    });
+
     it("is the same place on every trip of a session", () => {
       const again = entry(2, ARRIVED + 10 * MIN, { ...byId, arrived_at: null } as EntryKind);
       const { rows } = readSession(flight([{ at: ARRIVED + 24_000, area: 1002 }], [again]), names, T0 + 30 * MIN);

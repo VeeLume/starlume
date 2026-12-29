@@ -118,11 +118,12 @@ fn start(app: &AppHandle) -> svc_log::LogWatch {
         let app = app.clone();
         let bus = app.state::<AppState>().bus.clone();
         move |signal: WatchSignal| {
+            // What a destination is, before the page can ask for its name.
+            crate::nav::on_log_signal(&signal);
             // The session log is fed here, not from the bus: it needs the
             // signals in order and the log's path, and a lagged receiver
             // would lose part of a session.
             crate::session::on_log_signal(&app, &signal);
-            crate::nav::on_log_signal(&signal);
             let change = match signal {
                 WatchSignal::SessionStarted { .. } => {
                     // The on-demand copy of the last session is stale now.

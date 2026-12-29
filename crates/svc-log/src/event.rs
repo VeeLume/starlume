@@ -140,6 +140,14 @@ pub enum LogEventKind {
         origin: String,
         destination: String,
     },
+    /// What the drive will burn on the route to `destination`, logged with
+    /// every route. In millionths of an SCU, so it says how far it is
+    /// (`svc_nav`'s routes).
+    QuantumFuelEstimated {
+        vehicle_class: Option<String>,
+        destination: String,
+        fuel: f64,
+    },
     /// The quantum drive arrived at the route's final destination.
     QuantumArrived { vehicle_class: Option<String> },
 

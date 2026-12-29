@@ -4,8 +4,9 @@
 //! that shard. The id says nothing by itself and is another one on every
 //! shard, but a shard keeps it, for days and through many sessions. So each
 //! one is learned once: the planets and moons as the log loads them, a
-//! station or outpost by the first jump there. From then on it is known as
-//! soon as the course is set.
+//! station or outpost by the first jump there, or before that by how far it
+//! is ([`crate::Routes`]). From then on it is known as soon as the course is
+//! set.
 //!
 //! Fed with the log's events and the telemetry's drive, times in Unix ms.
 //! What a [`Known`] means as a place, the game data says, not this.
@@ -32,6 +33,8 @@ pub enum Known {
     /// The areas come into right after arriving there, in order
     /// (`svc_data::area_id`). The body around a place can come before it.
     Near(Vec<u32>),
+    /// The star map entry that is as far away as the fuel for it says.
+    Far(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +54,13 @@ struct Course {
     ship: Option<String>,
 }
 
+impl Course {
+    fn is_of(&self, ship: Option<&str>) -> bool {
+        let one = self.ship.as_deref().zip(ship);
+        one.is_none_or(|(set_in, ship)| set_in == ship)
+    }
+}
+
 /// One run of the drive: a way can have several.
 #[derive(Debug)]
 struct Run {
@@ -67,7 +77,8 @@ pub struct Numbers {
     shards: Vec<Shard>,
     /// The player is on the last of them.
     on: bool,
-    course: Option<Course>,
+    /// The one set last in each ship: a crew has several.
+    courses: Vec<Course>,
     run: Option<Run>,
     /// The number arrived at, when, and the areas since.
     reached: Option<(String, i64, Vec<u32>)>,
@@ -112,7 +123,8 @@ impl Numbers {
 
     /// No shard any more.
     pub fn left(&mut self) {
-        (self.on, self.course, self.run, self.reached) = (false, None, None, None);
+        self.courses.clear();
+        (self.on, self.run, self.reached) = (false, None, None);
     }
 
     /// The log loaded a planet or moon as `number`.
@@ -134,11 +146,14 @@ impl Numbers {
     /// The player set a course to `to`, a number or a name.
     pub fn course(&mut self, at: i64, to: &str, ship: Option<&str>) {
         self.reached = None;
-        self.course = is_number(to).then(|| Course {
-            number: to.to_owned(),
-            at,
-            ship: ship.map(str::to_owned),
-        });
+        self.courses.retain(|c| c.ship.as_deref() != ship);
+        if is_number(to) {
+            self.courses.push(Course {
+                number: to.to_owned(),
+                at,
+                ship: ship.map(str::to_owned),
+            });
+        }
     }
 
     /// A frame of the telemetry.
@@ -171,13 +186,11 @@ impl Numbers {
 
     /// The drive of a `ship` arrived where its course went.
     pub fn arrived(&mut self, at: i64, ship: Option<&str>) {
-        let same = |course: &mut Course| match (&course.ship, ship) {
-            (Some(set_in), Some(ship)) => set_in == ship,
-            _ => true,
-        };
-        let Some(course) = self.course.take_if(same) else {
+        let same = |course: &Course| course.is_of(ship);
+        let Some(n) = self.courses.iter().rposition(same) else {
             return;
         };
+        let course = self.courses.remove(n);
         // The name of the last part of the way; one before it ended elsewhere.
         let named = (self.run.as_ref())
             .filter(|run| run.began > course.at && (at - run.seen).abs() < TOGETHER)
@@ -202,12 +215,19 @@ impl Numbers {
         self.learn(&number, near);
     }
 
+    /// `number` is as far away as that star map entry.
+    pub fn far(&mut self, number: &str, entry: &str) {
+        self.learn(number, Known::Far(entry.to_owned()));
+    }
+
     fn learn(&mut self, number: &str, new: Known) {
         let Some(shard) = self.shard() else { return };
         let better = match (shard.known.get(number), &new) {
-            (None, _) | (Some(Known::Near(_)), Known::Named(_)) => true,
+            (None, _) => true,
             (Some(Known::Near(was)), Known::Near(now)) => now.len() > was.len(),
-            (Some(Known::Named(_)), _) => false,
+            (Some(Known::Far(was)), Known::Far(now)) => now != was,
+            (Some(Known::Near(_)), _) | (Some(Known::Far(_)), Known::Named(_)) => true,
+            _ => false,
         };
         if better {
             shard.known.insert(number.to_owned(), new);
@@ -217,9 +237,8 @@ impl Numbers {
 
     /// Where the course set in this `ship` goes, if that is known.
     pub fn bound(&self, ship: &str) -> Option<&Known> {
-        let course = self.course.as_ref()?;
-        let same = course.ship.as_deref().is_none_or(|set_in| set_in == ship);
-        let shard = self.shards.last().filter(|_| self.on && same)?;
+        let course = self.courses.iter().rfind(|c| c.is_of(Some(ship)))?;
+        let shard = self.shards.last().filter(|_| self.on)?;
         shard.known.get(&course.number)
     }
 
@@ -319,6 +338,28 @@ mod tests {
         run(&mut n, 410, 420, Some("RR_P3_L3"));
         n.arrived(421_000, Some(SHIP));
         assert_eq!(n.get(PATCH), Some(&named("RR_P3_L3")));
+    }
+
+    #[test]
+    fn each_ship_of_a_crew_has_its_course() {
+        let mut n = on("one");
+        n.course(10_000, PATCH, Some(SHIP));
+        n.course(10_000, "2", Some("Other"));
+        n.far(PATCH, "patch");
+        assert_eq!(n.bound(SHIP), Some(&Known::Far("patch".into())));
+        assert_eq!(n.bound("Other"), None);
+        n.arrived(20_000, Some(SHIP));
+        n.area(21_000, 3);
+        assert_eq!(
+            n.get(PATCH),
+            Some(&Known::Far("patch".into())),
+            "surer than the area"
+        );
+        n.arrived(30_000, Some("Other"));
+        n.area(31_000, 4);
+        assert_eq!(n.get("2"), Some(&Known::Near(vec![4])));
+        n.far("2", "two");
+        assert_eq!(n.get("2"), Some(&Known::Far("two".into())));
     }
 
     #[test]
