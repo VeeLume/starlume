@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use sc_holotable::asset::{Guid, RecordCollection};
-use sc_holotable::locations::Location;
+use sc_holotable::locations::{Location, LocationKind};
 
 use crate::cooked::CookedData;
 
@@ -30,6 +30,15 @@ pub struct PlaceName {
     pub name: String,
     /// What it lies in, nearest first (`microTech`, `Stanton`).
     pub parents: Vec<String>,
+}
+
+/// What an area of the log is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AreaKind {
+    Place(PlaceName),
+    /// What places lie in (a planet, a system): being in one does not say
+    /// at which place.
+    Region,
 }
 
 /// A name the locale really has: not empty, not one of the game's
@@ -84,14 +93,41 @@ impl<'a> PlaceNames<'a> {
     /// The place the game calls `internal`, if the cook has it and the
     /// locale names it.
     pub fn get(&self, internal: &str) -> Option<PlaceName> {
-        let location = self.by_record.get(&internal.to_ascii_lowercase())?;
-        let locale = &self.cooked.locale;
+        self.cooked
+            .place_name(self.by_record.get(&internal.to_ascii_lowercase())?)
+    }
+
+    /// The planet or moon behind the name of its entity, as the log loads
+    /// it: `pyro3` is the record name, `OOC_Stanton_3b_Wala` spells the
+    /// record's (`Stanton3b`) in parts.
+    pub fn body(&self, entity: &str) -> Option<PlaceName> {
+        match entity.split('_').collect::<Vec<_>>()[..] {
+            ["OOC", system, code, ..] => self.get(&format!("{system}{code}")),
+            _ => self.get(entity),
+        }
+    }
+}
+
+/// Something places lie in, not a place itself: a body, a system, the space
+/// around a Lagrange point.
+fn is_region(kind: &LocationKind) -> bool {
+    matches!(
+        kind,
+        LocationKind::Planet
+            | LocationKind::Moon
+            | LocationKind::S42Planet
+            | LocationKind::S42Moon
+            | LocationKind::Star
+            | LocationKind::SolarSystem
+            | LocationKind::LagrangePoint
+    )
+}
+
+impl CookedData {
+    fn place_name(&self, location: &Location) -> Option<PlaceName> {
+        let locale = &self.locale;
         let name = real(location.display_name(locale)?)?;
-        let parents = self
-            .cooked
-            .holotable
-            .locations
-            .as_ref()?
+        let parents = (self.holotable.locations.as_ref()?)
             .ancestors(&location.guid)
             .filter_map(|a| a.display_name(locale).and_then(real))
             .map(str::to_owned)
@@ -101,9 +137,17 @@ impl<'a> PlaceNames<'a> {
             parents,
         })
     }
-}
 
-impl CookedData {
+    /// What the area of this star map entry ([`Self::areas`]) is; `None` when
+    /// the game data does not name it.
+    pub fn area_kind(&self, guid: &Guid) -> Option<AreaKind> {
+        let location = self.holotable.locations.as_ref()?.get(guid)?;
+        if is_region(&location.kind) {
+            return Some(AreaKind::Region);
+        }
+        self.place_name(location).map(AreaKind::Place)
+    }
+
     /// The lookup for places by the game's internal name.
     pub fn place_names(&self) -> PlaceNames<'_> {
         let by_record = match (&self.holotable.locations, &self.holotable.paths) {
@@ -199,7 +243,7 @@ mod tests {
     use sc_holotable::HolotableSnapshot;
     use sc_holotable::asset::generated::{ERespawnLocationType, NavPointIconEnum};
     use sc_holotable::asset::{LocaleKey, LocaleMap, RecordPath, RecordPaths};
-    use sc_holotable::locations::{LocationKind, Locations};
+    use sc_holotable::locations::Locations;
 
     fn guid(n: u8) -> Guid {
         Guid::from_bytes([n; 16])
@@ -240,17 +284,20 @@ mod tests {
             location(2, "@planet_Aremis", Some(1), LocationKind::Planet),
             location(3, "@lz_NewCorvo", Some(2), LocationKind::LandingZone),
             location(4, "@lz_Unnamed", Some(2), LocationKind::LandingZone),
+            location(5, "@moon_Brell", Some(2), LocationKind::Moon),
         ]);
         let mut paths = RecordPaths::new();
         paths.insert(path(1, "StarMapObject.Vega"));
         paths.insert(path(2, "StarMapObject.Vega2"));
         paths.insert(path(3, "StarMapObject.Vega2_NewCorvo"));
         paths.insert(path(4, "StarMapObject.Vega2_Unnamed"));
+        paths.insert(path(5, "StarMapObject.Vega2b"));
         let mut locale = LocaleMap::new();
         locale.set("sys_Vega", "Vega");
         locale.set("planet_Aremis", "Aremis");
         locale.set("lz_NewCorvo", "New Corvo");
         locale.set("lz_Unnamed", "<= PLACEHOLDER =>");
+        locale.set("moon_Brell", "Brell");
         CookedData {
             holotable: HolotableSnapshot {
                 locations: Some(locations),
@@ -275,6 +322,33 @@ mod tests {
         );
         // The log's casing is not the record's.
         assert!(places.get("vega2_newcorvo").is_some());
+    }
+
+    #[test]
+    fn a_body_is_found_by_the_name_of_its_entity() {
+        let cooked = cooked();
+        let places = cooked.place_names();
+        let name = |entity: &str| places.body(entity).map(|p| p.name);
+        assert_eq!(name("OOC_Vega_2b_Brell").as_deref(), Some("Brell"));
+        assert_eq!(name("OOC_Vega_2_Aremis").as_deref(), Some("Aremis"));
+        assert_eq!(name("vega2").as_deref(), Some("Aremis"));
+        assert_eq!(name("OOC_Vega_9_Nowhere"), None);
+    }
+
+    #[test]
+    fn an_area_is_a_place_or_what_places_lie_in() {
+        let cooked = cooked();
+        let kind = |n: u8| cooked.area_kind(&guid(n));
+        let new_corvo = PlaceName {
+            name: "New Corvo".into(),
+            parents: vec!["Aremis".into(), "Vega".into()],
+        };
+        assert_eq!(kind(3), Some(AreaKind::Place(new_corvo)));
+        for region in [1, 2, 5] {
+            assert_eq!(kind(region), Some(AreaKind::Region));
+        }
+        assert_eq!(kind(4), None, "a placeholder is no name");
+        assert_eq!(kind(7), None);
     }
 
     #[test]

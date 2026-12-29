@@ -16,7 +16,9 @@
 //! cleaned, with `resolved: false`. **Quantum destinations** mostly do not
 //! either: the log names the entity a route ends at (`Orison_LOC`), not a
 //! star-map record, and no cooked index joins the two. One that happens to
-//! be a record name resolves; the rest are cleaned.
+//! be a record name resolves, and so does a planet or moon; the rest are
+//! cleaned. One the log gave only as a number is not asked for here: the
+//! page reads the **areas** come into right after the arrival instead.
 //!
 //! **Memory** (CLAUDE.md "Memory"): the cooked data is reloaded from its
 //! snapshot at most (never parsed) and only when the query names something
@@ -30,6 +32,7 @@ use mod_session::names::{
     clean_contract, clean_destination, clean_item, clean_place, clean_shop, clean_vehicle,
     vehicle_base,
 };
+use svc_data::names::{AreaKind, PlaceName};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
@@ -97,9 +100,20 @@ impl DisplayName {
     }
 }
 
-/// Where an area is on the star map.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+/// What an area is. Neither a place nor a region: the game data does not
+/// know it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct AreaName {
+    pub place: Option<DisplayName>,
+    /// What places lie in (a planet, a system): it does not say at which.
+    pub region: bool,
+    /// `None`: not on the star map.
+    pub spot: Option<AreaSpot>,
+}
+
+/// Where an area is on the star map: a clinic is at its station.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct AreaSpot {
     /// The place, or the body it is on; `None`: open space.
     pub place: Option<String>,
     pub system: String,
@@ -112,8 +126,8 @@ pub struct SessionNames {
     /// cleaned name, and asking again after `data:changed` may do better.
     pub data_loaded: bool,
     pub places: BTreeMap<String, DisplayName>,
-    /// By the area's number; `None`: not on the map.
-    pub areas: BTreeMap<u32, Option<AreaName>>,
+    /// By the area's number.
+    pub areas: BTreeMap<u32, AreaName>,
     pub shops: BTreeMap<String, DisplayName>,
     pub vehicles: BTreeMap<String, DisplayName>,
     /// By item GUID.
@@ -126,6 +140,16 @@ pub struct SessionNames {
     pub item_classes: BTreeMap<String, DisplayName>,
 }
 
+impl From<PlaceName> for DisplayName {
+    fn from(place: PlaceName) -> Self {
+        Self {
+            name: place.name,
+            parents: place.parents,
+            resolved: true,
+        }
+    }
+}
+
 fn clean_place_name(internal: &str) -> DisplayName {
     let place = clean_place(internal);
     DisplayName {
@@ -135,22 +159,26 @@ fn clean_place_name(internal: &str) -> DisplayName {
     }
 }
 
-fn area_names(
-    areas: &[u32],
-    cooked: Option<&svc_data::CookedData>,
-) -> BTreeMap<u32, Option<AreaName>> {
-    let mut names: BTreeMap<u32, Option<AreaName>> = areas.iter().map(|a| (*a, None)).collect();
+fn area_names(areas: &[u32], cooked: Option<&svc_data::CookedData>) -> BTreeMap<u32, AreaName> {
+    let mut names: BTreeMap<u32, AreaName> =
+        (areas.iter().map(|a| (*a, AreaName::default()))).collect();
     let Some(cooked) = cooked.filter(|_| !areas.is_empty()) else {
         return names;
     };
     let (map, known) = (cooked.star_map(), cooked.areas());
     for (area, name) in &mut names {
-        *name = (known.get(area))
-            .and_then(|guid| cooked.star_spot(&map, guid))
-            .map(|spot| AreaName {
-                place: (spot.place).and_then(|id| map.name_of(&id).map(str::to_owned)),
-                system: spot.system,
-            });
+        let Some(guid) = known.get(area) else {
+            continue;
+        };
+        match cooked.area_kind(guid) {
+            Some(AreaKind::Place(place)) => name.place = Some(place.into()),
+            Some(AreaKind::Region) => name.region = true,
+            None => {}
+        }
+        name.spot = cooked.star_spot(&map, guid).map(|spot| AreaSpot {
+            place: (spot.place).and_then(|id| map.name_of(&id).map(str::to_owned)),
+            system: spot.system,
+        });
     }
     names
 }
@@ -173,11 +201,7 @@ pub(crate) fn resolve(
                 let name = places
                     .as_ref()
                     .and_then(|p| p.get(internal))
-                    .map(|p| DisplayName {
-                        name: p.name,
-                        parents: p.parents,
-                        resolved: true,
-                    })
+                    .map(DisplayName::from)
                     .unwrap_or_else(|| clean_place_name(internal));
                 (internal.clone(), name)
             })
@@ -242,12 +266,8 @@ pub(crate) fn resolve(
             .map(|internal| {
                 let name = places
                     .as_ref()
-                    .and_then(|p| p.get(internal))
-                    .map(|p| DisplayName {
-                        name: p.name,
-                        parents: p.parents,
-                        resolved: true,
-                    })
+                    .and_then(|p| p.body(internal))
+                    .map(DisplayName::from)
                     .unwrap_or_else(|| DisplayName::cleaned(clean_destination(internal)));
                 (internal.clone(), name)
             })
@@ -348,8 +368,9 @@ mod tests {
         assert_eq!(place.parents, ["Vega"]);
         assert!(!place.resolved);
         assert_eq!(names.places["RR_JP_VegaTarn"].name, "Vega Tarn jump point");
-        // An area's number says nothing by itself.
-        assert_eq!(names.areas[&3_490_636_373], None);
+        // An area's number says nothing by itself. It is answered all the
+        // same, so it is not asked again.
+        assert_eq!(names.areas[&3_490_636_373], AreaName::default());
         // The shop loses the place the session names beside it.
         assert_eq!(
             names.shops["SCShop_TinkersBench_NewCorvo-002"].name,

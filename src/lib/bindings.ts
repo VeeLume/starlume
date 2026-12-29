@@ -2402,13 +2402,18 @@ path: number[];
  */
 ship: number[] }
 /**
- * Where an area is on the star map.
+ * What an area is. Neither a place nor a region: the game data does not
+ * know it.
  */
-export type AreaName = { 
+export type AreaName = { place: DisplayName | null; 
 /**
- * The place, or the body it is on; `None`: open space.
+ * What places lie in (a planet, a system): it does not say at which.
  */
-place: string | null; system: string }
+region: boolean; 
+/**
+ * `None`: not on the star map.
+ */
+spot: AreaSpot | null }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -2423,6 +2428,14 @@ dist: string;
  * Lightest, most common and heaviest roll; `null` when not rollable.
  */
 mass: MassRangeView | null }
+/**
+ * Where an area is on the star map: a clinic is at its station.
+ */
+export type AreaSpot = { 
+/**
+ * The place, or the body it is on; `None`: open space.
+ */
+place: string | null; system: string }
 export type AreaView = { id: string; name: string; 
 /**
  * Named after the provider's record, not a place.
@@ -4162,6 +4175,13 @@ export type LogEventKind =
  * The player set a quantum destination on the star map.
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
+/**
+ * The client loaded a planet or moon: which entity it is on this
+ * server. Logged for every body of every system on joining a shard, and
+ * again as bodies load. The ids are the server's: another shard has
+ * others.
+ */
+{ type: "BodyLoaded"; entity: string; body: string } | 
 /**
  * The player came into another area: a system, a body, a station, an
  * outpost, a clinic. Logged on every change, without opening anything.
@@ -6336,9 +6356,9 @@ export type SessionNames = {
  */
 data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; 
 /**
- * By the area's number; `None`: not on the map.
+ * By the area's number.
  */
-areas: Partial<{ [key in number]: AreaName | null }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
+areas: Partial<{ [key in number]: AreaName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
 /**
  * By item GUID.
  */
