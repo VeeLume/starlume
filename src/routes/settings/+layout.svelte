@@ -7,7 +7,7 @@
   let { children } = $props();
 </script>
 
-<!-- The kit's bars, level with the sidebar's first row like every page's. -->
+<!-- The kit's bars, right under the window's title bar like every page's. -->
 <div class="edge">
   <Settings.Root categories={settingsCategories}>
     {@render children()}

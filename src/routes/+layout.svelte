@@ -2,6 +2,7 @@
   import "../app.css";
   import { onMount, onDestroy } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { commands } from "$lib/bindings";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { moduleRegistry } from "$lib/modules/registry";
@@ -12,13 +13,12 @@
   import { loadStatus, ensureChannel, refreshBuildsIfShown } from "$lib/state/data.svelte";
   import { listenForActivities, syncActivities } from "$lib/state/activities.svelte";
   import { prefetchCatalogs, invalidateCatalogs } from "$lib/state/catalog.svelte";
-  import { isTauri } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onboarding, maybeStartOnboarding } from "$lib/state/onboarding.svelte";
   import { maybeOpenGuide } from "$lib/state/guide.svelte";
   import { listenForNotifications, syncNotifications } from "$lib/state/notifications.svelte";
   import { loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
-  import { Notify, Shell, setKitContext, type NavGroup, type NavItem } from "@veelume/ui";
+  import { Notify, Shell, Tag, setKitContext, type NavGroup, type NavItem } from "@veelume/ui";
   import type { NavEntry } from "$lib/modules/types";
   import { itemCatalog } from "$lib/state/itemCatalog.svelte";
   import { House, Layers, Library, Map as MapIcon, Newspaper, PackageSearch, Settings, Sparkles, UserRound } from "lucide-svelte";
@@ -27,6 +27,7 @@
   import { checkForUpdates } from "$lib/updater";
   import { SHOW_UNRELEASED } from "$lib/unreleased";
   import { findContent } from "$lib/search/content";
+  import { appWindow, ownWindow, watchWindow, windowControls } from "$lib/state/window.svelte";
 
   let { children } = $props();
 
@@ -43,7 +44,7 @@
     formattingLocale: () => (typeof navigator !== "undefined" ? navigator.language : "en"),
     labels: { searchAllHint: () => "Find a ship, an item, a contract, a place or a page" },
     // Ctrl+F is ours in the app's window; in a browser it stays the browser's.
-    ownWindow: isTauri(),
+    ownWindow,
   });
 
   let unlistenAuth: UnlistenFn | undefined;
@@ -142,6 +143,13 @@
     { path: "/whats-new", label: "What's new", icon: Sparkles },
   ];
 
+  // The title bar names a page the sidebar does not.
+  const place = $derived(
+    page.url.pathname.startsWith("/settings")
+      ? "Settings"
+      : morePages.find((p) => p.path === page.url.pathname)?.label,
+  );
+
   // Account footer — RSI-primary identity (who you are in the game);
   // Discord is a secondary connector, surfaced on the Me page.
   const account = $derived.by(() => {
@@ -177,6 +185,10 @@
   const friendsOn = $derived(settingsStore.current?.enabled_modules.includes("friends") ?? false);
   $effect(() => {
     if (!bare && friendsOn) return watchScFriends();
+  });
+
+  $effect(() => {
+    if (!bare && ownWindow) return watchWindow();
   });
 
   onMount(() => {
@@ -250,7 +262,28 @@
 {#if bare}
   {@render children()}
 {:else}
-<Shell.Root groups={navGroups}>
+<!-- The bell, in the title bar or, in a browser, in the sidebar. -->
+{#snippet bell(side: "right" | "bottom")}
+  <div class="relative flex">
+    <Notify.Bell onclick={() => (centerOpen = !centerOpen)} />
+    <Notify.Center
+      open={centerOpen}
+      onclose={() => (centerOpen = false)}
+      {side}
+      align={side === "right" ? "start" : "end"}
+    />
+  </div>
+{/snippet}
+
+{#snippet titleBar()}
+  <Shell.WindowBar name={appWindow.name} {place} controls={windowControls}>
+    {#snippet mark()}<img class="brand-mark" src={brandMark} alt="" />{/snippet}
+    {#if appWindow.name !== "Starlume"}<Tag label={appWindow.name.replace("Starlume ", "")} class="shrink-0" />{/if}
+    {@render bell("bottom")}
+  </Shell.WindowBar>
+{/snippet}
+
+<Shell.Root groups={navGroups} bar={ownWindow ? titleBar : undefined}>
   <!-- The brand speaks the display face (Lekton), the rest the body face. -->
   <Shell.Rail>
     {#snippet header({ showLabels })}
@@ -267,13 +300,7 @@
         {:else}
           <img class="brand-mark-only" src={brandMark} alt="Starlume" />
         {/if}
-        <Notify.Bell onclick={() => (centerOpen = !centerOpen)} />
-        <Notify.Center
-          open={centerOpen}
-          onclose={() => (centerOpen = false)}
-          side="right"
-          align="start"
-        />
+        {@render bell("right")}
       </div>
     {/snippet}
     {#snippet footer({ showLabels })}
@@ -327,6 +354,12 @@
     display: flex;
     align-items: center;
     gap: 9px;
+  }
+  .brand-mark {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
   }
   .brand img,
   .brand-mark-only {

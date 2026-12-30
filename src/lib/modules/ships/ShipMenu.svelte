@@ -187,7 +187,7 @@
     display: grid;
     grid-template-columns: 250px 470px;
     gap: 6px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .makers,
   .hulls,
@@ -204,7 +204,7 @@
   }
   .flat {
     width: 726px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .fh,
   .hull.row {

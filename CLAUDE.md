@@ -145,8 +145,10 @@ one right answer (fix in kit, bump — never copy a kit part into the app), to
 app.css when it is Starlume idiom, scoped `<style>` only for page-specific
 layout.
 
-A section's pages stand in the sidebar (`NavEntry.pages`), which names the page, so no
-page shows its title. Every page starts with `PageBar`: one row for its views, its search
+The app draws its own title bar (`Shell.WindowBar`, `state/window.svelte.ts`, the layout
+menu in `snap.rs`): page name, Ctrl+K, bell, window buttons. In a browser there is none, and
+the sidebar has these. A section's pages stand in the sidebar (`NavEntry.pages`). The title
+bar names the page, so no page shows its title. Every page starts with `PageBar`: one row for its views, its search
 and what holds for all of it, gone when there is none of that, with the title in it for
 screen readers. What a section's pages share is in its `+layout.svelte` (`keepSearch`
 there keeps each page's search); a page puts its search into the layout's bar with

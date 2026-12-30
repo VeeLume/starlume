@@ -386,7 +386,7 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-height: min(420px, calc(100vh - 220px));
+    max-height: min(420px, calc(100vh - var(--window-bar) - 180px));
     overflow-y: auto;
   }
   hr {

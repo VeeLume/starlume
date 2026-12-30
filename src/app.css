@@ -30,7 +30,7 @@ main {
    * layout's content padding. Moves into kit surfaces per page. */
   padding: var(--content-top) var(--content-pad) var(--content-pad);
 }
-/* The bar stands at the window's edge, level with the sidebar's first row. */
+/* The bar stands right under the window's title bar. */
 main:has(.page-bar) {
   padding-top: 0;
 }

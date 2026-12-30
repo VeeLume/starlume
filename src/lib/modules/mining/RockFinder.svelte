@@ -320,7 +320,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: calc(100vh - 64px);
+    max-height: calc(100vh - var(--window-bar) - 64px);
     overflow: auto;
     padding-right: 4px;
     scrollbar-width: thin;
