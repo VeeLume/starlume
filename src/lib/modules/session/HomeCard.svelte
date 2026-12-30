@@ -97,7 +97,7 @@
     <header>
       {#if live}
         <p class="label">Session</p>
-        <Pill label="Running" tone="success" />
+        <Pill dot label="Running" tone="success" />
       {:else}
         <p class="label">Last session</p>
         {#if shown}

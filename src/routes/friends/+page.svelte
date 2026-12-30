@@ -4,7 +4,7 @@
   // Rust-side on its own timer (scfriends.rs).
   import { onMount } from "svelte";
   import { Bell, BellRing, RefreshCw } from "lucide-svelte";
-  import { SearchField, Button, createBrowseState } from "@veelume/ui";
+  import { SearchField, pageSearch, Button, createBrowseState } from "@veelume/ui";
   import type { ScFriend } from "$lib/bindings";
   import {
     refreshScFriends,
@@ -77,7 +77,7 @@
     {:else if view.friends.length === 0}
       <p class="dim">Your in-game friends list is empty.</p>
     {:else}
-      <SearchField class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
+      <SearchField {@attach pageSearch} class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
 
       <section>
         <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>

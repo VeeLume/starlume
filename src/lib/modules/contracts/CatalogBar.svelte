@@ -3,8 +3,8 @@
   // from the Contracts mock instead of the kit's search + filter panel:
   //
   //  - one field: typing offers factions, places, categories and blueprints;
-  //    a pick becomes a token in the field (UX board verdict: "one typed
-  //    field whose picks become filters"), × or Backspace removes it;
+  //    the arrow keys go through them, Enter takes one; a pick becomes a
+  //    token in the field (UX board verdict: "one typed field whose picks become filters"), × or Backspace removes it;
   //  - filter chips with the count each would leave (the surface's counts:
   //    search plus every other facet);
   //  - the sort.
@@ -14,7 +14,7 @@
   // Everything stays the surface's URL-backed browse state, so back and
   // forward walk the filters. A candidate for the kit once a second catalog
   // wants it (a pattern on 2+ pages goes to the kit).
-  import { Select, getSurfaceContext } from "@veelume/ui";
+  import { Select, getSurfaceContext, pageSearch } from "@veelume/ui";
   import { Search, X } from "lucide-svelte";
 
   type Browse = {
@@ -106,25 +106,42 @@
     return [...out.slice(0, 6), ...bps];
   });
 
+  /** Where the arrow keys or the pointer went; the first one is meant until then. */
+  let chosen = $state<string | null>(null);
+  const at = $derived(Math.max(0, offers.findIndex((o) => o.key === chosen)));
+  const shows = $derived(open && offers.length > 0);
+
   function pick(o: Offer) {
     o.pick();
     draft = "";
     open = false;
+    chosen = null;
     input?.focus();
   }
 
   function typed(text: string) {
     draft = text;
     open = true;
+    chosen = null;
     browse.set("q", text);
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Enter" && open && offers[0]) {
+    if (e.isComposing) return;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && offers.length) {
       e.preventDefault();
-      pick(offers[0]);
+      if (!open) {
+        open = true;
+        return;
+      }
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      chosen = offers[(at + step + offers.length) % offers.length].key;
+    } else if (e.key === "Enter" && shows) {
+      e.preventDefault();
+      pick(offers[at]);
     } else if (e.key === "Escape") {
       open = false;
+      chosen = null;
     } else if (e.key === "Backspace" && draft === "" && tokens.length) {
       browse.set(tokens[tokens.length - 1].id, "");
     }
@@ -177,11 +194,13 @@
       {/each}
       <input
         bind:this={input}
+        {@attach pageSearch}
         type="text"
         value={draft}
         placeholder={tokens.length ? `Search ${shown} missions` : "Search, or type a faction, place, category or blueprint"}
         aria-label="Search the catalog"
-        aria-expanded={open && offers.length > 0}
+        aria-expanded={shows}
+        aria-activedescendant={shows ? `contracts-offer-${at}` : undefined}
         aria-controls="contracts-offers"
         role="combobox"
         aria-autocomplete="list"
@@ -191,11 +210,11 @@
         onblur={() => setTimeout(() => (open = false), 120)}
       />
     </label>
-    {#if open && offers.length > 0}
+    {#if shows}
       <ul class="offers" id="contracts-offers" role="listbox">
-        {#each offers as o (o.key)}
-          <li role="option" aria-selected="false">
-            <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => pick(o)}>
+        {#each offers as o, i (o.key)}
+          <li id="contracts-offer-{i}" role="option" aria-selected={i === at} onpointermove={() => (chosen = o.key)}>
+            <button type="button" tabindex="-1" class:at={i === at} onmousedown={(e) => e.preventDefault()} onclick={() => pick(o)}>
               <span class="lbl">{o.label}</span>
               <span class="kind">{o.kind}</span>
               {#if o.count != null}<span class="n">{o.count}</span>{/if}
@@ -351,8 +370,7 @@
     font-size: 0.875rem;
     color: var(--text);
   }
-  .offers button:hover,
-  .offers li:first-child button {
+  .offers button.at {
     background: var(--accent-fill-faint);
   }
   .offers .lbl {

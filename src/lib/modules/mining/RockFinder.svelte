@@ -6,7 +6,7 @@
   // place's rock types. Every row carries the ship's class split (the class
   // table); the rock type card rolls a rock. The selection is the store's
   // session state, so a visit to the calculator keeps it.
-  import { SearchField, Segmented } from "@veelume/ui";
+  import { SearchField, pageSearch, Segmented } from "@veelume/ui";
   import type { ClassSharesView, LoadoutView, MiningCatalogView, PlaceNodeView } from "$lib/bindings";
   import { miningStore, miningUi, rollRock, useRolled } from "$lib/state/mining.svelte";
   import { namesOf, oreName, ownLasers, pickRequest, type Pick } from "./format";
@@ -230,7 +230,7 @@
         <PlaceTree {systems} selected={miningUi.place} score={placeScore} onselect={selectPlace} />
       {:else}
         <div class="search">
-          <SearchField placeholder="Find an ore" label="Find an ore" value={oreQuery} onsearch={(v) => (oreQuery = v)} />
+          <SearchField {@attach pageSearch} placeholder="Find an ore" label="Find an ore" value={oreQuery} onsearch={(v) => (oreQuery = v)} />
         </div>
         <div class="ores">
           {#if oreGood.size}<span class="oh"><span>Ore</span><span data-tip="Of the ore you'd find, how much sits in rocks your {ship ?? 'ship'} cracks easy or manageable">everyday</span></span>{/if}

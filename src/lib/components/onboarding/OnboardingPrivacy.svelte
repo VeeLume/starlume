@@ -66,7 +66,7 @@
           hint="Reads your public RSI profile once, so a handle rename keeps your data."
         >
           {#if verified}
-            <Pill label="Verified" tone="success" />
+            <Pill dot label="Verified" tone="success" />
           {:else}
             <Button variant="secondary" onclick={verify} disabled={offline || verifying}>
               {verifying ? "Verifying…" : "Verify"}

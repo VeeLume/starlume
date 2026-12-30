@@ -151,7 +151,7 @@
     />
   {/if}
   {#if own.length}
-    <Figures class="grid-cols-2!">
+    <Figures>
       {#each tiles as t (t.k)}<div data-tip={t.note}><Figure label={sentence(t.k)} value={String(t.v)} class={t.good ? "text-success" : ""} /></div>{/each}
     </Figures>
   {/if}

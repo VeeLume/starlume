@@ -94,7 +94,7 @@
       <span class="faint small">quality is per place</span>
     </div>
   {/if}
-  <Figures class="grid-cols-2!">
+  <Figures>
     <Figure label="Of rocks there" value={pct(rock.share)} />
     {#if rock.mass}
       <Figure label="Lightest" value="{kt(rock.mass.min)} t" />
@@ -129,7 +129,7 @@
     <p class="error">{error}</p>
   {:else if rolled}
     <div class="rolled" class:stale>
-      <Figures class="grid-cols-2!">
+      <Figures>
         <Figure label="Mass" value="{int(rolled.mass)} t" />
         <Figure label="SCU" value={String(rolled.scu.toFixed(1))} />
       </Figures>

@@ -298,10 +298,6 @@ html.overlay-window body {
   background: transparent;
 }
 
-a {
-  color: inherit;
-}
-
 h1 {
   margin: 0 0 6px;
   font-family: var(--font-display);
