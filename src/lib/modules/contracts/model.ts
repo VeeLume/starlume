@@ -86,33 +86,48 @@ export interface Ladder {
   /** Inclusive indices of the mission's window. */
   lo: number;
   hi: number;
+  /** The window's lower rank in words when the ladder does not have it:
+   *  `lo` is then no more than the bottom. */
+  unplaced: string | null;
 }
 
 export function ladderOf(req: RepRequirementView): Ladder | null {
   if (req.ladder.length === 0) return null;
   const ranks = req.ladder.map((r, i) => r.name ?? `Rank ${i}`);
   const at = (name: string | null, index: number | null, fallback: number) => {
-    const byName = name != null ? ranks.indexOf(name) : -1;
+    // A placeholder names many ranks, so it finds none.
+    const byName = realName(name) != null ? ranks.indexOf(name!) : -1;
     if (byName >= 0) return byName;
     if (index != null && index >= 0 && index < ranks.length) return index;
     return fallback;
   };
-  const lo = at(req.min_rank, req.min_rank_index, 0);
+  const from = at(req.min_rank, req.min_rank_index, -1);
+  const lo = Math.max(0, from);
+  const unplaced = from >= 0 || req.min_rank == null ? null : realName(req.min_rank) ? `From ${req.min_rank}` : "Rank not named";
   const hi = Math.max(lo, at(req.max_rank, req.max_rank_index, ranks.length - 1));
-  return { ranks, reps: req.ladder.map((r) => r.min_reputation), ids: req.ladder.map((r) => r.id), lo, hi };
+  return { ranks, reps: req.ladder.map((r) => r.min_reputation), ids: req.ladder.map((r) => r.id), lo, hi, unplaced };
 }
 
 /** A few factions' ranks have no names in the game. */
 export const namesRanks = (l: Ladder) => l.ranks.every((n) => realName(n));
 
+/** Your rank by name: on a ladder that names only some of its ranks, the
+ *  last named one you passed. */
+export const rankName = (l: Ladder, i: number) => l.ranks.slice(0, i + 1).map(realName).findLast(Boolean) ?? null;
+
+const repText = (n: number) => `${n.toLocaleString("en-US")} rep`;
+/** A window's ends, by rep where the rank has no name. */
+const fromText = (l: Ladder) => realName(l.ranks[l.lo]) ?? repText(l.reps[l.lo]);
+const toText = (l: Ladder) => realName(l.ranks[l.hi]) ?? repText(l.reps[l.hi + 1] ?? l.reps[l.hi]);
+
 /** The window in words: "From Jr. Contractor", "Neutral only". */
 export function windowText(l: Ladder): string {
-  if (!namesRanks(l)) return "Not named";
+  if (l.unplaced) return l.unplaced;
   const top = l.hi === l.ranks.length - 1;
   if (l.lo === 0 && top) return "Any rank";
-  if (l.lo === l.hi) return `${l.ranks[l.lo]} only`;
-  if (top) return `From ${l.ranks[l.lo]}`;
-  return l.lo === 0 ? `Up to ${l.ranks[l.hi]}` : `${l.ranks[l.lo]} to ${l.ranks[l.hi]}`;
+  if (l.lo === l.hi && realName(l.ranks[l.lo])) return `${l.ranks[l.lo]} only`;
+  if (top) return `From ${fromText(l)}`;
+  return l.lo === 0 ? `Up to ${toText(l)}` : `${fromText(l)} to ${toText(l)}`;
 }
 
 /**
@@ -453,8 +468,7 @@ export function reasonOf(row: MissionRow, v: MissionVersion, you: You): string {
     case "higher":
     case "outgrown":
       if (!ladder) return "";
-      if (!namesRanks(ladder)) return "This faction does not name its ranks";
-      return row.standing === "higher" ? `From ${ladder.ranks[ladder.lo]}` : `Up to ${ladder.ranks[ladder.hi]}`;
+      return row.standing === "higher" ? `From ${fromText(ladder)}` : `Up to ${toText(ladder)}`;
     case "closed": {
       const by = m.rep_required.find((r) => r.exclude && inWindow(r, you.rows));
       return `Closed by your ${by?.faction ?? "other"} standing`;

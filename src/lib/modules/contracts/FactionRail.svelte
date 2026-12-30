@@ -1,11 +1,11 @@
 <script lang="ts">
   // The factions: how many missions each has for you now, and where you are on
-  // its ladder. Those you have no rep with stand below. Its foot says how old the reading is, and reads again. Beside
+  // its ladder, which is empty where you have no rep yet. Its foot says how old the reading is, and reads again. Beside
   // the list in a wide window, in the head's menu in a narrow one.
   import { Button } from "@veelume/ui";
   import { refreshStanding, standingStore } from "$lib/state/standing.svelte";
   import { ago } from "$lib/modules/plans/model";
-  import { namesRanks, type FactionEntry, type MissionRow } from "./model";
+  import { namesRanks, rankName, type FactionEntry, type MissionRow } from "./model";
 
   let {
     rows,
@@ -29,19 +29,18 @@
     { id: "none", name: "No faction", n: count((r) => !r.faction && !r.event) },
     { id: "events", name: "Events", n: count((r) => r.event) },
   ]);
-  const mine = $derived(factions.filter((f) => f.score));
-  const rest = $derived(factions.filter((f) => !f.score));
+  /** Your rank, else your rep: a faction may ask for no rank at all. */
+  const rankText = (f: FactionEntry) => (f.ladder && rankName(f.ladder, f.you)) ?? (f.score ? `${fmt(f.score)} rep` : "No rep");
 </script>
 
 {#snippet entry(id: string, name: string, n: number, f?: FactionEntry)}
-  {@const ladder = f?.score && f.you >= 0 && f.ladder && namesRanks(f.ladder) ? f.ladder : null}
-  <button type="button" class="fac" class:two={!!ladder} class:on={picked === id} aria-pressed={picked === id} onclick={() => onpick(id)}>
+  <button type="button" class="fac" class:two={!!f} class:on={picked === id} aria-pressed={picked === id} onclick={() => onpick(id)}>
     <span class="line"><span class="name">{name}</span><span class="n" class:zero={!n}>{fmt(n)}</span></span>
-    {#if ladder && f}
+    {#if f}
       <span class="line">
-        <small>{ladder.ranks[f.you]}</small>
-        {#if ladder.ranks.length <= 9}
-          <span class="steps" aria-hidden="true">{#each ladder.ranks as _, i (i)}<i class:at={i <= f.you}></i>{/each}</span>
+        <small>{rankText(f)}</small>
+        {#if f.ladder && namesRanks(f.ladder) && f.ladder.ranks.length <= 9}
+          <span class="steps" aria-hidden="true">{#each f.ladder.ranks as _, i (i)}<i class:at={f.score && i <= f.you}></i>{/each}</span>
         {/if}
       </span>
     {/if}
@@ -51,13 +50,9 @@
 <nav class="rail" aria-label="Factions">
   <div class="scroll">
     {#each top as t (t.id)}{@render entry(t.id, t.name, t.n)}{/each}
-    {#if mine.length}
-      <p class="label"><span>Your factions</span><span>You can take</span></p>
-      {#each mine as f (f.name)}{@render entry(f.name, f.name, f.open, f)}{/each}
-    {/if}
-    {#if rest.length}
-      <p class="label"><span>{known ? "No rep yet" : "Factions"}</span>{#if !known}<span>Missions</span>{/if}</p>
-      {#each rest as f (f.name)}{@render entry(f.name, f.name, known ? f.open : f.missions, f)}{/each}
+    {#if factions.length}
+      <p class="label"><span>Factions</span><span>{known ? "You can take" : "Missions"}</span></p>
+      {#each factions as f (f.name)}{@render entry(f.name, f.name, known ? f.open : f.missions, known ? f : undefined)}{/each}
     {/if}
   </div>
   <div class="foot">
@@ -144,7 +139,11 @@
     border-radius: 1px;
     background: var(--muted);
   }
-  .steps i.at {
+  .on .steps i {
+    background: color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .steps i.at,
+  .on .steps i.at {
     background: var(--success);
   }
   .label {

@@ -20,6 +20,7 @@ import {
   poolDraw,
   rangeText,
   rankIndex,
+  rankName,
   reasonOf,
   rowFor,
   runsAll,
@@ -122,8 +123,13 @@ describe("the rank window", () => {
     expect(rangeText(req("Headhunters", "Contractor", null))).toBe("Contractor or higher");
   });
   it("does not print the placeholders of ranks without names", () => {
-    const l = ladderOf({ ...req("Ruto", null, null), ladder: [{ id: "a", name: "<= PLACEHOLDER =>", min_reputation: 0 }, { id: "b", name: "<= PLACEHOLDER =>", min_reputation: 10 }] })!;
-    expect(windowText(l)).toBe("Not named");
+    const ladder = ["Hated", "<= PLACEHOLDER =>", "Neutral", "<= PLACEHOLDER =>"].map((name, i) => ({ id: name + i, name, min_reputation: i * 10 - 20 }));
+    const at = (min: string | null, index: number | null = null) => ladderOf({ ...req("Ruto", min, null, index), ladder })!;
+    expect(windowText(at("<= PLACEHOLDER =>"))).toBe("Rank not named");
+    expect(windowText(at("Elite Contractor"))).toBe("From Elite Contractor");
+    expect(windowText(at(null, 3))).toBe("From 10 rep");
+    expect([0, 1, 3].map((i) => rankName(at(null), i))).toEqual(["Hated", "Hated", "Neutral"]);
+    expect(rankName(at(null), -1)).toBeNull();
   });
   it("has no ladder without a scope", () => {
     expect(ladderOf({ ...req("X", "Neutral", null), ladder: [] })).toBeNull();
