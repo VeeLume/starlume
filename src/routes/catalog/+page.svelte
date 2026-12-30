@@ -32,6 +32,7 @@
     type CatalogRow,
     type Shelf,
   } from "$lib/catalog/model";
+  import { whenAsked } from "$lib/search/open.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { itemCatalog, loadItemDetail } from "$lib/state/itemCatalog.svelte";
@@ -55,6 +56,7 @@
   });
 
   let sheetOpen = $state(!!browse.values.sel);
+  whenAsked((address) => (sheetOpen = address.has("sel")));
   let sheetWidth = $state<number | null>(400);
   /** How wide the rows are: a scrollbar takes its room from them only. */
   let shelfWidth = $state(0);

@@ -21,6 +21,7 @@
   import { foldSets, type CraftSet } from "$lib/modules/crafting/browse";
   import { CLASSES, WEIGHTS, canCraft, foldFamilies, shelfOf, shelfRank, type Family } from "$lib/modules/crafting/model";
   import { lookOf } from "$lib/modules/crafting/shelf";
+  import { whenAsked } from "$lib/search/open.svelte";
   import { blueprintsStore, loadOwnedBlueprints, refreshOwnedBlueprints } from "$lib/state/blueprints.svelte";
   import { getBlueprints, getManufacturers } from "$lib/state/catalog.svelte";
   import { craftingStore, listenForStockChanges, loadMarks, loadStock } from "$lib/state/crafting.svelte";
@@ -47,6 +48,7 @@
   // The recipe opens on a pick, closes with ✕ or Esc (frontend rule 7:
   // page-local, the pick itself is in the URL).
   let sheetOpen = $state(!!browse.values.sel);
+  whenAsked((address) => (sheetOpen = address.has("sel")));
   let sheetWidth = $state<number | null>(440);
 
   const channel = $derived(dataStore.channel);

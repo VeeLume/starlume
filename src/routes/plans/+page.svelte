@@ -26,6 +26,7 @@
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
   import { KIND_TEXT, KIND_TONE, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
+  import { whenAsked } from "$lib/search/open.svelte";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -68,6 +69,12 @@
   /** A link's plan (`?plan=` on the Active tab) opens as the focus. */
   const linked = asked !== "bookmarks" && asked !== "done" ? page.url.searchParams.get("plan") : null;
   let focus = $state<Focus | null>(linked ? { kind: "plan", plan: linked } : null);
+  whenAsked((address) => {
+    const [to, plan] = [address.get("tab"), address.get("plan")];
+    tab = to === "bookmarks" || to === "done" ? to : "active";
+    picked = plan;
+    if (plan && tab === "active") focus = { kind: "plan", plan };
+  });
   let adding = $state(false);
   /** The project a craft is being picked for. */
   let addingTo = $state<PlanBoard | null>(null);

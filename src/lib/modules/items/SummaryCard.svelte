@@ -17,7 +17,7 @@
 </script>
 
 {#if summary?.fetched_at}
-  <Figures class="grid-cols-2!">
+  <Figures>
     <Figure label="Items" value={String(summary.items.toLocaleString())} />
     <Figure label="Storage spots" value={String(summary.stashes.toLocaleString())} />
     <Figure label="Entitlements" value={String(summary.entitlements.toLocaleString())} />

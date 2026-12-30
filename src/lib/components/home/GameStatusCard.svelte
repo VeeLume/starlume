@@ -106,13 +106,14 @@
         </div>
         <div class="pills">
           {#if work}
-            <Pill label={activityLabel(work)} tone="primary" />
+            <Pill dot label={activityLabel(work)} tone="primary" />
           {:else if row.ready != null}
-            <Pill label={row.ready ? "Game data ready" : "Game data not prepared yet"} tone={row.ready ? "success" : "neutral"} />
+            <Pill dot label={row.ready ? "Game data ready" : "Game data not prepared yet"} tone={row.ready ? "success" : "neutral"} />
           {/if}
           <!-- The launcher knows of newer builds; the notes only of versions. -->
           {#if row.patch && !(row.patch === "current" && updateNeeded(row.key, row.label))}
             <Pill
+              dot
               label={patchText(row.patch)}
               tone={row.patch === "current" ? "success" : row.patch === "behind" ? "warning" : "neutral"}
             />
@@ -121,7 +122,7 @@
             {#if d.component}<d.component channelKey={row.key} />{/if}
           {/each}
           {#if updateNeeded(row.key, row.label)}
-            <Pill label="Update in launcher" tone="warning" tip="The launcher has a newer build for this channel" />
+            <Pill dot label="Update in launcher" tone="warning" tip="The launcher has a newer build for this channel" />
           {/if}
           {#if row.build}<span class="build">build {row.build}</span>{/if}
         </div>
@@ -135,7 +136,7 @@
     {#if launcherStore.status?.launcher_found || latest}
       <div class="footer">
         {#if launcherStore.status?.game_running}
-          <Pill label="Star Citizen is running" tone="success" />
+          <Pill dot label="Star Citizen is running" tone="success" />
         {:else if launcherStore.status?.launcher_found}
           <Button onclick={launch} title="Start the RSI launcher (or bring it forward), then press Play there">
             <Play size={14} /> Open launcher

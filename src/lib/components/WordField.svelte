@@ -35,7 +35,7 @@
   // or Tab takes the pick, Esc closes, Backspace on empty text drops the
   // last word (`onback`). Picks are the caller's: each row carries its own.
   import type { Component } from "svelte";
-  import { Popup } from "@veelume/ui";
+  import { Popup, pageSearch } from "@veelume/ui";
   import { X } from "lucide-svelte";
   import Chevron from "$lib/components/Chevron.svelte";
 
@@ -168,6 +168,7 @@
   <span class="anchor grow">
     <input
       bind:this={input}
+      {@attach pageSearch}
       class="text"
       type="search"
       value={q}

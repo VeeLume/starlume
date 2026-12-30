@@ -39,10 +39,10 @@
      runs; later visits render the cached one at once (frontend rule 2). -->
 {#if install}
   {#if !install.selected}
-    <Pill label="Text patching off" />
+    <Pill dot label="Text patching off" />
   {:else if work}
-    <Pill label={activityLabel(work)} tone="primary" />
+    <Pill dot label={activityLabel(work)} tone="primary" />
   {:else if pill}
-    <Pill label={pill.text} tone={pill.tone} />
+    <Pill dot label={pill.text} tone={pill.tone} />
   {/if}
 {/if}

@@ -3,7 +3,7 @@
   // other on the left, and the buttons on top leave one kind of thing on the
   // plan.
   import { untrack } from "svelte";
-  import { SearchField, Button, Loading } from "@veelume/ui";
+  import { SearchField, pageSearch, Button, Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import { KINDS, LOOK } from "$lib/maps/look";
   import { finds, mainFloor, spotsOf, storeys } from "$lib/maps/model";
@@ -91,6 +91,7 @@
 
 <div class="line">
   <SearchField
+    {@attach pageSearch}
     class="w-70 flex-none"
     value={v.q}
     onsearch={(q) => url.set("q", q)}

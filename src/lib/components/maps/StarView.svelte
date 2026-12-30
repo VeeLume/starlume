@@ -3,7 +3,7 @@
   // legend, and the panel that says where one is. Each layer is one of the
   // app's modules; one that is off or has nothing to show is not in the legend.
   import { onMount, untrack } from "svelte";
-  import { SearchField, Button, storedValue } from "@veelume/ui";
+  import { SearchField, pageSearch, Button, storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
   import { finds } from "$lib/maps/model";
   import { marksOf } from "$lib/maps/outside/model";
@@ -388,6 +388,7 @@
 <div class="line">
   <div class="find" bind:this={find} onfocusin={() => (looking = true)} onfocusout={(e) => (looking = !!find?.contains(e.relatedTarget as HTMLElement | null))}>
     <SearchField
+      {@attach pageSearch}
       class="w-70"
       value={v.q}
       onsearch={(q) => url.set("q", q)}

@@ -55,6 +55,7 @@
   import { addBlueprintPlan, addMissionPlan, plansStore } from "$lib/state/plans.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { getMissions } from "$lib/state/catalog.svelte";
+  import { whenAsked } from "$lib/search/open.svelte";
   import { blueprintsStore, loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
   import { loadStanding, standingStore } from "$lib/state/standing.svelte";
   import { loadRunMinutes, sessionStore } from "$lib/state/session.svelte";
@@ -558,6 +559,18 @@
     placesAll = false;
   }
 
+  /** A link from Plans or Ctrl+K names one mission (`?open=<id>&q=<title>`):
+   *  open it once, then drop the id, since expansion is page-local (rule 7). */
+  function openLinked() {
+    const linked = page.url.searchParams.get("open");
+    if (!linked) return;
+    openMission({ mission_id: linked, title: page.url.searchParams.get("q") });
+    const url = new URL(page.url);
+    url.searchParams.delete("open");
+    replaceState(url, page.state);
+  }
+  whenAsked(openLinked);
+
   function toggleRow(key: string) {
     expanded.toggle(key);
     shipsAll = {};
@@ -581,15 +594,7 @@
     void loadOwnedBlueprints();
     void loadStanding();
     void loadRunMinutes();
-    // A link from Plans names one mission (`?open=<id>&q=<title>`): open
-    // it once, then drop the id, since expansion is page-local (rule 7).
-    const linked = page.url.searchParams.get("open");
-    if (linked) {
-      openMission({ mission_id: linked, title: page.url.searchParams.get("q") });
-      const url = new URL(page.url);
-      url.searchParams.delete("open");
-      replaceState(url, page.state);
-    }
+    openLinked();
     void (async () => {
       const channel = await ensureChannel();
       ready = true;
