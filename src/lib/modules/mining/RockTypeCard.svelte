@@ -86,7 +86,7 @@
   }
 </script>
 
-<NowCard hue="var(--hue-sky)" chip="● ROCK TYPE" version={oreName(rock.name)} date={where}>
+<NowCard hue="var(--hue-sky)" chip="● Rock type" version={oreName(rock.name)} date={where}>
   {#if places.length > 1}
     <div class="row">
       <span class="label">Roll at</span>

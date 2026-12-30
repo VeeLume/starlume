@@ -90,7 +90,7 @@ pub struct AppSettings {
     /// Archive PTU / Tech Preview builds too. Default off: Live/Hotfix only.
     pub archive_test_channels: bool,
     /// The Home page layout: the cards the user arranged, in order, each
-    /// shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
+    /// with its size, shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
     /// `items:summary`). Empty = the default layout. Cards not listed — a
     /// module enabled later — follow the listed ones at their default
     /// visibility; listed ids no longer available are skipped, not dropped,
@@ -232,6 +232,10 @@ const GUIDE_BASELINE_VERSION: &str = "0.2.0";
 pub struct HomeCardPref {
     pub id: String,
     pub visible: bool,
+    /// Columns by rows on Home's grid (`2x1`). `None` = the card's usual size,
+    /// as in an arrangement from before cards had sizes.
+    #[serde(default)]
+    pub size: Option<String>,
 }
 
 fn default_true() -> bool {

@@ -13,10 +13,10 @@
 
   // The page's badge labels (status.ts) read in a table column under
   // "Text"; a pill stands alone, so it names its subject.
-  const PILLS: Record<string, { text: string; tone: Tone }> = {
+  const PILLS: Record<string, { text: string; tone: Tone; tip?: string }> = {
     "up-to-date": { text: "Text patched", tone: "success" },
     stale: { text: "Text re-patch pending", tone: "warning" },
-    foreign: { text: "Text patch paused, modified by another tool", tone: "warning" },
+    foreign: { text: "Text patch paused", tone: "warning", tip: "Another tool changed the game's text" },
     unpatched: { text: "Text not patched", tone: "neutral" },
   };
 
@@ -28,7 +28,7 @@
           (install.state === "stale" ? activityFor("data-load", channelKey) : undefined))
       : undefined,
   );
-  const pill = $derived(install ? (PILLS[install.state] ?? { text: `Text: ${install.state}`, tone: "neutral" as const }) : null);
+  const pill = $derived(install ? (PILLS[install.state] ?? { text: `Text: ${install.state}`, tone: "neutral" as const, tip: undefined }) : null);
 
   let stop: (() => void) | undefined;
   onMount(() => (stop = watchLangpatch()));
@@ -43,6 +43,6 @@
   {:else if work}
     <Pill dot label={activityLabel(work)} tone="primary" />
   {:else if pill}
-    <Pill dot label={pill.text} tone={pill.tone} />
+    <Pill dot label={pill.text} tone={pill.tone} tip={pill.tip} />
   {/if}
 {/if}

@@ -132,7 +132,7 @@
       </div>
       {#if on && m.unofficial?.length}
         <section class="consent">
-          <p class="label">Unofficial APIs</p>
+          <p class="card-title">Unofficial APIs</p>
           <p>{unofficialTerms([m.name])}</p>
           {#each m.unofficial as u (u.feature)}
             {@const f = info(u.feature)}
@@ -164,7 +164,7 @@
       {/if}
     </div>
     <aside class="side">
-      <p class="label">Needs</p>
+      <p class="card-title">Needs</p>
       <div class="req">
         {#if m.needsGame}
           {#if (scStore.status?.installs.length ?? 0) > 0}
@@ -238,7 +238,7 @@
 
 {#snippet header({ index: i, skip }: WizardHeaderProps)}
   <header class="top">
-    <p class="label">{title}</p>
+    <p class="card-title">{title}</p>
     <span class="grow"></span>
     {#if pages.length > 1}
       <div class="tabs-u" role="tablist">
@@ -303,7 +303,7 @@
     flex-wrap: wrap;
     padding: 14px 18px 0;
   }
-  .top .label {
+  .top .card-title {
     margin: 0;
   }
   .grow {
@@ -429,7 +429,7 @@
     border: 1px solid var(--border);
     background: var(--bg);
   }
-  .side .label {
+  .side .card-title {
     margin: 0;
   }
   .req {
@@ -490,11 +490,8 @@
     color: var(--text-faint);
   }
   .kind {
+    font: var(--font-caption);
     padding-top: 3px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
   .kind.new {
     color: var(--hue-teal);

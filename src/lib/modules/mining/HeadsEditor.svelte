@@ -182,15 +182,11 @@
     font-weight: var(--weight-semibold);
   }
   .fire {
+    font: var(--font-caption);
     display: inline-flex;
     align-items: center;
     gap: 6px;
     margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
   .fire + .rm {
     margin-left: 0;
@@ -310,12 +306,8 @@
     font-weight: var(--weight-medium);
   }
   .act {
+    font: var(--font-caption);
     margin-left: 6px;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--hue-rose);
   }
   .laser:hover,

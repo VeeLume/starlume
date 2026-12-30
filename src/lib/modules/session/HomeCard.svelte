@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import Self from "./HomeCard.svelte";
+  export { card };
+</script>
+
 <script lang="ts">
   // Session Log on Home, in the shape of the Game status hero beside it: the
   // ship you fly (or flew last) as the picture, one large figure, and the
@@ -9,7 +14,6 @@
   // before, so Home starts no fetch. Draws its own frame (frameless).
   import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
-  import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
   import GraphTip from "./GraphTip.svelte";
@@ -88,28 +92,19 @@
   const sourcesOff = $derived(
     sessionStore.state != null && !sessionStore.state.log_enabled && !sessionStore.state.telemetry_enabled,
   );
-  const href = $derived(live ? "/session?s=now" : "/session");
 </script>
+
+{#snippet card()}<Self />{/snippet}
 
 <section class="hero" class:live={!!live}>
   {#if ship?.picture}<img src={ship.picture} alt="" />{/if}
   <div class="body">
-    <header>
-      {#if live}
-        <p class="label">Session</p>
-        <Pill dot label="Running" tone="success" />
-      {:else}
-        <p class="label">Last session</p>
-        {#if shown}
-          <span class="when" data-tip={dayTime(shown.started_at)}>{daysAgo(shown.started_at, now)}</span>
-        {/if}
-      {/if}
-      <a class="open" {href}>Open <ArrowRight size={13} /></a>
-    </header>
-
     {#if shown}
       <a class="lead" href={live ? "/session?s=now" : `/session?s=${encodeURIComponent(shown.id)}`}>
-        <span class="fig">{duration(played(shown, now))}</span>
+        <span class="top">
+          <span class="fig">{duration(played(shown, now))}</span>
+          {#if live}<Pill dot label="Running" tone="success" />{/if}
+        </span>
         <span class="name">
           {#if live && st}
             {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.name === null || st.where.leftAt != null
@@ -119,6 +114,9 @@
             {ship?.name ?? ""}
           {/if}
         </span>
+        {#if !live}
+          <span class="when" data-tip={dayTime(shown.started_at)}>Last session, {daysAgo(shown.started_at, now)}</span>
+        {/if}
       </a>
       {#if live}
         <!-- Always there: a mission coming or going moves nothing. -->
@@ -209,35 +207,20 @@
     gap: 8px;
     padding: 14px 16px 0;
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 24px;
-  }
-  .label,
   .mission {
     margin: 0;
-  }
-  .open {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    padding: 2px 8px;
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--bg-sunk) 62%, transparent);
-    font-size: var(--text-small);
-    color: var(--primary-text);
-    text-decoration: none;
   }
   .lead {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    margin-top: 12px;
     text-decoration: none;
     text-shadow: 0 1px 8px var(--bg-sunk);
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .fig {
     font-family: var(--font-display);

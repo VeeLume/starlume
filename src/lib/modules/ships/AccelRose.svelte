@@ -93,10 +93,8 @@
     font-size: 0.82rem;
   }
   .h {
-    font: 10px var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .r,
   .v {

@@ -54,18 +54,18 @@
   <div class="panel graphs">
     {#if s.flight}
       <section aria-label="Flight">
-        <h3 class="label">Flight</h3>
+        <h3 class="card-title">Flight</h3>
         <AccelRose normal={s.flight.acceleration} boosted={s.flight.accelerationBoosted} />
       </section>
     {/if}
     {#if s.quantum}
       <section aria-label="Quantum travel">
-        <h3 class="label">Quantum travel</h3>
+        <h3 class="card-title">Quantum travel</h3>
         <QtChart drive={s.quantum} />
       </section>
     {/if}
     <section aria-label="Where to get it">
-      <h3 class="label">Where to get it</h3>
+      <h3 class="card-title">Where to get it</h3>
       <ShipPrices prices={shipsPrices.of(page.ship)} />
     </section>
   </div>

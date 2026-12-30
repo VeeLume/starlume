@@ -33,20 +33,20 @@
   <div class="done">
     <div class="sum">
       <div>
-        <p class="label">In the sidebar</p>
+        <p class="card-title">In the sidebar</p>
         {#each nav as n (n.label)}
           <span class="nav"><Icon icon={n.icon} />{n.label}</span>
         {/each}
       </div>
       <div>
-        <p class="label">Online</p>
+        <p class="card-title">Online</p>
         <ul>
           <li>{settings.online_enabled ? "Online features on" : "Offline"}</li>
           {#each allowed as a (a)}<li>{a}</li>{:else}<li>No unofficial APIs</li>{/each}
         </ul>
       </div>
       <div>
-        <p class="label">Background</p>
+        <p class="card-title">Background</p>
         <ul>
           <li>{settings.autostart ? "Starts with Windows" : "Starts when you open it"}</li>
           <li>{settings.close_to_tray ? "Closes to the tray" : "Closing quits"}</li>
@@ -83,7 +83,7 @@
     border-radius: var(--radius-lg);
     border: 1px solid var(--border);
   }
-  .sum .label {
+  .sum .card-title {
     margin: 0;
   }
   .nav {

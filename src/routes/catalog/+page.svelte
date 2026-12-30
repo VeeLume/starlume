@@ -356,13 +356,10 @@
   }
   /* The list steps grouped rows in by 12px. */
   .work :global(.cat-grid.cols) {
+    font: var(--font-caption);
     box-sizing: border-box;
     padding-left: 22px;
     height: 30px;
-    font-family: var(--font-display);
-    font-size: 0.7rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     white-space: nowrap;
     color: var(--text-dim);
   }
@@ -384,8 +381,6 @@
     font-family: var(--font-body);
     font-size: inherit;
     font-weight: var(--weight-semibold);
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-strong);
   }
   .nothing {

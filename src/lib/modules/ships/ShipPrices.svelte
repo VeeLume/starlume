@@ -62,12 +62,9 @@
     min-width: 0;
   }
   h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 0 0 4px;
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
   }
   table {
     width: 100%;

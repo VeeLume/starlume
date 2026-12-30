@@ -67,7 +67,7 @@
 
 <div class="sample">
   <div class="head">
-    <span class="label">Preview</span>
+    <span class="card-title">Preview</span>
     {#if sample && sample.length > 0}
       <span class="count">{(index % sample.length) + 1} / {sample.length}</span>
       <Button variant="ghost" size="icon" title="Previous mission" disabled={sample.length < 2} onclick={() => step(-1)}>
@@ -137,13 +137,8 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .label {
+  .card-title {
     flex: 1;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
   .count {
     font-size: var(--text-small);

@@ -153,14 +153,11 @@
     background: var(--accent-fill-faint);
   }
   .row.head {
+    font: var(--font-caption);
     padding-top: 2px;
     padding-bottom: 2px;
     cursor: default;
-    font-family: var(--font-mono);
-    font-size: 0.56rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .name {
     display: flex;

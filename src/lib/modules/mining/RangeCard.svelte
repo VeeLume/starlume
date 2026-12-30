@@ -75,7 +75,7 @@
 {#if range}
   <NowCard
     hue="var(--hue-teal)"
-    chip="◇ RANGE"
+    chip="◇ Range"
     version={set ? `At ${m(d)}` : `Within ${m(full)}`}
     name={share >= 0.995 ? "full power" : `${Math.round(share * 100)}% power`}
   >
@@ -154,15 +154,13 @@
     padding-top: 18px;
   }
   .cap {
+    font: var(--font-caption);
     flex: none;
     width: 34px;
     height: 30px;
     display: grid;
     place-items: center;
     border-radius: 5px 0 0 5px;
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: color-mix(in srgb, var(--hue-sand) 80%, var(--text));
     background: color-mix(in srgb, var(--hue-sand) 25%, transparent);
   }

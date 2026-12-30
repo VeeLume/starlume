@@ -158,9 +158,7 @@
     gap: 5px;
   }
   .note {
-    font: 600 0.62rem var(--font-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     padding: 1px 7px;
     border-radius: var(--radius-pill);
     color: var(--text-strong);

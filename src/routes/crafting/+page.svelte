@@ -469,9 +469,6 @@
   }
   .shelf h2 {
     margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.12rem;
-    font-weight: var(--weight-bold);
     color: var(--text-strong);
   }
   .count {
@@ -481,13 +478,10 @@
     color: var(--text-faint);
   }
   .sub {
+    font: var(--font-caption);
     display: flex;
     align-items: baseline;
     margin: 8px 6px 6px;
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
     color: var(--text-dim);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
 </style>

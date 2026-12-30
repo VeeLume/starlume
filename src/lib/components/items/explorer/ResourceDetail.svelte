@@ -95,13 +95,9 @@
     color: var(--text-dim);
   }
   h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 14px 0 6px;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: 400;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--text-faint);
   }
   .totals {
     display: flex;

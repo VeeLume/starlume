@@ -41,12 +41,9 @@
     max-width: none;
   }
   .label {
+    font: var(--font-caption);
     display: block;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    color: var(--text-dim);
     margin-bottom: 4px;
   }
   p {

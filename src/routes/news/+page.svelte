@@ -104,11 +104,9 @@
     min-width: 0;
   }
   h2 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 8px 0 10px;
-    font-size: 0.75rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
   @container (width < 820px) {
     .columns {

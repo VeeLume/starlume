@@ -602,12 +602,8 @@
     color: color-mix(in srgb, var(--hue) 85%, var(--text-strong));
   }
   header b {
+    font: var(--font-title);
     flex: 1;
-    font-family: var(--font-display);
-    font-size: 0.78rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     color: color-mix(in srgb, var(--hue) 35%, var(--text-dim));
   }
   /* Brightness ladder: a panel's one bright thing is its header figure;
@@ -666,9 +662,7 @@
     border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   }
   .grp b {
-    font: var(--weight-bold) 0.7rem var(--font-display);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
+    font: var(--font-caption);
     color: color-mix(in srgb, var(--hue) 45%, var(--text-dim));
   }
   .grp span {

@@ -92,7 +92,7 @@
 
 <section class="mfd" aria-label="Power management">
   <div class="mfd-h">
-    <h2 class="label">Power</h2>
+    <h2 class="card-title">Power</h2>
     <span class="grow"></span>
     <b class:over={free < 0}>{free}</b><span class="of">/ {power.supply} pips free</span>
   </div>
@@ -205,7 +205,7 @@
     align-items: baseline;
     gap: 8px;
   }
-  .mfd-h .label {
+  .mfd-h .card-title {
     margin: 0;
   }
   .mfd-h b {
@@ -241,10 +241,8 @@
   }
   .sig small,
   .cap {
-    font: 0.66rem var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   /* The whole row, ending under CS: a narrow panel has no room for it in
    * the CS cell alone. */
@@ -260,8 +258,6 @@
   .sig .split small {
     margin-right: 4px;
     font: 0.7rem var(--font-sans);
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-faint);
   }
   .rs {

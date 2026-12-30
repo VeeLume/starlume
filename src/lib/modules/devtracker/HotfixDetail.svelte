@@ -14,9 +14,6 @@
 
   let { channelKey }: InstallStatusProps = $props();
 
-  /** Lines shown before "and N more". */
-  const MAX_ITEMS = 4;
-
   const install = $derived(scStore.status?.installs.find((i) => i.channel.toLowerCase() === channelKey));
   const build = $derived(install ? installChangelist(install.version) : null);
   const entry = $derived(hotfixFor(devtrackerStore.overview?.hotfix ?? null, build));
@@ -32,15 +29,12 @@
       <span class="title">What hotfix {build} changed</span>
       {#if entry.date}<span class="date">{shortDate(entry.date)}</span>{/if}
       <button type="button" class="link" onclick={() => void openHotfixCentral()}>
-        Hotfix Central <ExternalLink size={12} />
+        All {entry.items.length} on Hotfix Central <ExternalLink size={12} />
       </button>
     </div>
     <ul>
-      {#each entry.items.slice(0, MAX_ITEMS) as item, i (i)}<li>{item}</li>{/each}
+      {#each entry.items as item, i (i)}<li data-tip={item}>{item}</li>{/each}
     </ul>
-    {#if entry.items.length > MAX_ITEMS}
-      <div class="more">and {entry.items.length - MAX_ITEMS} more on Hotfix Central</div>
-    {/if}
   </div>
 {/if}
 
@@ -49,6 +43,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-height: 0;
     padding: 8px 12px;
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--hue-hotfix) 7%, color-mix(in srgb, var(--bg-sunk) 75%, transparent));
@@ -81,18 +76,29 @@
   .link:hover {
     text-decoration: underline;
   }
+  /* As many lines as there is room for, and only whole ones: the rest wraps
+     into a second column, out of sight. */
   ul {
+    display: flex;
+    flex-flow: column wrap;
+    min-height: 0;
+    overflow: hidden;
     margin: 0;
-    padding-left: 18px;
-    list-style: disc;
-    font-size: 0.9rem;
+    padding: 0;
+    list-style: none;
     color: var(--text-dim);
   }
-  li + li {
-    margin-top: 2px;
+  li {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.5;
   }
-  .more {
-    font-size: var(--text-small);
-    color: var(--text-faint);
+  /* Not room for the heading and one line. */
+  @container (height < 72px) {
+    .hotfix {
+      display: none;
+    }
   }
 </style>

@@ -5,7 +5,7 @@
 
 import { Radio } from "lucide-svelte";
 import type { ModuleDescriptor } from "../types";
-import PulseCard from "./PulseCard.svelte";
+import { card as pulse } from "./PulseCard.svelte";
 import CycleNow from "./CycleNow.svelte";
 import HotfixDetail from "./HotfixDetail.svelte";
 import Setup from "./Setup.svelte";
@@ -39,18 +39,7 @@ export const devtrackerModule: ModuleDescriptor = {
       ],
     },
   ],
-  homeCards: [
-    {
-      id: "pulse",
-      title: "Dev Tracker",
-      component: PulseCard,
-      href: "/devtracker",
-      badge: () => {
-        const n = devtrackerStore.overview?.unread ?? 0;
-        return n ? `${n} new` : null;
-      },
-    },
-  ],
+  homeCards: [{ id: "pulse", title: "Dev Tracker", content: pulse, sizes: ["1x2", "2x2", "1x3", "2x3"] }],
   patchNotes: [{ id: "ptu", component: CycleNow }],
   installStatus: { label: "Hotfix", detail: HotfixDetail },
 };

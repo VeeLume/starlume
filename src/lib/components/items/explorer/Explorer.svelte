@@ -396,10 +396,6 @@
   }
   h2 {
     margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.15rem;
-    font-weight: var(--weight-bold);
-    line-height: 1.3;
     color: var(--text-strong);
   }
   .summary {

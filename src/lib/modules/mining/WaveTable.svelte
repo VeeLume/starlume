@@ -60,7 +60,7 @@
 </script>
 
 <div class="waves">
-  <p class="label">What one wave does{whose}</p>
+  <p class="card-title">What one wave does{whose}</p>
   <p class="sub">
     How far one wave throws the charge{total ? ", each operator's share in their colour" : ""}. At Keep at the drain
     and the waves even out, so the charge stays put; green stays inside the window, amber jumps out of it.{#if total}
@@ -110,7 +110,7 @@
     gap: 8px;
     min-width: 0;
   }
-  .label {
+  .card-title {
     margin: 0;
   }
   .sub {
@@ -149,13 +149,11 @@
     grid-template-columns: 150px 64px minmax(0, 1fr) 40px;
   }
   .row.h {
+    font: var(--font-caption);
     grid-template-rows: auto;
     padding-top: 0;
     border-top: 0;
-    font-size: 0.64rem;
-    letter-spacing: 0.08em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .wcol {
     position: relative;
@@ -212,10 +210,8 @@
     background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .k {
-    font-size: 0.66rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: 0.06em;
+    font: var(--font-caption);
+    color: var(--text-dim);
     white-space: nowrap;
   }
   .bar {

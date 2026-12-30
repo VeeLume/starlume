@@ -27,7 +27,7 @@
 </script>
 
 <section class="found" class:none={installs.length === 0} style:--hue={installs[0] ? channelHue(installs[0].channel) : undefined}>
-  <p class="label">Found on this PC</p>
+  <p class="card-title">Found on this PC</p>
   {#if !scStore.loaded}
     <p class="dim">Looking for Star Citizen…</p>
   {:else if installs.length === 0}
@@ -89,7 +89,7 @@
   .found.none {
     --hue: var(--text-faint);
   }
-  .found > .label {
+  .found > .card-title {
     margin: 0;
   }
   .line {

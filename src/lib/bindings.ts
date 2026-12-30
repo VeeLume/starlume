@@ -2248,7 +2248,7 @@ archive_all_builds: boolean;
 archive_test_channels: boolean; 
 /**
  * The Home page layout: the cards the user arranged, in order, each
- * shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
+ * with its size, shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
  * `items:summary`). Empty = the default layout. Cards not listed — a
  * module enabled later — follow the listed ones at their default
  * visibility; listed ids no longer available are skipped, not dropped,
@@ -3815,7 +3815,12 @@ export type HolderView = { geid: string; name: string; item_type: string }
 /**
  * One card's place on Home (see [`AppSettings::home_cards`]).
  */
-export type HomeCardPref = { id: string; visible: boolean }
+export type HomeCardPref = { id: string; visible: boolean; 
+/**
+ * Columns by rows on Home's grid (`2x1`). `None` = the card's usual size,
+ * as in an arrangement from before cards had sizes.
+ */
+size?: string | null }
 export type HotfixEntryView = { 
 /**
  * ISO date (`2026-10-13`).

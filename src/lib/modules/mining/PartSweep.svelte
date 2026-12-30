@@ -286,14 +286,11 @@
     transition: width 0.3s;
   }
   .gh {
+    font: var(--font-caption);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 6px 0 0;
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     color: var(--text-dim);
   }
   .gh small {

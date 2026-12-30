@@ -83,7 +83,7 @@
       <p class="dim">Your in-game friends list is empty.</p>
     {:else}
       <section>
-        <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
+        <h2 class="card-title">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
         {#if on.length}
           <ul class="tiles">
             {#each on as f (f.account_id)}
@@ -106,7 +106,7 @@
 
       {#if off.length}
         <section>
-          <h2 class="label">Offline <span class="n">{off.length}</span></h2>
+          <h2 class="card-title">Offline <span class="n">{off.length}</span></h2>
           <ul class="rows">
             {#each off as f (f.account_id)}
               <li>
@@ -150,7 +150,6 @@
   .n {
     margin-left: 4px;
     font-family: var(--font-mono);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   ul {

@@ -46,11 +46,8 @@
     color: var(--text-strong);
   }
   .t {
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--text-dim);
+    font: var(--font-title);
+    color: var(--text-strong);
     white-space: nowrap;
   }
   .path {

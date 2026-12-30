@@ -78,7 +78,7 @@
 
     {#if users.length > 0}
       <section class="consent">
-        <p class="label">Unofficial APIs</p>
+        <p class="card-title">Unofficial APIs</p>
         <p>{unofficialTerms(users.map((m) => m.name))}</p>
         {#each users as m (m.id)}
           <div class="group">

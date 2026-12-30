@@ -5,7 +5,7 @@
 import { Package } from "lucide-svelte";
 import { itemsStore } from "$lib/state/items.svelte";
 import type { ModuleDescriptor } from "../types";
-import SummaryCard from "./SummaryCard.svelte";
+import { card as summary } from "./SummaryCard.svelte";
 
 export const itemsModule: ModuleDescriptor = {
   id: "items",
@@ -34,5 +34,5 @@ export const itemsModule: ModuleDescriptor = {
       ],
     },
   ],
-  homeCards: [{ id: "summary", title: "My Items", component: SummaryCard, href: "/items" }],
+  homeCards: [{ id: "summary", title: "My Items", content: summary, sizes: ["1x1", "2x1", "1x2"] }],
 };

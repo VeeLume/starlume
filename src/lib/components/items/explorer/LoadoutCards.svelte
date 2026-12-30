@@ -167,20 +167,15 @@
     margin-bottom: 14px;
   }
   h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 0 0 6px;
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    font-weight: 400;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--text-dim);
   }
   h4 .num {
     color: var(--text-faint);
-    letter-spacing: 0;
   }
   .hp {
     break-inside: avoid;
