@@ -122,6 +122,12 @@ keep the app from refetching and re-spinning). Code comments cite them by name.
 7. **URL-backed browse** (the kit's `createBrowseState`): search, facets, sort
    live in the URL. Expansion is page-local (`createExpansion`), never the URL.
 
+**Search.** Ctrl+K finds content through `src/lib/search/content.ts`: a module with
+things to look up adds its kind there, gated by its own toggle, reading local data
+only. A result opens through `openAsked`, and a page that keeps the picked thing or
+an open pane in local state follows it with `whenAsked`. A page's search field
+takes the kit's `pageSearch`, so Ctrl+F lands in it.
+
 **Styling.** The colours are the kit's: `src/theme.css` is written by its
 `veelume-theme` (the command stands in its head; run it again, never edit the
 file). `src/app.css` gives them Starlume's names and adds what only Starlume

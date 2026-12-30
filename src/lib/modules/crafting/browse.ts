@@ -4,7 +4,7 @@
 // colourways on demand, everything else as one row per item. Pure.
 
 import type { BlueprintRowView } from "$lib/bindings";
-import { WEIGHTS, type Family } from "./model";
+import { WEIGHTS, foldFamilies, shelfOf, type Family } from "./model";
 
 // ── Armour sets ─────────────────────────────────────────────────────────────
 
@@ -82,6 +82,31 @@ export function foldSets(armour: Family[]): CraftSet[] {
       };
     })
     .sort((a, b) => WEIGHTS.indexOf(a.weight) - WEIGHTS.indexOf(b.weight) || a.name.localeCompare(b.name));
+}
+
+/** The page's rows as a search elsewhere needs them: what `?sel=` opens, by
+ *  the names of all that is in it. */
+export function recipesOf(rows: BlueprintRowView[]): { key: string; title: string; kind: string; names: string }[] {
+  const families = foldFamilies(rows).map(
+    (variants): Family => ({
+      key: variants[0].family,
+      title: variants[0].familyName,
+      shelf: shelfOf(variants[0]),
+      maker: "",
+      variants,
+      ownedCount: 0,
+      planned: false,
+      bookmarked: false,
+      craftable: false,
+    }),
+  );
+  const names = (list: Family[]) => list.flatMap((f) => [f.title, ...f.variants.map((v) => v.name)]).join("\n");
+  return [
+    ...foldSets(families.filter((f) => f.shelf.top === "Armour")).map((s) => ({ key: s.key, title: s.name, kind: "Armour set", names: names(s.families) })),
+    ...families
+      .filter((f) => f.shelf.top !== "Armour")
+      .map((f) => ({ key: f.key, title: f.title, kind: f.shelf.kind || f.shelf.main, names: names([f]) })),
+  ];
 }
 
 /** A set's colourways × pieces: "Base" first, then by name; a cell is null

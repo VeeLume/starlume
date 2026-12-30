@@ -12,6 +12,7 @@
   import { loadStatus, ensureChannel, refreshBuildsIfShown } from "$lib/state/data.svelte";
   import { listenForActivities, syncActivities } from "$lib/state/activities.svelte";
   import { prefetchCatalogs, invalidateCatalogs } from "$lib/state/catalog.svelte";
+  import { isTauri } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onboarding, maybeStartOnboarding } from "$lib/state/onboarding.svelte";
   import { maybeOpenGuide } from "$lib/state/guide.svelte";
@@ -20,11 +21,12 @@
   import { Notify, Shell, setKitContext, type NavGroup, type NavItem } from "@veelume/ui";
   import type { NavEntry } from "$lib/modules/types";
   import { itemCatalog } from "$lib/state/itemCatalog.svelte";
-  import { House, Layers, Library, Map as MapIcon, Newspaper, PackageSearch, Settings } from "lucide-svelte";
+  import { House, Layers, Library, Map as MapIcon, Newspaper, PackageSearch, Settings, Sparkles, UserRound } from "lucide-svelte";
   import brandMark from "../../src-tauri/icons/source/icon-small.svg?url";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import { checkForUpdates } from "$lib/updater";
   import { SHOW_UNRELEASED } from "$lib/unreleased";
+  import { findContent } from "$lib/search/content";
 
   let { children } = $props();
 
@@ -39,6 +41,9 @@
   setKitContext({
     messageLocale: () => "en",
     formattingLocale: () => (typeof navigator !== "undefined" ? navigator.language : "en"),
+    labels: { searchAllHint: () => "Find a ship, an item, a contract, a place or a page" },
+    // Ctrl+F is ours in the app's window; in a browser it stays the browser's.
+    ownWindow: isTauri(),
   });
 
   let unlistenAuth: UnlistenFn | undefined;
@@ -130,6 +135,12 @@
       .filter((items) => items.length > 0)
       .map((items) => ({ items })),
   );
+
+  // Pages the sidebar does not name, for Ctrl+K.
+  const morePages: NavItem[] = [
+    { path: "/me", label: "Me", icon: UserRound },
+    { path: "/whats-new", label: "What's new", icon: Sparkles },
+  ];
 
   // Account footer — RSI-primary identity (who you are in the game);
   // Discord is a secondary connector, surfaced on the Me page.
@@ -300,6 +311,8 @@
   <Shell.Content>
     {@render children()}
   </Shell.Content>
+  <!-- Ctrl+K: the sidebar's pages by themselves, and these. -->
+  <Shell.Palette records={findContent} pages={morePages} />
 </Shell.Root>
 
 <Notify.Toasts />

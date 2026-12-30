@@ -8,9 +8,10 @@
   // hull; any search or filter shows only the matches. Your ships come from
   // the inventory My Items last read (no fetch here); "new" counts from the
   // first build Starlume saw; prices are UEX's and the pledge store's.
-  import { Select, createBrowseState, type SelectOption } from "@veelume/ui";
+  import { Select, createBrowseState, pageSearch, type SelectOption } from "@veelume/ui";
   import { Search } from "lucide-svelte";
   import type { ShipRowView, ShipsHomeView } from "$lib/bindings";
+  import { holds } from "$lib/search/match";
   import { shipsMarket } from "$lib/state/ships.svelte";
   import { byGroup, groupOf } from "./group";
   import ShipTile from "./ShipTile.svelte";
@@ -96,7 +97,7 @@
         (!maker || groupOf(s) === maker) &&
         (!pad || shipsMarket.of(s.guid)?.pad === pad) &&
         (!crew || crew[2](s.seats.crew)) &&
-        (!q || `${s.name} ${s.role ?? ""} ${s.career ?? ""} ${s.manufacturer ?? ""}`.toLowerCase().includes(q)),
+        (!q || holds(`${s.name} ${s.role ?? ""} ${s.career ?? ""} ${s.manufacturer ?? ""}`, q)),
     );
     const byName = (a: ShipRowView, b: ShipRowView) => a.name.localeCompare(b.name);
     /** Cheapest first; a ship without the price goes last. */
@@ -137,6 +138,7 @@
     <label class="find">
       <Search size={15} />
       <input
+        {@attach pageSearch}
         value={browse.values.q}
         oninput={(e) => browse.set("q", e.currentTarget.value)}
         placeholder="Find a ship by name, role or maker"
