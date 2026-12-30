@@ -27,7 +27,18 @@ export const devtrackerModule: ModuleDescriptor = {
     lead: "What should reach you while Starlume is in the tray.",
     component: Setup,
   },
-  nav: [{ href: "/devtracker", label: "Dev Tracker", icon: Radio, section: "news" }],
+  nav: [
+    {
+      href: "/devtracker",
+      label: "Dev Tracker",
+      icon: Radio,
+      section: "news",
+      pages: [
+        { path: "/devtracker", label: "Feed", badge: () => devtrackerStore.overview?.unread },
+        { path: "/devtracker/filters", label: "Filters and follows" },
+      ],
+    },
+  ],
   homeCards: [
     {
       id: "pulse",

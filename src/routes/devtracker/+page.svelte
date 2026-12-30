@@ -1,11 +1,12 @@
 <script lang="ts">
   // Dev Tracker — CIG staff posts from Spectrum, chat included, filtered by
-  // content. Two views: the feed, and the filter settings (notifications,
-  // follow list) — the module's settings live on its page, not in Settings.
+  // content. What reaches you and whom it follows is a page of its own.
   // Its patch-note threads go to the News page instead (an app page,
   // decision 2026-10-15). Renders the cached feed at once; the poll runs
   // Rust-side.
-  import Pill from "$lib/components/Pill.svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import SubPageHead from "$lib/components/SubPageHead.svelte";
   import { onDestroy, onMount } from "svelte";
   import { Button, Switch } from "@veelume/ui";
   import { RefreshCw, X } from "lucide-svelte";
@@ -13,7 +14,6 @@
     devtrackerStore,
     markAllRead,
     refreshDevtracker,
-    setNotifyOps,
     watchDevtracker,
   } from "$lib/state/devtracker.svelte";
   import { activityFor, activityLabel } from "$lib/state/activities.svelte";
@@ -21,14 +21,14 @@
   import PostItem from "$lib/modules/devtracker/PostItem.svelte";
   import ChatRun from "$lib/modules/devtracker/ChatRun.svelte";
   import { groupFeed } from "$lib/modules/devtracker/feed";
-  import FollowList from "$lib/modules/devtracker/FollowList.svelte";
   import { dayLabel, postAge } from "$lib/modules/devtracker/time";
 
-  type Tab = "feed" | "filters";
-  let tab = $state<Tab>("feed");
   let showFiltered = $state(false);
   // One account's posts (from the follow list), filtered-out ones included.
-  let author = $state<{ id: string; nickname: string } | null>(null);
+  const author = $derived.by(() => {
+    const id = page.url.searchParams.get("author");
+    return id ? { id, nickname: page.url.searchParams.get("name") ?? "this account" } : null;
+  });
 
   const overview = $derived(devtrackerStore.overview);
   const gateOpen = $derived(overview?.gate.state === "open");
@@ -38,10 +38,6 @@
     ),
   );
 
-  function viewAuthor(id: string, nickname: string) {
-    author = { id, nickname };
-    tab = "feed";
-  }
   const hiddenCount = $derived((overview?.posts ?? []).filter((p) => !p.shown).length);
   const filling = $derived(activityFor("devtracker", ""));
 
@@ -63,18 +59,8 @@
 </script>
 
 <div class="page">
-  <header class="bar">
-    <div class="tabs">
-      <button class="tab" class:active={tab === "feed"} onclick={() => (tab = "feed")}>
-        Feed
-        {#if overview?.unread}<Pill label={String(overview.unread)} tone="primary" />{/if}
-      </button>
-      <button class="tab" class:active={tab === "filters"} onclick={() => (tab = "filters")}>
-        Filters &amp; follow list
-      </button>
-    </div>
-    <span class="grow"></span>
-    {#if tab === "feed" && gateOpen}
+  <SubPageHead title="Dev Tracker">
+    {#if gateOpen}
       <span class="dim status">
         {#if filling}
           ⟳ {activityLabel(filling)}
@@ -96,40 +82,15 @@
         <RefreshCw size={14} /> Refresh
       </Button>
     {/if}
-  </header>
+  </SubPageHead>
 
   {#if devtrackerStore.error}<p class="error">{devtrackerStore.error}</p>{/if}
-  {#if overview?.last_error && tab === "feed"}
+  {#if overview?.last_error}
     <p class="error">The last check failed: {overview.last_error}</p>
   {/if}
 
   {#if !overview}
     <!-- First read of the local cache: a moment, no spinner. -->
-  {:else if tab === "filters"}
-    <section class="card settings">
-      <div class="row">
-        <div>
-          <div>Notify about ops posts</div>
-          <div class="dim">
-            Maintenance, PTU waves, hotfixes, known issues: a notification when a new post carries
-            one, even while Starlume sits in the tray.
-          </div>
-        </div>
-        <Switch
-          label="Notify about ops posts"
-          checked={overview.notify_ops}
-          onchange={(v) => void setNotifyOps(v)}
-        />
-      </div>
-      <p class="dim filter-note">
-        The content filter keeps every forum post, and the staff chat that carries game news: patch
-        and PTU talk, versions and builds, maintenance, known issues, “the team is investigating”.
-        It drops greetings, moderation and channel policing. It gets about nine in ten right; “Show
-        filtered-out” on the feed shows what it dropped.
-      </p>
-    </section>
-    <h2>Follow list</h2>
-    <FollowList onview={viewAuthor} />
   {:else if overview.gate.state === "closed"}
     <GateNotice reason={overview.gate.reason} />
   {:else}
@@ -137,7 +98,7 @@
       {#if author}
         <span class="chip">
           All posts by <strong>{author.nickname}</strong>, filtered-out included
-          <button data-tip="Back to the feed" aria-label="Back to the feed" onclick={() => (author = null)}><X size={13} /></button>
+          <button data-tip="Back to the feed" aria-label="Back to the feed" onclick={() => void goto("/devtracker")}><X size={13} /></button>
         </span>
         <span class="grow"></span>
       {/if}
@@ -177,12 +138,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
   }
   .grow {
     flex: 1;
@@ -244,19 +199,5 @@
     flex: 1;
     height: 1px;
     background: var(--border);
-  }
-  .settings .row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    justify-content: space-between;
-  }
-  .filter-note {
-    margin: 12px 0 0;
-    max-width: 75ch;
-  }
-  h2 {
-    font-size: 1rem;
-    margin: 12px 0 0;
   }
 </style>

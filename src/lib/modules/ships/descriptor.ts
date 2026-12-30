@@ -18,5 +18,15 @@ export const shipsModule: ModuleDescriptor = {
     "Shop and player-market prices from UEX, when you're online",
   ],
   needsGame: true,
-  nav: [{ href: "/ships", label: "Ships", icon: Rocket }],
+  nav: [
+    {
+      href: "/ships",
+      label: "Ships",
+      icon: Rocket,
+      pages: [
+        { path: "/ships", label: "All ships" },
+        { path: "/ships/build", label: "Build" },
+      ],
+    },
+  ],
 };

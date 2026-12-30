@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Mining page's Overlay tab (board OverlayTab): the last rock the
+  // Mining's Overlay page (board OverlayTab): the last rock the
   // overlay read over the game and this session's rocks, each one click
   // from the Calculator; what the layer needs and whether it has it; how
   // its reading goes. The rocks and the counts live Rust-side
@@ -8,7 +8,7 @@
   import { Figure, Figures, Button } from "@veelume/ui";
   import { goto } from "$app/navigation";
   import { commands, type LoadoutView, type MiningCatalogView, type OverlayRockView } from "$lib/bindings";
-  import { miningStore, miningUi, useReading } from "$lib/state/mining.svelte";
+  import { miningStore, useReading } from "$lib/state/mining.svelte";
   import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
   import { applySettings, settingsStore } from "$lib/state/settings.svelte";
   import { difficulty, int, lasersLine, namesOf, oreName, secs, steps as stepsOf, TONE_PILL } from "./format";
@@ -53,7 +53,7 @@
   };
   const open = (r: OverlayRockView) => {
     useReading(r.view.reading, new Date(r.at));
-    miningUi.view = "calc";
+    void goto("/mining");
   };
 
   const layerOn = $derived(!!settings?.overlay_enabled && (settings.overlay_layers ?? []).includes("mining"));
@@ -167,7 +167,7 @@
               <b>No laser in your Calculator loadout</b><small>Every rock would read "No laser"</small>
             {/if}
           </span>
-          <Button variant="secondary" onclick={() => (miningUi.view = "calc")}>Change</Button>
+          <Button variant="secondary" href="/mining">Change</Button>
         </div>
       </div>
     </section>

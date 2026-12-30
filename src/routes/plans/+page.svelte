@@ -418,7 +418,7 @@
     if (target?.ship && target.loadout) {
       openShip(target.ship);
       shipsUi.wanted = { ship: target.ship, id: target.loadout };
-      void goto("/ships?tab=build");
+      void goto("/ships/build");
     } else if (target?.family) {
       void goto(`/crafting?sel=${encodeURIComponent(target.family)}`);
     }

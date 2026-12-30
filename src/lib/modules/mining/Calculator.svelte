@@ -6,8 +6,9 @@
   // the outcome stay in view and follow each pick. The solve (mod-mining)
   // runs when the rock, the tried mass or the loadout changes; the page
   // owns that trigger.
+  import { goto } from "$app/navigation";
   import type { LoadoutView, MiningCatalogView } from "$lib/bindings";
-  import { miningStore, miningUi, onCalculator, setOwnLasers } from "$lib/state/mining.svelte";
+  import { miningStore, onCalculator, setOwnLasers } from "$lib/state/mining.svelte";
   import GadgetCard from "./GadgetCard.svelte";
   import HowCard from "./HowCard.svelte";
   import OutcomeCard from "./OutcomeCard.svelte";
@@ -48,7 +49,7 @@
         />
       </div>
     {/if}
-    <ScanCard {catalog} {report} onedit={() => (editRock = true)} onroll={() => (miningUi.view = "find")} />
+    <ScanCard {catalog} {report} onedit={() => (editRock = true)} onroll={() => void goto("/mining/rocks")} />
     {#if report?.yours}<GadgetCard {catalog} {report} {loadout} />{/if}
   </div>
   <div class="col">

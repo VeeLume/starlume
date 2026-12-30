@@ -1,6 +1,6 @@
 <script lang="ts">
   // Your saved loadouts, each row compared on the calculator's rock (flown
-  // on their own; your crew's live in the Crew tab). The one on the
+  // on their own; your crew's live on the Crew page). The one on the
   // calculator is marked. Selecting a row opens a sheet beside it that
   // edits with the ship card's parts: the same heads, the same picker (laid
   // over the list), the same try-out against the saved loadout. Nothing
@@ -586,7 +586,7 @@
             <Button variant="secondary" onclick={() => void duplicate()}>Duplicate</Button>
             <span class="grow"></span>
             {#if onCalc(sel)}
-              <Button variant="secondary" onclick={() => (miningUi.view = "calc")}>Open the calculator</Button>
+              <Button variant="secondary" href="/mining">Open the calculator</Button>
             {:else}
               <Button onclick={() => void useLoadout(sel.id)}>Use on the calculator</Button>
             {/if}

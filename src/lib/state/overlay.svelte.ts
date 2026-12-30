@@ -61,7 +61,7 @@ export const overlayStore = {
   },
 };
 
-// The mining layer as the main window's Overlay tab shows it: the rocks it
+// The mining layer as Mining's Overlay page shows it: the rocks it
 // read and how its reading goes (Rust keeps both: rule 6).
 let _status = $state<OverlayMiningStatus | null>(null);
 

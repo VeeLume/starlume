@@ -88,12 +88,12 @@ async function ships(channel: string, q: string): Promise<Found[]> {
   const hits = together([...hulls, ...find(rows.get(false))], (s) => s.name).map(([s]) => s);
   const open = (guid: string) => () => {
     openShip(guid);
-    void openAsked("/ships");
+    void openAsked("/ships/build");
   };
   return [
     ...hits.slice(0, MOST).map((s) => hit("Ships", s.guid, s.name, s.manufacturer, Rocket, open(s.guid))),
     // The list has an edition on its hull's page, not in a row.
-    ...rest("Ships", hulls.length, to("/ships", { tab: "ships", q })),
+    ...rest("Ships", hulls.length, to("/ships", { q })),
   ];
 }
 
@@ -125,11 +125,11 @@ async function owned(channel: string, q: string): Promise<Found[]> {
     const [n] = nodes;
     const name = nameOf(n);
     if (n.type === "ship") {
-      const go: Record<string, string> = nodes.length > 1 ? { view: "ships", q: name } : { view: "ships", at: n.id, sel: n.id };
-      return hit("My Items", n.id, name, whereOwned(nodes, nodes.length), Rocket, to("/items", go));
+      const go: Record<string, string> = nodes.length > 1 ? { q: name } : { at: n.id, sel: n.id };
+      return hit("My Items", n.id, name, whereOwned(nodes, nodes.length), Rocket, to("/items/ships", go));
     }
     const icon = lookOf(shelfOf(n.item.kind.item_type).name).icon;
-    if (n.item.resource) return hit("My Items", n.id, name, whereOwned(nodes, 1), icon, to("/items", { view: "res", q: name }));
+    if (n.item.resource) return hit("My Items", n.id, name, whereOwned(nodes, 1), icon, to("/items/resources", { q: name }));
     const holders = new Set(nodes.map((x) => container(x) ?? tree.root));
     const go: Record<string, string> = holders.size > 1 ? { q: name } : { at: [...holders][0].id, sel: n.id };
     const count = nodes.reduce((sum, x) => sum + (isItem(x) ? x.item.stack : 1), 0);
@@ -224,8 +224,8 @@ async function ores(channel: string, q: string): Promise<Found[]> {
     .slice(0, MOST)
     .map((o) =>
       hit("Ores", o.id, o.name, "Rock finder", Pickaxe, () => {
-        Object.assign(miningUi, { view: "find", mode: "ore", ore: o.id });
-        void openAsked("/mining");
+        Object.assign(miningUi, { mode: "ore", ore: o.id });
+        void openAsked("/mining/rocks");
       }),
     );
 }

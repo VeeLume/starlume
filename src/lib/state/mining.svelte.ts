@@ -54,7 +54,6 @@ export interface RockSource {
   heaviest?: number | null;
 }
 
-export type MiningView = "calc" | "find" | "lo" | "crew" | "overlay";
 
 const emptyRow = (): RockRow => ({ element: "", percent: "", quality: "" });
 
@@ -104,7 +103,7 @@ let _classFor = $state("");
 let _classReq = 0;
 
 // ── Comfort solves (design pass 5) ──
-// Every rock that spawns, per loadout: the Loadouts tab's scores and comfort
+// Every rock that spawns, per loadout: the Loadouts page's scores and comfort
 // zones, the finder's class split. A solve takes a few seconds, so results
 // stay for the session (and on disk Rust-side, per build) and run one at a
 // time, the urgent ones (the sheet, the calculator's loadout) first.
@@ -117,7 +116,7 @@ let _comfortRunning: ComfortJob | null = null;
 let _comfortBusy = $state(false);
 let _comfortRunningKey = $state("");
 
-/** What the views have selected (session state). */
+/** What the pages have selected (session state). */
 export const miningUi = $state({
   /** What Loadouts measures on: the calculator's rock, or every rock that
    *  spawns (`measureOre`: one ore's; `measureSys`: one system's). */
@@ -128,7 +127,6 @@ export const miningUi = $state({
    *  session"), and the ones kept (their heads as JSON). */
   tries: {} as Record<string, LaserInputView[][]>,
   kept: [] as string[],
-  view: "calc" as MiningView,
   /** Loadouts' part overlay: every option measured, or the stat table. */
   partView: "measured" as "measured" | "stats",
   /** The finder browses by place or by ore. */
@@ -146,7 +144,13 @@ export const miningUi = $state({
   me: -1,
 });
 
+const NO_LOADOUT: LoadoutView = { lasers: [], gadget: null, lead: null };
+
 export const miningStore = {
+  /** The calculator's loadout; empty until it is read. */
+  get loadout(): LoadoutView {
+    return _state?.current ?? NO_LOADOUT;
+  },
   get catalog() {
     return _catalog;
   },
@@ -284,7 +288,7 @@ export async function rollRock(channel: string, request: GenerateRequestView, ke
   }
 }
 
-/** Put the finder's roll on the calculator (which solves it). */
+/** Put the finder's roll on the calculator, which solves it: go there next. */
 export function useRolled(source: RockSource): void {
   const g = _rolled;
   if (!g) return;
@@ -297,7 +301,6 @@ export function useRolled(source: RockSource): void {
     percent: e.percent.toFixed(2),
     quality: e.quality === null ? "" : String(e.quality),
   }));
-  miningUi.view = "calc";
 }
 
 /** A reading fills the calculator only when every value checked out: one

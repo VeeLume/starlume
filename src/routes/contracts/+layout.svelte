@@ -5,8 +5,10 @@
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import { keepSearch } from "$lib/keepSearch";
 
   let { children }: { children: Snippet } = $props();
+  keepSearch();
 </script>
 
 <div class="contracts">

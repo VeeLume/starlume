@@ -1,13 +1,12 @@
 <script lang="ts">
   // The frame of the two Items pages the sidebar lists: every item, and the
   // ships missions spawn with the parts on them. The data and what stands in
-  // for it while there is none are theirs together; each keeps its own search,
-  // and going from one to the other finds it as it was left.
+  // for it while there is none are theirs together.
   import { onMount, type Snippet } from "svelte";
-  import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import { keepSearch } from "$lib/keepSearch";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { itemCatalog, loadItemCatalog, refreshPrices, watchItemCatalog } from "$lib/state/itemCatalog.svelte";
 
@@ -35,15 +34,7 @@
     };
   });
 
-  /** Each page's search, as it was left. The sidebar links to the bare page. */
-  const left = new Map<string, string>();
-  beforeNavigate(({ from, to, type, cancel }) => {
-    if (from) left.set(from.url.pathname, location.search);
-    const search = to && left.get(to.url.pathname);
-    if (type !== "link" || !search || to.url.search || to.url.pathname === from?.url.pathname) return;
-    cancel();
-    void goto(to.url.pathname + search);
-  });
+  keepSearch();
 
   const build = $derived(dataStore.statuses.find((s) => s.channel === channel));
   /** "4.10.2-live.12881860" → "4.10.2". */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The explorer, three views over one tree: Items (containers browse by
+  // The explorer, one tree on three pages: Items (containers browse by
   // category), Ships (where every ship is; a ship opens on its loadout) and
   // Resources (every material below the place, by quality).
   //
@@ -47,10 +47,9 @@
   import ShipView from "./ShipView.svelte";
   import { fmtN, nodeIcon, type View } from "./ui";
 
-  let { tree, browse }: { tree: Tree; browse: ItemsBrowse } = $props();
+  let { tree, view, browse }: { tree: Tree; view: View; browse: ItemsBrowse } = $props();
 
   const v = $derived(browse.values);
-  const view = $derived<View>(v.view === "ships" || v.view === "res" ? v.view : "items");
   const shipsMode = $derived(view === "ships");
   const resMode = $derived(view === "res");
   const at = $derived<Node>(tree.byId.get(v.at) ?? tree.root);
@@ -145,11 +144,6 @@
     if (t?.closest("input, textarea, select")) return;
     if (sel) closeSheet();
   }
-  function setView(next: View) {
-    if (next === view) return;
-    const leaveGroup = next !== "ships" && ancestors(at).some((a) => a.type === "place" && a.level === "group");
-    browse.setMany({ view: next, sel: "", ...(leaveGroup ? { at: "" } : {}) });
-  }
 
   // ── The body ─────────────────────────────────────────────────────────────
   const viewNode = $derived(soleArea(at) ?? at);
@@ -217,9 +211,12 @@
         )?.nodes ?? [])
       : [],
   );
+  /** Everywhere counts the ships that are out or in no place, too: the page
+   *  lists them. */
+  const shipCount = $derived(at === tree.root ? shipGroups.reduce((n, g) => n + g.list.length, 0) : count(at));
   const summary = $derived(
     shipsMode
-      ? `${fmtN(count(at))} ${count(at) === 1 ? "ship" : "ships"}`
+      ? `${fmtN(shipCount)} ${shipCount === 1 ? "ship" : "ships"}`
       : resMode
         ? `${fmtN(count(at))} ${count(at) === 1 ? "material" : "materials"}`
         : `${fmtN(count(at))} ${count(at) === 1 ? "item" : "items"}`,
