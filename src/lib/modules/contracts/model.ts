@@ -1,36 +1,77 @@
-// Contracts catalog: what one mission row shows, as pure functions over the
-// cooked `MissionEntryView` (frontend rule 1: the data lives in the catalog
-// store; this only shapes it). Each column of the row is a value over its
-// caption, so every helper returns that pair. Design: Firefly note
-// 'Contracts design direction: verdicts on the mock passes', pass 2.
+// Contracts: what the page shows, as pure functions over the cooked
+// `MissionEntryView` (frontend rule 1: the data lives in the catalog store;
+// this only shapes it). The catalog has an entry per place, rank or pay of a
+// mission; the page shows those as one mission with versions (`foldMissions`)
+// and groups them by what they are to you (`groupMissions`). Design: Firefly
+// note 'Contracts design direction', pass 3.
 
-import type { BpPoolRewardView, MissionEntryView, RepRequirementView, RepRowView } from "$lib/bindings";
+import type { MissionEntryView, RepRequirementView, RepRowView } from "$lib/bindings";
 
-/** A row column: the value, and the caption under it (unit, source or detail). */
-export interface Cell {
-  value: string;
-  sub: string;
+/** A name the locale really has: some records ship a placeholder
+ *  (`<= UNINITIALIZED =>`, `<= PLACEHOLDER =>`). */
+const realName = (t: string | null | undefined) => (t && t.trim() && !/PLACEHOLDER|UNINITIALIZED/.test(t) ? t : null);
+/** The display name, falling back to the record's debug name. */
+export const missionTitle = (m: MissionEntryView) => realName(m.title) ?? m.debug_name;
+
+// ── Texts the game fills in ───────────────────────────────────────────────
+
+/** A piece of a text; `slot`: the game puts a name there when it gives the
+ *  mission (`[TargetName]`), shown as the word for what it stands for. */
+export interface TextPart {
+  text: string;
+  slot: boolean;
+}
+const SLOTS: Record<string, string> = { "target name": "target", destination: "place", location: "place" };
+function slotWord(raw: string): string {
+  const w = raw
+    .replace(/\|.*/, "")
+    .replace(/ · /g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .trim();
+  return SLOTS[w.toLowerCase()] ?? (/^(Pyro|Stanton|Nyx)/.test(w) ? w : w.toLowerCase());
+}
+export function textParts(t: string): TextPart[] {
+  return t
+    .split(/(\[[^\]\n]{1,60}\])/)
+    .filter(Boolean)
+    .map((p) => (/^\[.*\]$/.test(p) ? { text: slotWord(p.slice(1, -1)), slot: true } : { text: p, slot: false }));
+}
+/** The same as one string. */
+export const plainText = (t: string) =>
+  textParts(t)
+    .map((p) => p.text)
+    .join("");
+/** Another mission by name, for a sentence; a few have none. */
+export const nameOf = (title: string | null) => {
+  const t = realName(title);
+  return !t || t.trim() === "[title]" ? "a mission without a name" : plainText(t);
+};
+/** A mission's text without the rules drawn of dashes and the empty lines
+ *  around them. The game's own marks stay, for `RichText`. */
+export function briefing(t: string | null): string {
+  return plainText((t ?? "").replace(/(\\r)?\\n/g, "\n"))
+    .split("\n")
+    .map((l) => l.replace(/^[-=_ ]{4,}|[-=_ ]{4,}$/g, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+/** A stretch of time: "35 min", "2.5 h". */
+export const span = (min: number) => (min >= 90 ? `${Math.round(min / 6) / 10} h` : `${Math.max(1, Math.round(min))} min`);
 
-/** The display name, falling back to the record's debug name. */
-/** A title the locale really has: some missions ship a placeholder
- *  (`<= UNINITIALIZED =>`) as their title. */
-const realTitle = (t: string | null) => (t && t.trim() && !/PLACEHOLDER|UNINITIALIZED/.test(t) ? t : null);
-export const missionTitle = (m: MissionEntryView) => realTitle(m.title) ?? m.debug_name;
+// ── Ranks ─────────────────────────────────────────────────────────────────
 
 /**
- * The rank requirement on the mission's own faction (the one the row's ladder
- * draws). Falls back to the first inclusive requirement for missions whose
- * gate sits on another faction only.
+ * The rank requirement with the mission's own faction, or the first one of a
+ * mission that has no faction. A rank with somebody else is not its own.
  */
 export function ownRequirement(m: MissionEntryView): RepRequirementView | null {
   const inclusive = m.rep_required.filter((r) => !r.exclude);
   const own = inclusive.filter((r) => r.faction != null && r.faction === m.faction?.name);
   // Several requirements on one faction must all hold: the window is their
   // intersection, so the strictest lower bound wins.
-  const pick = (own.length ? own : inclusive).toSorted((a, b) => (b.min_rank_index ?? 0) - (a.min_rank_index ?? 0));
+  const pick = (m.faction ? own : inclusive).toSorted((a, b) => (b.min_rank_index ?? 0) - (a.min_rank_index ?? 0));
   return pick[0] ?? null;
 }
 
@@ -61,12 +102,17 @@ export function ladderOf(req: RepRequirementView): Ladder | null {
   return { ranks, reps: req.ladder.map((r) => r.min_reputation), ids: req.ladder.map((r) => r.id), lo, hi };
 }
 
-/** The window in words: "Jr. Contractor or higher", "Neutral only". */
+/** A few factions' ranks have no names in the game. */
+export const namesRanks = (l: Ladder) => l.ranks.every((n) => realName(n));
+
+/** The window in words: "From Jr. Contractor", "Neutral only". */
 export function windowText(l: Ladder): string {
-  const lo = l.ranks[l.lo];
-  if (l.lo === l.hi) return `${lo} only`;
-  if (l.hi === l.ranks.length - 1) return l.lo === 0 ? "Any rank" : `${lo} or higher`;
-  return `${lo} to ${l.ranks[l.hi]}`;
+  if (!namesRanks(l)) return "Not named";
+  const top = l.hi === l.ranks.length - 1;
+  if (l.lo === 0 && top) return "Any rank";
+  if (l.lo === l.hi) return `${l.ranks[l.lo]} only`;
+  if (top) return `From ${l.ranks[l.lo]}`;
+  return l.lo === 0 ? `Up to ${l.ranks[l.hi]}` : `${l.ranks[l.lo]} to ${l.ranks[l.hi]}`;
 }
 
 /**
@@ -76,110 +122,27 @@ export function windowText(l: Ladder): string {
  */
 export function rangeText(r: RepRequirementView): string {
   const l = ladderOf(r);
-  if (l) return windowText(l).replace(/^Any rank$/, "any rank");
+  if (l && l.lo === 0 && l.hi === l.ranks.length - 1) return "any rank";
+  if (l && l.hi === l.ranks.length - 1) return `${l.ranks[l.lo]} or higher`;
   if (r.min_rank && r.max_rank) return r.min_rank === r.max_rank ? r.min_rank : `${r.min_rank} to ${r.max_rank}`;
   return r.min_rank ? `${r.min_rank} or higher` : "any rank";
 }
 
-/**
- * What the mission needs beyond its own faction's rank, shown after the
- * category: another faction's rank, or missions to finish first.
- */
-export function needsNote(
-  m: MissionEntryView,
-  rows: RepRowView[] = [],
-  completed: Set<string> = new Set(),
-  tags: Map<string, number> = new Map(),
-): string | null {
-  const own = ownRequirement(m);
-  // With your standing read, a requirement you already meet says nothing.
-  const met = (r: RepRequirementView) => {
-    const l = ladderOf(r);
-    const row = rowFor(r, rows);
-    if (!l || !row) return false;
-    const i = rankIndex(l, row);
-    return i >= l.lo && i <= l.hi;
-  };
-  const other = m.rep_required.find(
-    (r) => !r.exclude && r.faction !== own?.faction && r.faction !== m.faction?.name && !met(r),
-  );
-  if (other) return `needs ${other.faction ?? "another faction"}${other.min_rank ? ` ${other.min_rank}` : ""}`;
-  // No row for that faction is not a rank: the note stays until a row says it does not apply.
-  const closed = m.rep_required.find((r) => r.exclude && (!rowFor(r, rows) || met(r)));
-  if (closed) return `closed at ${closed.faction ?? "a faction"} ${rangeText(closed)}`;
-  const [gate] = gatesLeft(m, completed, tags);
-  if (gate) {
-    // The mission that takes the fewest runs leads.
-    const [first, ...rest] = [...gate.gate.missions].sort((a, b) => runsOf(gate.left, a) - runsOf(gate.left, b));
-    const name = first?.title ?? "an earlier mission";
-    const n = first ? runsOf(gate.left, first) : gate.left;
-    const runs = gate.gate.need === 1 ? "" : `${n} ${gate.have > 0 ? "more " : ""}run${n === 1 ? "" : "s"} of `;
-    return rest.length
-      ? `after ${runs}${name} or ${rest.length === 1 ? "1 other" : `${rest.length} others`}`
-      : `after ${runs}${name}`;
-  }
-  return null;
-}
+/** What a run pays: the fixed amount, else the calculated one. */
+export const payOf = (m: MissionEntryView): number | null => m.payout.fixed ?? m.payout.estimate;
 
-/** Where it is offered: the region over its system and place count. */
-export function whereCell(m: MissionEntryView): Cell {
-  const regions = m.locations;
-  if (regions.length === 0) return { value: "—", sub: "no place in the data" };
-  const places = regions.reduce((n, r) => n + r.places.length, 0);
-  const placesText = `${places} place${places === 1 ? "" : "s"}`;
-  if (regions.length === 1) {
-    const r = regions[0];
-    return { value: r.name || r.system, sub: r.name ? `${r.system}, ${placesText}` : placesText };
-  }
-  const systems = [...new Set(regions.map((r) => r.system))];
-  if (systems.length === 1) return { value: `${regions.length} regions`, sub: `${systems[0]}, ${placesText}` };
-  return { value: `${systems.length} systems`, sub: systems.join(", ") };
-}
-
-/** aUEC over the mission's own faction rep. */
-export function paysCell(m: MissionEntryView): Cell {
-  const uec = m.payout.fixed ?? m.payout.estimate;
-  const value = uec != null ? fmt(uec) : m.payout.calculated ? "calculated" : "—";
-  const own = m.reputation.find((r) => r.faction_guid === m.faction?.guid) ?? m.reputation[0];
-  const sub = !own ? "no rep" : own.amount == null ? "rep, calculated" : `${own.amount >= 0 ? "+" : ""}${fmt(own.amount)} rep`;
-  return { value, sub };
+/** Rep one run gives with the mission's own faction, null when it gives none
+ *  or the game works it out. */
+export function ownRep(m: MissionEntryView): number | null {
+  return (m.reputation.find((r) => r.faction_guid === m.faction?.guid) ?? m.reputation[0])?.amount ?? null;
 }
 
 /** Your average over the runs the Session Log measured (`yours`, minutes by
- *  contract record name), else the game's time budget; the caption names
- *  which (Plans' time order: yours before CIG's). */
-export function timeCell(m: MissionEntryView, yours?: Partial<Record<string, number>> | null): Cell {
+ *  contract record name), else the game's time budget. */
+export function minutesOf(m: MissionEntryView, yours?: Partial<Record<string, number>> | null): { min: number; yours: boolean } | null {
   const mine = m.contracts.map((c) => yours?.[c]).filter((x): x is number => x != null && x > 0);
-  if (mine.length > 0) {
-    const avg = mine.reduce((a, b) => a + b, 0) / mine.length;
-    return { value: `${Math.max(1, Math.round(avg))} min`, sub: "your time" };
-  }
-  const t = m.payout.time_to_complete;
-  if (!(t > 0)) return { value: "—", sub: "no estimate" };
-  return { value: `${Math.round(t)} min`, sub: "game estimate" };
-}
-
-const poolSize = (p: BpPoolRewardView) => p.blueprints.length;
-
-/**
- * The blueprint column: the pool size over what it means for you. `owns` is
- * the owned-blueprint test; `known` says whether the owned set was ever read
- * (an unread set says nothing about what is new).
- */
-export function blueprintCell(m: MissionEntryView, owns: (guid: string) => boolean, known: boolean): Cell {
-  const pools = m.blueprint_rewards;
-  if (pools.length === 0) return { value: "none", sub: "" };
-  if (pools.length > 1) {
-    const total = pools.reduce((n, p) => n + poolSize(p), 0);
-    return { value: `${pools.length} pools`, sub: `${total} blueprints` };
-  }
-  const p = pools[0];
-  const value = `${poolSize(p)} in pool`;
-  if (known) {
-    const fresh = p.blueprints.filter((b) => !owns(b.blueprint_record_guid)).length;
-    return { value, sub: fresh === 0 ? "all yours" : `${fresh} new to you` };
-  }
-  return { value, sub: p.chance >= 1 ? "1 per run" : `${Math.round(p.chance * 100)}% per run` };
+  if (mine.length > 0) return { min: mine.reduce((a, b) => a + b, 0) / mine.length, yours: true };
+  return m.payout.time_to_complete > 0 ? { min: m.payout.time_to_complete, yours: false } : null;
 }
 
 /** A pool's draw as the game runs it: a run that draws (at `chance`) gives
@@ -230,36 +193,19 @@ export function blueprintName(ms: MissionEntryView[], guid: string): string | nu
   return null;
 }
 
-/**
- * Whether a mission is open at a rank, by the rank's name on the mission's
- * own ladder. No rank requirement means open at any rank; a ladder without
- * that rank name (another faction's naming) is not open there.
- */
-export function opensAt(ladder: Ladder | null, rank: string): boolean {
-  if (!ladder) return true;
-  const i = ladder.ranks.indexOf(rank);
-  return i >= 0 && i >= ladder.lo && i <= ladder.hi;
-}
-
-/** The most common ladder's rank names, for the rank picker. */
-export function commonLadder(ladders: (Ladder | null)[]): string[] {
-  const counts = new Map<string, { ranks: string[]; n: number }>();
-  for (const l of ladders) {
-    if (!l) continue;
-    const key = l.ranks.join("\u0000");
-    const e = counts.get(key) ?? { ranks: l.ranks, n: 0 };
+/** The ladder most of them are measured on. */
+function commonLadder(ladders: Ladder[]): Ladder | null {
+  const counts = new Map<string, { ladder: Ladder; n: number }>();
+  for (const ladder of ladders) {
+    const key = ladder.ranks.join("\u0000");
+    const e = counts.get(key) ?? { ladder, n: 0 };
     e.n += 1;
     counts.set(key, e);
   }
-  return [...counts.values()].sort((a, b) => b.n - a.n)[0]?.ranks ?? [];
+  return [...counts.values()].sort((a, b) => b.n - a.n)[0]?.ladder ?? null;
 }
 
-/** Whether any pool holds a blueprint you do not own yet. */
-export function hasNewBlueprint(m: MissionEntryView, owns: (guid: string) => boolean): boolean {
-  return m.blueprint_rewards.some((p) => p.blueprints.some((b) => !owns(b.blueprint_record_guid)));
-}
-
-// ── Your standing (slice 2) ───────────────────────────────────────────────
+// ── Your standing ─────────────────────────────────────────────────────────
 
 /** Your reputation row for a requirement: same org, same ladder. */
 export function rowFor(req: RepRequirementView, rows: RepRowView[]): RepRowView | null {
@@ -267,15 +213,15 @@ export function rowFor(req: RepRequirementView, rows: RepRowView[]): RepRowView 
   return rows.find((r) => r.org_geid === req.faction_geid && (!req.scope || r.scope_id === req.scope)) ?? null;
 }
 
-/** Where a row sits on a ladder: by its standing id, else by its score. */
+/** Where a row sits on a ladder: by its score. The rank it was read with is
+ *  only asked below the lowest rank: a patch moves where ranks begin, and the
+ *  reading may be older than that. */
 export function rankIndex(l: Ladder, row: RepRowView): number {
-  const byId = row.standing_id ? l.ids.indexOf(row.standing_id) : -1;
-  if (byId >= 0) return byId;
   let at = -1;
   l.reps.forEach((min, i) => {
     if (row.score >= min) at = i;
   });
-  return at;
+  return at >= 0 || !row.standing_id ? at : l.ids.indexOf(row.standing_id);
 }
 
 /**
@@ -354,131 +300,357 @@ export function gatesLeft(m: MissionEntryView, completed: Set<string>, tags: Map
   return m.chain_gates.map((g) => gateProgress(g, completed, tags)).filter((p) => p.left > 0);
 }
 
-/** Group order and headings in the catalog. */
-export const STANDING_GROUPS: { id: Standing; label: string }[] = [
-  { id: "open", label: "In your rank" },
-  { id: "after", label: "After other missions" },
-  { id: "faction", label: "Needs another faction" },
-  { id: "higher", label: "Higher rank" },
-  { id: "unknown", label: "Not in your standing" },
-  { id: "closed", label: "Closed to you" },
-  { id: "outgrown", label: "Outgrown" },
-  { id: "done", label: "Done" },
-];
+// ── One mission, its versions ─────────────────────────────────────────────
 
-// ── The Standing tab ──────────────────────────────────────────────────────
+/** What was read about you: your rep rows, the contracts you completed and
+ *  the points you have toward chains. */
+export interface You {
+  rows: RepRowView[];
+  completed: Set<string>;
+  tags: Map<string, number>;
+}
 
-/** One faction on the Standing tab: its ladder, your place on it, its missions per rank. */
-export interface FactionSummary {
+/** One way a mission is offered: a place, a rank, a pay. */
+export interface MissionVersion {
+  id: string;
+  /** Every catalog entry that is the same in all the page shows. */
+  ids: string[];
+  /** Its contracts are those of all of them. */
+  m: MissionEntryView;
+  ladder: Ladder | null;
+}
+
+/** A row of the list. */
+export interface MissionRow {
+  /** The first version's id. */
+  key: string;
+  title: string;
+  /** It has a title, not only a record name. */
+  named: boolean;
+  faction: string | null;
+  work: string;
+  /** What it is to you; null until your standing is read. */
+  standing: Standing | null;
+  /** Gives points for an event, so it is offered only while that runs. */
+  event: boolean;
+  /** Best pay first. */
+  versions: MissionVersion[];
+  /** The lowest rank a version starts at. */
+  lo: number;
+  /** The best of its versions. */
+  pay: number;
+  rep: number;
+  systems: Set<string>;
+  regions: Set<string>;
+  blueprints: Set<string>;
+  /** What the search looks in. */
+  text: string;
+}
+
+/** The kind of work: the three kinds of hauling are one, and two categories
+ *  the game never meant to show are "Other". */
+export function workOf(m: MissionEntryView): string {
+  const c = m.category?.name;
+  if (!c || c === "local" || c === "Battaglia") return "Other";
+  return c.startsWith("Hauling") ? "Hauling" : c;
+}
+export const factionOf = (m: MissionEntryView) => realName(m.faction?.name);
+export const regionKey = (system: string, name: string) => (name && name !== system ? `${name}, ${system}` : system);
+
+/** Everything the page shows of an entry, as one string. */
+const shown = (m: MissionEntryView, l: Ladder | null) =>
+  JSON.stringify([
+    m.description,
+    m.payout,
+    m.reputation,
+    m.locations,
+    m.blueprint_rewards.map((p) => [p.chance, p.blueprints.map((b) => b.blueprint_record_guid).sort()]),
+    m.encounters,
+    m.illegal,
+    m.shareable,
+    m.once_only,
+    m.cooldown_seconds,
+    m.item_rewards,
+    m.scrip,
+    m.cargo,
+    l && [l.lo, l.hi, l.ranks],
+    m.rep_required.map((r) => [r.faction, r.exclude, r.min_rank, r.max_rank]),
+    m.chain_gates.map((g) => [g.need, g.missions.map((c) => c.mission_id)]),
+  ]);
+
+/** The catalog as the page lists it: entries with one title, faction, kind of
+ *  work and the same thing in your way are versions of one mission. */
+export function foldMissions(ms: MissionEntryView[], you: You | null): MissionRow[] {
+  const by = new Map<string, { m: MissionEntryView; standing: Standing | null }[]>();
+  for (const m of ms) {
+    const standing = you && standingOf(m, you.rows, you.completed, you.tags);
+    const key = [missionTitle(m).trim(), factionOf(m), m.category?.name, standing, m.event_rewards.length > 0].join("\u0000");
+    const list = by.get(key);
+    if (list) list.push({ m, standing });
+    else by.set(key, [{ m, standing }]);
+  }
+  return [...by.values()].map((entries) => {
+    const same = new Map<string, MissionVersion>();
+    for (const { m } of entries) {
+      const own = ownRequirement(m);
+      const ladder = own ? ladderOf(own) : null;
+      const key = entries.length > 1 ? shown(m, ladder) : "";
+      const twin = same.get(key);
+      if (twin) {
+        twin.ids.push(m.mission_id);
+        twin.m = { ...twin.m, contracts: [...twin.m.contracts, ...m.contracts] };
+      } else same.set(key, { id: m.mission_id, ids: [m.mission_id], m, ladder });
+    }
+    const versions = [...same.values()].sort((a, b) => (payOf(b.m) ?? 0) - (payOf(a.m) ?? 0));
+    const [{ m, standing }] = entries;
+    const all = versions.map((v) => v.m);
+    const faction = factionOf(m);
+    const regions = new Set(all.flatMap((x) => x.locations.map((l) => regionKey(l.system, l.name))));
+    const pools = all.flatMap((x) => x.blueprint_rewards.flatMap((p) => p.blueprints));
+    const title = missionTitle(m)
+      .replace(/<\/?EM\d>/g, "")
+      .replace(/\\n|\n/g, " ")
+      .trim();
+    return {
+      key: versions[0].id,
+      title,
+      named: !!realName(m.title),
+      faction,
+      work: workOf(m),
+      standing,
+      event: m.event_rewards.length > 0,
+      versions,
+      lo: Math.min(...versions.map((v) => v.ladder?.lo ?? 0)),
+      pay: Math.max(...all.map((x) => payOf(x) ?? 0)),
+      rep: Math.max(...all.map((x) => ownRep(x) ?? 0)),
+      systems: new Set(all.flatMap((x) => x.locations.map((l) => l.system))),
+      regions,
+      blueprints: new Set(pools.map((b) => b.blueprint_record_guid)),
+      text: [title, plainText(title), faction, workOf(m), m.category?.name, ...regions, ...new Set(pools.map((b) => b.name))]
+        .join(" ")
+        .toLowerCase(),
+    };
+  });
+}
+
+/** Where versions are offered, in a few words; "" when the data has no place. */
+export function whereText(versions: MissionVersion[]): string {
+  const regions = new Map(versions.flatMap((v) => v.m.locations.map((l) => [regionKey(l.system, l.name), l.system] as const)));
+  if (regions.size === 0) return "";
+  if (regions.size === 1) return [...regions.keys()][0];
+  const systems = [...new Set(regions.values())].sort();
+  return systems.length === 1 ? `${regions.size} regions in ${systems[0]}` : systems.join(", ");
+}
+
+/** What stands between you and a mission, in a few words; "" when nothing. */
+export function reasonOf(row: MissionRow, v: MissionVersion, you: You): string {
+  const { m, ladder } = v;
+  const inWindow = (r: RepRequirementView) => {
+    const l = ladderOf(r);
+    const at = rowFor(r, you.rows);
+    if (!l || !at) return null;
+    const i = rankIndex(l, at);
+    return i >= l.lo && i <= l.hi;
+  };
+  switch (row.standing) {
+    case "done":
+      return "Done, once only";
+    case "higher":
+    case "outgrown":
+    case "unknown":
+      if (!ladder) return "";
+      if (!namesRanks(ladder)) return "This faction does not name its ranks";
+      return row.standing === "higher" ? `From ${ladder.ranks[ladder.lo]}` : row.standing === "outgrown" ? `Up to ${ladder.ranks[ladder.hi]}` : windowText(ladder);
+    case "closed": {
+      const by = m.rep_required.find((r) => r.exclude && inWindow(r));
+      return `Closed by your ${by?.faction ?? "other"} standing`;
+    }
+    case "faction": {
+      const own = ownRequirement(m);
+      const other = m.rep_required.find((r) => !r.exclude && r.faction !== own?.faction && !inWindow(r));
+      return `Needs ${[other?.faction ?? "another faction", realName(other?.min_rank)].filter(Boolean).join(" ")}`;
+    }
+    case "after": {
+      const [gate] = gatesLeft(m, you.completed, you.tags);
+      if (!gate) return "";
+      // The mission that takes the fewest runs leads.
+      const [first, ...rest] = [...gate.gate.missions].sort((a, b) => runsOf(gate.left, a) - runsOf(gate.left, b));
+      const n = first ? runsOf(gate.left, first) : gate.left;
+      const runs = gate.gate.need === 1 ? "" : `${n} ${gate.have > 0 ? "more " : ""}run${n === 1 ? "" : "s"} of `;
+      const others = rest.length === 0 ? "" : ` or ${rest.length === 1 ? "1 other" : `${rest.length} others`}`;
+      return `After ${runs}${nameOf(first?.title ?? null)}${others}`;
+    }
+    default:
+      return "";
+  }
+}
+
+// ── The factions ──────────────────────────────────────────────────────────
+
+export interface FactionEntry {
   name: string;
   geid: string | null;
   /** The ladder's reputation scope GUID (with the GEID, how a rank is planned). */
   scope: string | null;
   ladder: Ladder | null;
-  /** Your rank on the ladder, -1 when no row. */
+  /** Your rank on the ladder, -1 when it was not read. */
   you: number;
-  /** Your score, null when no row. */
   score: number | null;
-  /** Rep the next rank starts at, null at the top or without a ladder. */
-  next: number | null;
   missions: number;
-  withBlueprint: number;
-  /** Missions open at your rank (window holds it), null without a row. */
-  open: number | null;
-  /** Per rank: missions whose window starts there, how many give a blueprint, median aUEC. */
-  perRank: { missions: number; blueprints: number; median: number | null }[];
-  /** Most rep with this faction one run of a mission open to you gives, null without a row or a fixed amount. */
-  bestRep: number | null;
-  /** Kinds of work (mission categories), most missions first; `open` = open to you. */
-  kinds: { name: string; missions: number; open: number }[];
-  /** Missions you completed a contract of (the token wallet; plain repeatables leave none). */
-  done: number;
-  /** Blueprint record GUIDs the missions open to you can give. */
-  openBlueprints: string[];
+  /** Those you can take now. */
+  open: number;
+  /** Per rank, how many start there. */
+  perRank: number[];
 }
 
-/** Rep with the mission's own faction one run gives, null when calculated or none. */
-export function ownRep(m: MissionEntryView): number | null {
-  return m.reputation.find((r) => r.faction_guid === m.faction?.guid)?.amount ?? null;
-}
-
-const median = (xs: number[]) => {
-  if (xs.length === 0) return null;
-  const s = xs.toSorted((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
-
-/**
- * Summaries for every faction that gives missions, yours first (by score),
- * then by mission count. Event payouts over 5M aUEC stay out of the medians.
- */
-export function factionSummaries(
-  ms: MissionEntryView[],
-  rows: RepRowView[],
-  completed: Set<string> = new Set(),
-): FactionSummary[] {
-  const by = new Map<string, MissionEntryView[]>();
-  for (const m of ms) {
-    const name = m.faction?.name;
-    if (!name) continue;
-    const list = by.get(name) ?? [];
-    list.push(m);
-    by.set(name, list);
+/** Every faction that gives missions, those with a rank of yours first, then
+ *  by how many it has. Event missions count for no faction. */
+export function factionsOf(rows: MissionRow[], you: You | null): FactionEntry[] {
+  const by = new Map<string, MissionRow[]>();
+  for (const r of rows) {
+    if (!r.faction || r.event) continue;
+    const list = by.get(r.faction);
+    if (list) list.push(r);
+    else by.set(r.faction, [r]);
   }
-  const out: FactionSummary[] = [];
-  for (const [name, list] of by) {
-    const reqs = list.map(ownRequirement).filter((r): r is RepRequirementView => r != null && r.faction === name);
-    const ranks = commonLadder(reqs.map(ladderOf));
-    const sample = reqs.find((r) => ladderOf(r)?.ranks.join() === ranks.join());
-    const ladder = sample ? ladderOf(sample) : null;
-    const row = sample ? rowFor(sample, rows) : null;
-    const you = ladder && row ? rankIndex(ladder, row) : -1;
-    const perRank = (ladder?.ranks ?? []).map(() => ({ missions: 0, blueprints: 0, pays: [] as number[] }));
-    let open = 0;
-    let bestRep: number | null = null;
-    let done = 0;
-    const kinds = new Map<string, { name: string; missions: number; open: number }>();
-    const openBlueprints = new Set<string>();
-    for (const m of list) {
-      const kindName = m.category?.name ?? "Other";
-      const kind = kinds.get(kindName) ?? { name: kindName, missions: 0, open: 0 };
-      kind.missions += 1;
-      kinds.set(kindName, kind);
-      if (m.contracts.some((c) => completed.has(c))) done += 1;
-      const r = ownRequirement(m);
-      const l = r && r.faction === name ? ladderOf(r) : null;
-      const at = l && ladder && l.ranks.join() === ladder.ranks.join() ? l.lo : ladder ? 0 : -1;
-      if (at >= 0 && perRank[at]) {
-        perRank[at].missions += 1;
-        if (m.blueprint_rewards.length) perRank[at].blueprints += 1;
-        const pay = m.payout.fixed ?? m.payout.estimate;
-        if (pay != null && pay < 5_000_000) perRank[at].pays.push(pay);
-      }
-      if (row && (!l || (you >= l.lo && you <= l.hi))) {
-        open += 1;
-        kind.open += 1;
-        const rep = ownRep(m);
-        if (rep != null && rep > (bestRep ?? 0)) bestRep = rep;
-        for (const p of m.blueprint_rewards) for (const b of p.blueprints) openBlueprints.add(b.blueprint_record_guid);
-      }
-    }
-    out.push({
+  const out = [...by].map(([name, list]): FactionEntry => {
+    const reqs = list
+      .flatMap((r) => r.versions.map((v) => ownRequirement(v.m)))
+      .filter((r): r is RepRequirementView => r?.faction === name && r.ladder.length > 0);
+    const ladder = commonLadder(reqs.map((r) => ladderOf(r)!));
+    const sample = ladder && reqs.find((r) => ladderOf(r)!.ranks.join() === ladder.ranks.join());
+    const row = sample && you ? rowFor(sample, you.rows) : null;
+    const perRank = (ladder?.ranks ?? []).map(() => 0);
+    for (const r of list) if (r.lo < perRank.length) perRank[r.lo] += 1;
+    return {
       name,
-      geid: sample?.faction_geid ?? list[0].faction?.geid ?? null,
+      geid: sample?.faction_geid ?? null,
       scope: sample?.scope ?? null,
       ladder,
-      you,
+      you: ladder && row ? rankIndex(ladder, row) : -1,
       score: row?.score ?? null,
-      next: ladder && you >= 0 && you + 1 < ladder.reps.length ? ladder.reps[you + 1] : null,
       missions: list.length,
-      withBlueprint: list.filter((m) => m.blueprint_rewards.length > 0).length,
-      open: row ? open : null,
-      perRank: perRank.map((p) => ({ missions: p.missions, blueprints: p.blueprints, median: median(p.pays) })),
-      bestRep,
-      kinds: [...kinds.values()].sort((a, b) => b.missions - a.missions || a.name.localeCompare(b.name)),
-      done,
-      openBlueprints: [...openBlueprints],
-    });
-  }
+      open: list.filter((r) => r.standing === "open").length,
+      perRank,
+    };
+  });
   return out.sort((a, b) => (b.score != null ? 1 : 0) - (a.score != null ? 1 : 0) || b.missions - a.missions);
+}
+
+// ── The list ──────────────────────────────────────────────────────────────
+
+export const SORTS = [
+  { value: "pays", label: "Most aUEC" },
+  { value: "paymin", label: "Most aUEC a minute" },
+  { value: "rep", label: "Most rep" },
+  { value: "repmin", label: "Most rep a minute" },
+  { value: "time", label: "Shortest" },
+  { value: "name", label: "Name" },
+];
+
+/** In the picked order. Records without a title come last in every one. */
+export function sortMissions(rows: MissionRow[], sort: string, yours?: Partial<Record<string, number>> | null): MissionRow[] {
+  const min = new Map(rows.map((r) => [r, minutesOf(r.versions[0].m, yours)?.min ?? Infinity]));
+  const value: Record<string, (r: MissionRow) => number> = {
+    pays: (r) => r.pay,
+    paymin: (r) => r.pay / min.get(r)!,
+    rep: (r) => r.rep,
+    repmin: (r) => r.rep / min.get(r)!,
+    time: (r) => (min.get(r) === Infinity ? -1e9 : -min.get(r)!),
+  };
+  const of = value[sort] ?? value.pays;
+  const by =
+    sort === "name"
+      ? (a: MissionRow, b: MissionRow) => a.title.localeCompare(b.title)
+      : (a: MissionRow, b: MissionRow) => of(b) - of(a) || b.pay - a.pay;
+  return rows.toSorted((a, b) => Number(b.named) - Number(a.named) || by(a, b));
+}
+
+export interface MissionGroup {
+  label: string;
+  rows: MissionRow[];
+}
+
+const LOCKED: { id: Standing; label: string }[] = [
+  { id: "after", label: "After another mission" },
+  { id: "faction", label: "Needs another faction" },
+  { id: "higher", label: "Higher rank" },
+  { id: "unknown", label: "Your rank is not read" },
+  { id: "closed", label: "Closed to you" },
+  { id: "outgrown", label: "Below your rank" },
+  { id: "done", label: "Done" },
+];
+
+/**
+ * The rows under headings, each in the order it came in. With a faction, what
+ * you can take stands by kind of work and what is ahead by the rank that opens
+ * it; a picked rank shows what starts there, then what else is open at it.
+ */
+export function groupMissions(rows: MissionRow[], faction: FactionEntry | null, rank = -1): MissionGroup[] {
+  const groups: MissionGroup[] = [];
+  const put = (label: string, list: MissionRow[]) => {
+    if (list.length) groups.push({ label, rows: list });
+  };
+  const ladder = faction?.ladder ?? null;
+  if (ladder && rank >= 0) {
+    const at = (r: MissionRow) => r.versions.some((v) => !v.ladder || (v.ladder.lo <= rank && v.ladder.hi >= rank));
+    put(`From ${ladder.ranks[rank]}`, rows.filter((r) => r.lo === rank));
+    put(`Also open at ${ladder.ranks[rank]}`, rows.filter((r) => r.lo < rank && at(r)));
+    return groups;
+  }
+  const regular = rows.filter((r) => !r.event);
+  // Before your standing is read, nothing is known to be in the way.
+  const open = regular.filter((r) => r.standing === "open" || r.standing === null);
+  if (faction) {
+    const kinds = new Map<string, MissionRow[]>();
+    for (const r of open) kinds.set(r.work, [...(kinds.get(r.work) ?? []), r]);
+    for (const [work, list] of [...kinds].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) put(work, list);
+  } else put(open[0]?.standing === null ? "Missions" : "You can take", open);
+  for (const { id, label } of LOCKED) {
+    const list = regular.filter((r) => r.standing === id);
+    if (id === "higher" && ladder && namesRanks(ladder)) {
+      ladder.ranks.forEach((name, i) => put(`From ${name}`, list.filter((r) => r.lo === i)));
+      put(label, list.filter((r) => r.lo >= ladder.ranks.length));
+    } else put(label, list);
+  }
+  put("Only while an event runs", rows.filter((r) => r.event));
+  return groups;
+}
+
+// ── What you meet ─────────────────────────────────────────────────────────
+
+/** The record's name for a wave, in words: `ShipWave01Wrapper` -> "Ship wave 1". */
+export function waveName(raw: string): string {
+  const words = raw
+    .replace(/Wrapper|_/g, " ")
+    .replace(/([a-z])([A-Z0-9])/g, "$1 $2")
+    .replace(/\b0+(\d)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : "Ships";
+}
+
+/** Ships, people by kind, and who sends them. Waves drawn from the same ships
+ *  stand together, with how many come in one of them. */
+export function meetingsOf(m: MissionEntryView) {
+  const ships = new Map<string, { waves: string[]; min: number; max: number; ships: string[] }>();
+  const people = new Map<string, { name: string; min: number; max: number }>();
+  const from = new Set<string>();
+  for (const w of m.encounters.flatMap((e) => e.waves)) {
+    for (const s of w.ships) {
+      const key = s.ships.join();
+      const e = ships.get(key) ?? { waves: [], min: s.count_min, max: s.count_max, ships: s.ships };
+      ships.set(key, { ...e, waves: [...e.waves, waveName(w.name)], min: Math.min(e.min, s.count_min), max: Math.max(e.max, s.count_max) });
+      s.factions.forEach((f) => from.add(f));
+    }
+    for (const s of w.spawns) {
+      const kinds = s.kinds.map((k) => k.replace(/^PU_/, "").replaceAll("_", " ")).join(", ") || "NPC";
+      const name = kinds[0].toUpperCase() + kinds.slice(1);
+      const e = people.get(name) ?? { name, min: 0, max: 0 };
+      people.set(name, { name, min: e.min + s.count_min, max: e.max + s.count_max });
+      s.factions.forEach((f) => from.add(f));
+    }
+  }
+  return { ships: [...ships.values()], people: [...people.values()], from: [...from] };
 }

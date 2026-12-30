@@ -1,29 +1,38 @@
 import { describe, expect, it } from "vitest";
 import type { MissionEntryView, RepRequirementView } from "$lib/bindings";
 import {
-  STANDING_GROUPS,
-  blueprintCell,
   blueprintChance,
-  commonLadder,
-  factionSummaries,
-  hasNewBlueprint,
-  ladderOf,
-  needsNote,
-  oddsText,
-  opensAt,
-  ownRequirement,
-  paysCell,
-  rankIndex,
-  rowFor,
-  poolDraw,
-  runsAll,
-  standingOf,
+  briefing,
   countsPoints,
+  factionsOf,
+  foldMissions,
   gatesLeft,
+  groupMissions,
+  ladderOf,
+  meetingsOf,
+  minutesOf,
+  nameOf,
+  oddsText,
+  ownRep,
+  ownRequirement,
+  payOf,
+  plainText,
+  poolDraw,
+  rangeText,
+  rankIndex,
+  reasonOf,
+  rowFor,
+  runsAll,
   runsOf,
-  timeCell,
-  whereCell,
+  sortMissions,
+  span,
+  standingOf,
+  textParts,
+  waveName,
+  whereText,
   windowText,
+  type MissionRow,
+  type You,
 } from "./model";
 
 // The Headhunters ladder on LIVE 4.10.3 (FactionReputationScope).
@@ -103,12 +112,18 @@ describe("the rank window", () => {
   it("reads the window off the ladder by name", () => {
     const l = ladderOf(req("Headhunters", "Jr. Contractor", "Elite Contractor"))!;
     expect([l.lo, l.hi]).toEqual([1, 6]);
-    expect(windowText(l)).toBe("Jr. Contractor or higher");
+    expect(windowText(l)).toBe("From Jr. Contractor");
   });
   it("names a one-rank window and an open one", () => {
     expect(windowText(ladderOf(req("Headhunters", "Neutral", "Neutral"))!)).toBe("Neutral only");
     expect(windowText(ladderOf(req("Headhunters", "Neutral", null))!)).toBe("Any rank");
     expect(windowText(ladderOf(req("Headhunters", "Contractor", "Veteran Contractor"))!)).toBe("Contractor to Veteran Contractor");
+    expect(windowText(ladderOf(req("Headhunters", "Neutral", "Contractor"))!)).toBe("Up to Contractor");
+    expect(rangeText(req("Headhunters", "Contractor", null))).toBe("Contractor or higher");
+  });
+  it("does not print the placeholders of ranks without names", () => {
+    const l = ladderOf({ ...req("Ruto", null, null), ladder: [{ id: "a", name: "<= PLACEHOLDER =>", min_reputation: 0 }, { id: "b", name: "<= PLACEHOLDER =>", min_reputation: 10 }] })!;
+    expect(windowText(l)).toBe("Not named");
   });
   it("has no ladder without a scope", () => {
     expect(ladderOf({ ...req("X", "Neutral", null), ladder: [] })).toBeNull();
@@ -119,64 +134,38 @@ describe("the rank window", () => {
   });
 });
 
-describe("what a mission needs first", () => {
-  it("names another faction's rank", () => {
-    const m = simpleHit({ rep_required: [req("Headhunters", "Jr. Contractor", null, 1), req("Citizens For Prosperity", "Neutral", "Exalted")] });
-    expect(needsNote(m)).toBe("needs Citizens For Prosperity Neutral");
+describe("texts the game fills in", () => {
+  it("shows a slot as the word for what goes there", () => {
+    expect(textParts("Hunt [TargetName] in [Location|Address]")).toEqual([
+      { text: "Hunt ", slot: false },
+      { text: "target", slot: true },
+      { text: " in ", slot: false },
+      { text: "place", slot: true },
+    ]);
+    expect(plainText("[RaceTrack] at [Pyro|x]")).toBe("race track at Pyro");
+    expect(nameOf("[title]")).toBe("a mission without a name");
   });
-  it("names the mission to finish first", () => {
-    const chain = [{ mission_id: "a", title: "Setting a Trap", once_only: false, contracts: ["Trap_1"], adds: 1 }];
-    expect(needsNote(chained(chain))).toBe("after Setting a Trap");
-    expect(needsNote(chained([...chain, { mission_id: "b", title: "X", once_only: false, contracts: ["X_1"], adds: 1 }]))).toBe(
-      "after Setting a Trap or 1 other",
-    );
+  it("cleans a briefing of drawn rules, and keeps the game's marks", () => {
+    expect(briefing("Hello.\\n-------------\\n\\n\\n<EM4>[Location]</EM4>")).toBe("Hello.\n\n<EM4>place</EM4>");
+    expect(briefing(null)).toBe("");
   });
-  it("says the runs a gate asks for, and the runs left", () => {
-    const chain = [{ mission_id: "a", title: "Ambush An Amateur", once_only: false, contracts: ["Ambush_1"], adds: 1 }];
-    const m = chained(chain, 5);
-    expect(needsNote(m)).toBe("after 5 runs of Ambush An Amateur");
-    expect(needsNote(m, [], new Set(), new Map([["t", 2]]))).toBe("after 3 more runs of Ambush An Amateur");
-    expect(needsNote(m, [], new Set(), new Map([["t", 5]]))).toBeNull();
-  });
-  it("turns a gate's points into the runs of the mission that takes the fewest", () => {
-    const ways = [
-      { mission_id: "a", title: "Resource Raiders", once_only: false, contracts: ["Raid_1"], adds: 150 },
-      { mission_id: "b", title: "Urgent Rescue", once_only: false, contracts: ["Rescue_1"], adds: 675 },
-    ];
-    const m = chained(ways, 5000);
-    expect(needsNote(m)).toBe("after 8 runs of Urgent Rescue or 1 other");
-    expect(needsNote(m, [], new Set(), new Map([["t", 4500]]))).toBe("after 1 more run of Urgent Rescue or 1 other");
-    expect(runsOf(5000, ways[0])).toBe(34);
-    expect(countsPoints(m.chain_gates[0])).toBe(true);
-  });
-  it("names a faction rank that closes the mission", () => {
-    // Hit a CFP Ship: closed to anyone CFP likes, from Neutral to Exalted.
-    const cfp = { ...req("Citizens For Prosperity", "Neutral", "Exalted"), exclude: true, ladder: [] };
-    expect(needsNote(simpleHit({ rep_required: [cfp, req("Headhunters", "Sr. Contractor", null, 3)] }))).toBe(
-      "closed at Citizens For Prosperity Neutral to Exalted",
-    );
-  });
-  it("says nothing when the own rank is all", () => {
-    expect(needsNote(simpleHit())).toBeNull();
+  it("names a wave in words", () => {
+    expect(waveName("ShipWave01Wrapper")).toBe("Ship wave 1");
+    expect(waveName("")).toBe("Ships");
   });
 });
 
-describe("the row's cells", () => {
-  it("places, pay and time", () => {
-    expect(whereCell(simpleHit())).toEqual({ value: "Bloom", sub: "Pyro, 21 places" });
-    expect(paysCell(simpleHit())).toEqual({ value: "58,000", sub: "+75 rep" });
-    expect(timeCell(simpleHit())).toEqual({ value: "14 min", sub: "game estimate" });
+describe("what a run gives and takes", () => {
+  it("pay, rep and time", () => {
+    expect(payOf(simpleHit())).toBe(58000);
+    expect(ownRep(simpleHit())).toBe(75);
+    expect(minutesOf(simpleHit())).toEqual({ min: 14, yours: false });
+    expect([span(14), span(150)]).toEqual(["14 min", "2.5 h"]);
   });
   it("time: your measured runs before the game's estimate", () => {
     const yours = { HH_Pyro_RegionB_LRT_Criminals_KillShip: 3.2, Other: 40 };
-    expect(timeCell(simpleHit(), yours)).toEqual({ value: "3 min", sub: "your time" });
-    expect(timeCell(simpleHit(), { Other: 40 })).toEqual({ value: "14 min", sub: "game estimate" });
-  });
-  it("blueprints: new to you once the owned set is known", () => {
-    const owned = new Set(["bp2", "bp3"]);
-    expect(blueprintCell(simpleHit(), (g) => owned.has(g), true)).toEqual({ value: "5 in pool", sub: "3 new to you" });
-    expect(blueprintCell(simpleHit(), () => false, false)).toEqual({ value: "5 in pool", sub: "1 per run" });
-    expect(blueprintCell(simpleHit({ blueprint_rewards: [] }), () => false, true).value).toBe("none");
+    expect(minutesOf(simpleHit(), yours)).toEqual({ min: 3.2, yours: true });
+    expect(minutesOf(simpleHit(), { Other: 40 })?.yours).toBe(false);
   });
 });
 
@@ -199,24 +188,6 @@ describe("odds for one blueprint", () => {
   });
 });
 
-describe("the rank filter", () => {
-  const l = ladderOf(req("Headhunters", "Jr. Contractor", "Elite Contractor"))!;
-  it("is open inside the window, by rank name", () => {
-    expect(opensAt(l, "Jr. Contractor")).toBe(true);
-    expect(opensAt(l, "Neutral")).toBe(false);
-    expect(opensAt(l, "Junior")).toBe(false);
-    expect(opensAt(null, "Neutral")).toBe(true);
-  });
-  it("offers the ladder most missions use", () => {
-    const other = { ranks: ["Rookie", "Junior"], reps: [0, 10], ids: ["r0", "r1"], lo: 0, hi: 1 };
-    expect(commonLadder([l, l, other, null])).toEqual(HH.map((r) => r.name));
-  });
-  it("finds pools with blueprints you lack", () => {
-    expect(hasNewBlueprint(simpleHit(), (g) => g !== "bp4")).toBe(true);
-    expect(hasNewBlueprint(simpleHit(), () => true)).toBe(false);
-  });
-});
-
 describe("your standing", () => {
   const row = (score: number, standing: string | null, geid = "100") => ({
     org_geid: geid,
@@ -228,10 +199,13 @@ describe("your standing", () => {
   });
   const none = new Set<string>();
 
-  it("finds your rank by standing id, else by score", () => {
+  it("finds your rank by score, also when a patch moved the ranks since", () => {
     const l = ladderOf(req("Headhunters", "Jr. Contractor", null, 1))!;
     expect(rankIndex(l, row(1000, "hh1"))).toBe(1);
     expect(rankIndex(l, row(2500, null))).toBe(2);
+    // Read as Jr. Contractor when Contractor began later than it does now.
+    expect(rankIndex(l, { ...row(2388, "hh1"), standing_min: 800 })).toBe(2);
+    expect(rankIndex(l, row(-5, "hh0"))).toBe(0);
     expect(rowFor(req("Headhunters", "Neutral", null), [row(1, null, "999")])).toBeNull();
   });
   it("sorts a mission by what stands between you and it", () => {
@@ -265,48 +239,121 @@ describe("your standing", () => {
     expect(standingOf(two, [row(1000, "hh1")], new Set(["Trap_2", "Intro_1"]))).toBe("open");
     expect(standingOf(simpleHit({ once_only: true }), [row(1000, "hh1")], new Set(["HH_Pyro_RegionB_LRT_Criminals_KillShip"]))).toBe("done");
   });
-  it("every status has a group", () => {
-    expect(STANDING_GROUPS.map((g) => g.id).sort()).toEqual(["after", "closed", "done", "faction", "higher", "open", "outgrown", "unknown"]);
+  it("a rank with somebody else is that faction's to ask, not the mission's own", () => {
+    const m = simpleHit({ rep_required: [req("Citizens For Prosperity", "Contractor", null, 2)] });
+    expect(ownRequirement(m)).toBeNull();
+    expect(standingOf(m, [row(1000, null)], none)).toBe("faction");
+    expect(standingOf(m, [row(2300, null, "200")], none)).toBe("open");
   });
 });
 
-describe("the Standing tab", () => {
-  const row = { org_geid: "100", scope: "FactionReputation", scope_id: "d31bd373-35ab-4ea4-b0a7-0ccc867ef082", score: 1000, standing_id: "hh1", standing_min: 800 };
-  it("sums a faction's missions per rank and places you", () => {
-    const ms = [
-      simpleHit(),
-      simpleHit({ mission_id: "m2", rep_required: [req("Headhunters", "Neutral", null, 0)], payout: { calculated: true, fixed: null, estimate: 36250, buy_in: 0, time_to_complete: 10 } }),
-      simpleHit({ mission_id: "m3", rep_required: [req("Headhunters", "Contractor", null, 2)], blueprint_rewards: [] }),
-    ];
-    const [hh] = factionSummaries(ms, [row]);
-    expect(hh.name).toBe("Headhunters");
-    expect(hh.you).toBe(1);
-    expect(hh.score).toBe(1000);
-    expect(hh.next).toBe(2200);
-    expect(hh.missions).toBe(3);
-    expect(hh.withBlueprint).toBe(2);
-    expect(hh.open).toBe(2);
-    expect(hh.perRank.slice(0, 3).map((p) => p.missions)).toEqual([1, 1, 1]);
-    expect(hh.perRank[0].median).toBe(36250);
+describe("one mission, its versions", () => {
+  const you = (score: number, completed: string[] = [], tags: [string, number][] = []): You => ({
+    rows: [{ org_geid: "100", scope: "FactionReputation", scope_id: "d31bd373-35ab-4ea4-b0a7-0ccc867ef082", score, standing_id: null, standing_min: null }],
+    completed: new Set(completed),
+    tags: new Map(tags),
   });
-  it("adds what is open to you: best rep, kinds of work, blueprints, contracts done", () => {
-    const ms = [
-      simpleHit({ contracts: ["HH_A"] }),
-      simpleHit({ mission_id: "m2", reputation: [{ faction_guid: "hh", amount: 200 }], category: { name: "Delivery", icon: "" }, blueprint_rewards: [] }),
-      simpleHit({ mission_id: "m3", reputation: [{ faction_guid: "hh", amount: 900 }], rep_required: [req("Headhunters", "Contractor", null, 2)] }),
+  const pay = (estimate: number, minutes = 14) => ({ calculated: true, fixed: null, estimate, buy_in: 0, time_to_complete: minutes });
+  const place = (system: string, name: string) => [{ system, name, places: [{ name: "P", record_name: "p", kind: null }] }];
+  const reason = (r: MissionRow, y: You) => reasonOf(r, r.versions[0], y);
+
+  it("folds places and pays into one row, best pay first", () => {
+    const [r, ...rest] = foldMissions(
+      [simpleHit({ payout: pay(36000) }), simpleHit({ mission_id: "m2", locations: place("Pyro", "Terminus") }), simpleHit({ mission_id: "m3", title: "Other" })],
+      null,
+    );
+    expect(rest).toHaveLength(1);
+    expect(r.versions.map((v) => v.id)).toEqual(["m2", "m1"]);
+    expect([r.key, r.pay, r.rep, r.standing]).toEqual(["m2", 58000, 75, null]);
+    expect(whereText(r.versions)).toBe("2 regions in Pyro");
+    expect(whereText([r.versions[0]])).toBe("Terminus, Pyro");
+  });
+  it("counts entries that are the same in all it shows once, and finds them by any id", () => {
+    const [r] = foldMissions([simpleHit({ contracts: ["A"] }), simpleHit({ mission_id: "m2", contracts: ["B"] })], null);
+    expect(r.versions).toHaveLength(1);
+    expect(r.versions[0].ids).toEqual(["m1", "m2"]);
+    expect(r.versions[0].m.contracts).toEqual(["A", "B"]);
+  });
+  it("keeps apart what is open to you and what is not", () => {
+    const rows = foldMissions([simpleHit(), simpleHit({ mission_id: "m2", rep_required: [req("Headhunters", "Sr. Contractor", null, 3)] })], you(2388));
+    expect(rows.map((r) => r.standing)).toEqual(["open", "higher"]);
+    expect(rows[1].lo).toBe(3);
+  });
+  it("says what stands in the way", () => {
+    const one = (over: Partial<MissionEntryView>, y: You) => {
+      const [r] = foldMissions([simpleHit(over)], y);
+      return reason(r, y);
+    };
+    expect(one({}, you(2388))).toBe("");
+    expect(one({}, you(100))).toBe("From Jr. Contractor");
+    expect(one({ rep_required: [req("Headhunters", "Neutral", "Neutral", 0)] }, you(1000))).toBe("Up to Neutral");
+    expect(one({}, { ...you(0), rows: [] })).toBe("From Jr. Contractor");
+    expect(one({ once_only: true }, you(1000, ["HH_Pyro_RegionB_LRT_Criminals_KillShip"]))).toBe("Done, once only");
+    expect(one({ rep_required: [req("Citizens For Prosperity", "Neutral", "Exalted")] }, you(1000))).toBe("Needs Citizens For Prosperity Neutral");
+    const theirs = { ...you(1000).rows[0], org_geid: "200" };
+    const cfp = { ...req("Citizens For Prosperity", "Neutral", null), exclude: true };
+    expect(one({ rep_required: [cfp] }, { ...you(1000), rows: [...you(1000).rows, theirs] })).toBe("Closed by your Citizens For Prosperity standing");
+  });
+  it("names the mission to run first, and the runs that are left", () => {
+    const ways = [
+      { mission_id: "a", title: "Resource Raiders", once_only: false, contracts: ["Raid_1"], adds: 150 },
+      { mission_id: "b", title: "Urgent Rescue", once_only: false, contracts: ["Rescue_1"], adds: 675 },
     ];
-    const [hh] = factionSummaries(ms, [row], new Set(["HH_A"]));
-    // m3 needs Contractor: its 900 rep is not open to you.
-    expect(hh.bestRep).toBe(200);
-    expect(hh.kinds).toEqual([
-      { name: "Bounty Hunter", missions: 2, open: 1 },
-      { name: "Delivery", missions: 1, open: 1 },
+    const after = (m: MissionEntryView, y: You) => reason(foldMissions([m], y)[0], y);
+    expect(after(chained(ways.slice(0, 1)), you(1000))).toBe("After Resource Raiders");
+    expect(after(chained(ways, 5000), you(1000))).toBe("After 8 runs of Urgent Rescue or 1 other");
+    expect(after(chained(ways, 5000), you(1000, [], [["t", 4500]]))).toBe("After 1 more run of Urgent Rescue or 1 other");
+    expect(runsOf(5000, ways[0])).toBe(34);
+    expect(countsPoints(chained(ways, 5000).chain_gates[0])).toBe(true);
+  });
+
+  const neutral = [req("Headhunters", "Neutral", null, 0)];
+  const list = [
+    simpleHit(),
+    simpleHit({ mission_id: "m2", title: "Drop", category: { name: "Hauling - Stellar", icon: "" }, rep_required: neutral, payout: pay(90000, 60) }),
+    simpleHit({ mission_id: "m3", title: "Haul", category: { name: "Hauling - Planetary", icon: "" }, rep_required: neutral, payout: pay(1000, 1) }),
+    simpleHit({ mission_id: "m4", title: "Later", rep_required: [req("Headhunters", "Veteran Contractor", null, 4)] }),
+    simpleHit({ mission_id: "m5", title: "Party", event_rewards: [{ event: "e", ladders: [] }] }),
+    simpleHit({ mission_id: "m6", title: "<= PLACEHOLDER =>", payout: pay(999999) }),
+    simpleHit({ mission_id: "m7", title: "Alone", faction: null, rep_required: [] }),
+  ];
+  it("sums a faction up: your rank, what you can take, what each rank opens", () => {
+    const [hh, ...rest] = factionsOf(foldMissions(list, you(2388)), you(2388));
+    expect(rest).toEqual([]);
+    expect([hh.name, hh.you, hh.score, hh.missions, hh.open]).toEqual(["Headhunters", 2, 2388, 5, 4]);
+    expect(hh.perRank).toEqual([2, 2, 0, 0, 1, 0, 0]);
+    const [unread] = factionsOf(foldMissions(list, null), null);
+    expect([unread.you, unread.score, unread.open]).toEqual([-1, null, 0]);
+  });
+  it("groups a faction by kind of work, then by the rank ahead", () => {
+    const rows = sortMissions(foldMissions(list, you(2388)), "pays");
+    const [hh] = factionsOf(rows, you(2388));
+    const of = (gs: ReturnType<typeof groupMissions>) => gs.map((g) => [g.label, g.rows.map((r) => r.title).join()]);
+    const own = rows.filter((r) => r.faction === "Headhunters");
+    expect(of(groupMissions(own, hh))).toEqual([
+      ["Bounty Hunter", "Simple Hit,HH_Pyro_RegionB_LRT_Criminals_KillShip"],
+      ["Hauling", "Drop,Haul"],
+      ["From Veteran Contractor", "Later"],
+      ["Only while an event runs", "Party"],
     ]);
-    expect(hh.openBlueprints).toHaveLength(5);
-    expect(hh.done).toBe(1);
+    expect(of(groupMissions(own, hh, 4)).map(([label]) => label)).toEqual(["From Veteran Contractor", "Also open at Veteran Contractor"]);
+    expect(groupMissions(rows, null).map((g) => g.label)).toEqual(["You can take", "Higher rank", "Only while an event runs"]);
+    expect(groupMissions(foldMissions(list, null), null)[0].label).toBe("Missions");
   });
-  it("without a row, your place stays unknown", () => {
-    const [hh] = factionSummaries([simpleHit()], []);
-    expect([hh.you, hh.score, hh.open, hh.next]).toEqual([-1, null, null, null]);
+  it("sorts by what a minute pays, untitled records last", () => {
+    const titles = (sort: string) => sortMissions(foldMissions(list.slice(1, 6), null), sort).map((r) => r.title);
+    expect(titles("paymin").slice(0, 2)).toEqual(["Later", "Party"]);
+    expect(titles("time")[0]).toBe("Haul");
+    expect(titles("name")).toEqual(["Drop", "Haul", "Later", "Party", "HH_Pyro_RegionB_LRT_Criminals_KillShip"]);
+  });
+  it("sums up who you meet", () => {
+    const wave = { name: "Wave_02", ships: [{ count_min: 1, count_max: 3, ships: ["Cutlass"], factions: ["Nine Tails"] }], cargo: [], spawns: [] };
+    const guard = { count_min: 2, count_max: 4, concurrent: 2, kinds: ["PU_Soldier"], factions: ["Nine Tails"], allied: false, target: false };
+    const m = simpleHit({ encounters: [{ label: "", difficulty: null, kind: "ships", waves: [wave, { ...wave, name: "Wave_03", ships: [{ ...wave.ships[0], count_max: 5 }] }, { ...wave, ships: [], spawns: [guard, guard] }] }] });
+    expect(meetingsOf(m)).toEqual({
+      ships: [{ waves: ["Wave 2", "Wave 3"], min: 1, max: 5, ships: ["Cutlass"] }],
+      people: [{ name: "Soldier", min: 4, max: 8 }],
+      from: ["Nine Tails"],
+    });
   });
 });
