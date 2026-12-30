@@ -213,10 +213,24 @@ export function rowFor(req: RepRequirementView, rows: RepRowView[]): RepRowView 
   return rows.find((r) => r.org_geid === req.faction_geid && (!req.scope || r.scope_id === req.scope)) ?? null;
 }
 
+/** Your score for a requirement. A reading lists only who you have rep with,
+ *  so no row is 0 rep. */
+const scoreFor = (req: RepRequirementView, rows: RepRowView[]): Pick<RepRowView, "score" | "standing_id"> =>
+  rowFor(req, rows) ?? { score: 0, standing_id: null };
+
+/** Whether you stand in a requirement's window. An exclusion needs a row: no
+ *  rep with a rival closes nothing. */
+function inWindow(req: RepRequirementView, rows: RepRowView[]): boolean {
+  const l = ladderOf(req);
+  if (!l || (req.exclude && !rowFor(req, rows))) return false;
+  const i = rankIndex(l, scoreFor(req, rows));
+  return i >= l.lo && i <= l.hi;
+}
+
 /** Where a row sits on a ladder: by its score. The rank it was read with is
  *  only asked below the lowest rank: a patch moves where ranks begin, and the
  *  reading may be older than that. */
-export function rankIndex(l: Ladder, row: RepRowView): number {
+export function rankIndex(l: Ladder, row: Pick<RepRowView, "score" | "standing_id">): number {
   let at = -1;
   l.reps.forEach((min, i) => {
     if (row.score >= min) at = i;
@@ -231,12 +245,11 @@ export function rankIndex(l: Ladder, row: RepRowView): number {
  *   gate still shut);
  * - faction: it also needs a rank with another faction you lack;
  * - higher: your rank is below the window;
- * - unknown: no row for its faction (no row is NOT Neutral: shown, never hidden);
  * - closed: a faction rank you hold shuts it (an exclusion);
  * - outgrown: your rank is above the window;
  * - done: once only and already completed.
  */
-export type Standing = "open" | "after" | "faction" | "higher" | "unknown" | "closed" | "outgrown" | "done";
+export type Standing = "open" | "after" | "faction" | "higher" | "closed" | "outgrown" | "done";
 
 export function standingOf(
   m: MissionEntryView,
@@ -245,27 +258,16 @@ export function standingOf(
   tags: Map<string, number> = new Map(),
 ): Standing {
   if (m.once_only && m.contracts.some((c) => completed.has(c))) return "done";
-  const inWindow = (r: RepRequirementView): boolean | null => {
-    const l = ladderOf(r);
-    const row = rowFor(r, rows);
-    if (!l || !row) return null;
-    const i = rankIndex(l, row);
-    return i >= l.lo && i <= l.hi;
-  };
-  for (const r of m.rep_required.filter((x) => x.exclude)) if (inWindow(r) === true) return "closed";
+  if (m.rep_required.some((r) => r.exclude && inWindow(r, rows))) return "closed";
   const own = ownRequirement(m);
-  if (own) {
-    const l = ladderOf(own);
-    const row = rowFor(own, rows);
-    if (!row) return "unknown";
-    if (l) {
-      const i = rankIndex(l, row);
-      if (i < l.lo) return "higher";
-      if (i > l.hi) return "outgrown";
-    }
+  const l = own && ladderOf(own);
+  if (l) {
+    const i = rankIndex(l, scoreFor(own, rows));
+    if (i < l.lo) return "higher";
+    if (i > l.hi) return "outgrown";
   }
   const others = m.rep_required.filter((r) => !r.exclude && r.faction !== own?.faction);
-  if (others.some((r) => inWindow(r) !== true)) return "faction";
+  if (others.some((r) => !inWindow(r, rows))) return "faction";
   if (gatesLeft(m, completed, tags).length > 0) return "after";
   return "open";
 }
@@ -445,29 +447,21 @@ export function whereText(versions: MissionVersion[]): string {
 /** What stands between you and a mission, in a few words; "" when nothing. */
 export function reasonOf(row: MissionRow, v: MissionVersion, you: You): string {
   const { m, ladder } = v;
-  const inWindow = (r: RepRequirementView) => {
-    const l = ladderOf(r);
-    const at = rowFor(r, you.rows);
-    if (!l || !at) return null;
-    const i = rankIndex(l, at);
-    return i >= l.lo && i <= l.hi;
-  };
   switch (row.standing) {
     case "done":
       return "Done, once only";
     case "higher":
     case "outgrown":
-    case "unknown":
       if (!ladder) return "";
       if (!namesRanks(ladder)) return "This faction does not name its ranks";
-      return row.standing === "higher" ? `From ${ladder.ranks[ladder.lo]}` : row.standing === "outgrown" ? `Up to ${ladder.ranks[ladder.hi]}` : windowText(ladder);
+      return row.standing === "higher" ? `From ${ladder.ranks[ladder.lo]}` : `Up to ${ladder.ranks[ladder.hi]}`;
     case "closed": {
-      const by = m.rep_required.find((r) => r.exclude && inWindow(r));
+      const by = m.rep_required.find((r) => r.exclude && inWindow(r, you.rows));
       return `Closed by your ${by?.faction ?? "other"} standing`;
     }
     case "faction": {
       const own = ownRequirement(m);
-      const other = m.rep_required.find((r) => !r.exclude && r.faction !== own?.faction && !inWindow(r));
+      const other = m.rep_required.find((r) => !r.exclude && r.faction !== own?.faction && !inWindow(r, you.rows));
       return `Needs ${[other?.faction ?? "another faction", realName(other?.min_rank)].filter(Boolean).join(" ")}`;
     }
     case "after": {
@@ -493,8 +487,9 @@ export interface FactionEntry {
   /** The ladder's reputation scope GUID (with the GEID, how a rank is planned). */
   scope: string | null;
   ladder: Ladder | null;
-  /** Your rank on the ladder, -1 when it was not read. */
+  /** Your rank on the ladder, -1 while your ranks are not read. */
   you: number;
+  /** Your rep, 0 where the reading has none; null while there is no reading. */
   score: number | null;
   missions: number;
   /** Those you can take now. */
@@ -503,7 +498,7 @@ export interface FactionEntry {
   perRank: number[];
 }
 
-/** Every faction that gives missions, those with a rank of yours first, then
+/** Every faction that gives missions, those you have rep with first, then
  *  by how many it has. Event missions count for no faction. */
 export function factionsOf(rows: MissionRow[], you: You | null): FactionEntry[] {
   const by = new Map<string, MissionRow[]>();
@@ -519,7 +514,7 @@ export function factionsOf(rows: MissionRow[], you: You | null): FactionEntry[] 
       .filter((r): r is RepRequirementView => r?.faction === name && r.ladder.length > 0);
     const ladder = commonLadder(reqs.map((r) => ladderOf(r)!));
     const sample = ladder && reqs.find((r) => ladderOf(r)!.ranks.join() === ladder.ranks.join());
-    const row = sample && you ? rowFor(sample, you.rows) : null;
+    const row = you && (sample ? scoreFor(sample, you.rows) : { score: 0, standing_id: null });
     const perRank = (ladder?.ranks ?? []).map(() => 0);
     for (const r of list) if (r.lo < perRank.length) perRank[r.lo] += 1;
     return {
@@ -534,7 +529,7 @@ export function factionsOf(rows: MissionRow[], you: You | null): FactionEntry[] 
       perRank,
     };
   });
-  return out.sort((a, b) => (b.score != null ? 1 : 0) - (a.score != null ? 1 : 0) || b.missions - a.missions);
+  return out.sort((a, b) => Number(!!b.score) - Number(!!a.score) || b.missions - a.missions);
 }
 
 // ── The list ──────────────────────────────────────────────────────────────
@@ -575,7 +570,6 @@ const LOCKED: { id: Standing; label: string }[] = [
   { id: "after", label: "After another mission" },
   { id: "faction", label: "Needs another faction" },
   { id: "higher", label: "Higher rank" },
-  { id: "unknown", label: "Your rank is not read" },
   { id: "closed", label: "Closed to you" },
   { id: "outgrown", label: "Below your rank" },
   { id: "done", label: "Done" },

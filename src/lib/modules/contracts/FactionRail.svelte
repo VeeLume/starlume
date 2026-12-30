@@ -1,7 +1,6 @@
 <script lang="ts">
   // The factions: how many missions each has for you now, and where you are on
-  // its ladder. Those whose rank was not read stand apart: no reading is not a
-  // low rank. Its foot says how old the reading is, and reads again. Beside
+  // its ladder. Those you have no rep with stand below. Its foot says how old the reading is, and reads again. Beside
   // the list in a wide window, in the head's menu in a narrow one.
   import { Button } from "@veelume/ui";
   import { refreshStanding, standingStore } from "$lib/state/standing.svelte";
@@ -30,12 +29,12 @@
     { id: "none", name: "No faction", n: count((r) => !r.faction && !r.event) },
     { id: "events", name: "Events", n: count((r) => r.event) },
   ]);
-  const mine = $derived(factions.filter((f) => f.you >= 0));
-  const rest = $derived(factions.filter((f) => f.you < 0));
+  const mine = $derived(factions.filter((f) => f.score));
+  const rest = $derived(factions.filter((f) => !f.score));
 </script>
 
 {#snippet entry(id: string, name: string, n: number, f?: FactionEntry)}
-  {@const ladder = f && f.you >= 0 && f.ladder && namesRanks(f.ladder) ? f.ladder : null}
+  {@const ladder = f?.score && f.you >= 0 && f.ladder && namesRanks(f.ladder) ? f.ladder : null}
   <button type="button" class="fac" class:two={!!ladder} class:on={picked === id} aria-pressed={picked === id} onclick={() => onpick(id)}>
     <span class="line"><span class="name">{name}</span><span class="n" class:zero={!n}>{fmt(n)}</span></span>
     {#if ladder && f}
@@ -57,7 +56,7 @@
       {#each mine as f (f.name)}{@render entry(f.name, f.name, f.open, f)}{/each}
     {/if}
     {#if rest.length}
-      <p class="label"><span>{known ? "Rank not read yet" : "Factions"}</span>{#if !known}<span>Missions</span>{/if}</p>
+      <p class="label"><span>{known ? "No rep yet" : "Factions"}</span>{#if !known}<span>Missions</span>{/if}</p>
       {#each rest as f (f.name)}{@render entry(f.name, f.name, known ? f.open : f.missions, f)}{/each}
     {/if}
   </div>

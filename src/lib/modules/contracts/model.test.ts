@@ -204,7 +204,7 @@ describe("your standing", () => {
     expect(rankIndex(l, row(1000, "hh1"))).toBe(1);
     expect(rankIndex(l, row(2500, null))).toBe(2);
     // Read as Jr. Contractor when Contractor began later than it does now.
-    expect(rankIndex(l, { ...row(2388, "hh1"), standing_min: 800 })).toBe(2);
+    expect(rankIndex(l, row(2388, "hh1"))).toBe(2);
     expect(rankIndex(l, row(-5, "hh0"))).toBe(0);
     expect(rowFor(req("Headhunters", "Neutral", null), [row(1, null, "999")])).toBeNull();
   });
@@ -214,14 +214,17 @@ describe("your standing", () => {
     expect(standingOf(simpleHit({ rep_required: [req("Headhunters", "Neutral", "Neutral", 0)] }), [row(1000, "hh1")], none)).toBe(
       "outgrown",
     );
-    // No row is not Neutral: unknown, never hidden.
-    expect(standingOf(simpleHit(), [], none)).toBe("unknown");
+    // The reading lists only who you have rep with: no row is 0 rep.
+    expect(standingOf(simpleHit(), [], none)).toBe("higher");
+    expect(standingOf(simpleHit({ rep_required: [req("Headhunters", "Neutral", null, 0)] }), [], none)).toBe("open");
   });
   it("an exclusion you sit in closes it; one you do not, does not", () => {
     const cfp = { ...req("Citizens For Prosperity", "Neutral", "Elite Contractor"), exclude: true };
     const m = simpleHit({ rep_required: [cfp, req("Headhunters", "Jr. Contractor", null, 1)] });
     expect(standingOf(m, [row(1000, "hh1"), row(0, "hh0", "200")], none)).toBe("closed");
     expect(standingOf(m, [row(1000, "hh1"), row(-500, null, "200")], none)).toBe("open");
+    // No rep with the rival closes nothing.
+    expect(standingOf(m, [row(1000, "hh1")], none)).toBe("open");
   });
   it("chain steps and once-only contracts follow your completed contracts", () => {
     const chain = [{ mission_id: "a", title: "Setting a Trap", once_only: false, contracts: ["Trap_1", "Trap_2"], adds: 1 }];
@@ -289,7 +292,7 @@ describe("one mission, its versions", () => {
     expect(one({ rep_required: [req("Headhunters", "Neutral", "Neutral", 0)] }, you(1000))).toBe("Up to Neutral");
     expect(one({}, { ...you(0), rows: [] })).toBe("From Jr. Contractor");
     expect(one({ once_only: true }, you(1000, ["HH_Pyro_RegionB_LRT_Criminals_KillShip"]))).toBe("Done, once only");
-    expect(one({ rep_required: [req("Citizens For Prosperity", "Neutral", "Exalted")] }, you(1000))).toBe("Needs Citizens For Prosperity Neutral");
+    expect(one({ rep_required: [req("Citizens For Prosperity", "Jr. Contractor", null, 1)] }, you(1000))).toBe("Needs Citizens For Prosperity Jr. Contractor");
     const theirs = { ...you(1000).rows[0], org_geid: "200" };
     const cfp = { ...req("Citizens For Prosperity", "Neutral", null), exclude: true };
     expect(one({ rep_required: [cfp] }, { ...you(1000), rows: [...you(1000).rows, theirs] })).toBe("Closed by your Citizens For Prosperity standing");
@@ -324,6 +327,9 @@ describe("one mission, its versions", () => {
     expect(hh.perRank).toEqual([2, 2, 0, 0, 1, 0, 0]);
     const [unread] = factionsOf(foldMissions(list, null), null);
     expect([unread.you, unread.score, unread.open]).toEqual([-1, null, 0]);
+    const nobody = { ...you(0), rows: [] };
+    const [fresh] = factionsOf(foldMissions(list, nobody), nobody);
+    expect([fresh.you, fresh.score, fresh.open]).toEqual([0, 0, 2]);
   });
   it("groups a faction by kind of work, then by the rank ahead", () => {
     const rows = sortMissions(foldMissions(list, you(2388)), "pays");

@@ -36,6 +36,7 @@
     if (!ladder || faction.score == null || i > faction.you) return 0;
     const [lo, hi] = [ladder.reps[i], ladder.reps[i + 1]];
     if (i < faction.you || hi == null || hi <= lo) return 100;
+    if (faction.score <= lo) return 0;
     return Math.max(6, Math.min(100, ((faction.score - lo) / (hi - lo)) * 100));
   }
 </script>
@@ -52,7 +53,7 @@
       plan={plan ? plansStore.rankOf(plan.geid, plan.scope, plan.standing) : undefined}
       add={(parked) => (plan ? addRankPlan(plan, parked) : Promise.resolve(false))}
       what={plan?.rank ?? ""}
-      blocked={plan ? "" : faction.you < 0 ? "Read your ranks to plan one" : "You hold the top rank"}
+      blocked={plan ? "" : faction.score == null ? "Read your ranks to plan one" : "You hold the top rank"}
     />
   {/if}
 </div>
@@ -69,7 +70,7 @@
       >
         <i><u style:width="{fill(i)}%"></u></i>
         <span>{name}</span>
-        <small>{fmt(faction.perRank[i])} {faction.perRank[i] === 1 ? "mission" : "missions"}</small>
+        <small>{fmt(faction.perRank[i])} <em>{faction.perRank[i] === 1 ? "mission" : "missions"}</em></small>
       </button>
     {/each}
   </div>
@@ -101,22 +102,23 @@
     color: var(--text-strong);
   }
   .ladder {
+    container-type: inline-size;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    gap: 4px;
-    margin-top: 10px;
+    margin: 4px -4px -6px;
   }
   button {
     all: unset;
     display: block;
     min-width: 0;
-    border-radius: var(--radius-chip);
+    padding: 6px 4px;
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button:focus-visible {
     outline: 2px solid var(--primary);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   i {
     display: block;
@@ -131,9 +133,18 @@
     height: 100%;
     background: var(--success);
   }
+  button:hover {
+    background: var(--secondary);
+  }
+  .on,
+  .on:hover {
+    background: var(--accent);
+  }
   .on i {
-    outline: 2px solid var(--primary);
-    outline-offset: 1px;
+    background: color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .on > span {
+    color: var(--text-strong);
   }
   button > span,
   small {
@@ -148,6 +159,14 @@
   }
   small {
     color: var(--text-faint);
+  }
+  em {
+    font-style: normal;
+  }
+  @container (max-width: 520px) {
+    em {
+      display: none;
+    }
   }
   button:hover > span {
     color: var(--text);

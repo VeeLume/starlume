@@ -5,8 +5,9 @@
 // require_unofficial("standing").
 //
 // The store owns it (frontend rule 1), loads the cache at once (rule 2) and
-// reloads on `standing:changed` (rule 5). An unread standing is not a rank:
-// pages show every mission as "not in your standing" until it is read.
+// reloads on `standing:changed` (rule 5). A reading lists only the
+// factions you have rep with, so one missing from it is at 0; before the first
+// reading nothing is known.
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands, type PlayerStandingView, type RepRowView } from "$lib/bindings";

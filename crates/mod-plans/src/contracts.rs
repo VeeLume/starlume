@@ -38,8 +38,8 @@ pub struct RepLadder {
     pub faction: String,
     /// Lowest first.
     pub ranks: Vec<RankFacts>,
-    /// Your score; `None` when the standing was not read or has no row for
-    /// it (no row is not Neutral).
+    /// Your score, 0 where the reading has none; `None` while the standing
+    /// was not read.
     pub score: Option<i64>,
     /// Repeatable missions that give rep on it.
     pub sources: Vec<RepSource>,
