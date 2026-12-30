@@ -7,7 +7,7 @@
   // in Settings → Game data.
   import { page } from "$app/state";
   import { Select } from "@veelume/ui";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { dataStore, setChannel } from "$lib/state/data.svelte";
 
   let { children } = $props();
@@ -16,33 +16,27 @@
   const title = $derived(TITLES[page.url.pathname.split("/")[2]] ?? "Catalogs");
 </script>
 
-<div class="head">
-<SubPageHead {title}>
-  <!-- Which install the catalogs show: a picker only when there is a
-       choice (Live + PTU both cooked), a quiet label otherwise. -->
-  {#if dataStore.browsable.length > 1 && dataStore.channel}
-    <span class="channel">
+<!-- Which install the catalogs show, when there is a choice (Live and PTU both
+     cooked). -->
+{#snippet channel()}
+  <span class="channel">
+    {#if dataStore.channel}
       <Select
         label="Channel"
         options={dataStore.browsable.map((c) => ({ value: c, label: c }))}
         value={dataStore.channel}
         onchange={(c) => setChannel(c)}
       />
-    </span>
-  {:else if dataStore.channel}
-    <span class="channel dim">{dataStore.channel}</span>
-  {/if}
-</SubPageHead>
-</div>
+    {/if}
+  </span>
+{/snippet}
+
+<PageBar {title} children={dataStore.browsable.length > 1 ? channel : undefined} />
 
 {@render children()}
 
 <style>
-  .head {
-    margin-bottom: var(--space-4);
-  }
   .channel {
-    align-self: center;
     font-size: 0.78rem;
   }
 </style>

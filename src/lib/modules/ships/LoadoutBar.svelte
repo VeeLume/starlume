@@ -333,7 +333,8 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 7px 12px;
+    height: var(--control);
+    padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-raised);
@@ -385,7 +386,7 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-height: min(420px, calc(100vh - 220px));
+    max-height: min(420px, calc(100vh - var(--window-bar) - 180px));
     overflow-y: auto;
   }
   hr {

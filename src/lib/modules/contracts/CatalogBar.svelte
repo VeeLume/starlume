@@ -16,6 +16,7 @@
   // wants it (a pattern on 2+ pages goes to the kit).
   import { Select, getSurfaceContext, pageSearch } from "@veelume/ui";
   import { Search, X } from "lucide-svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
 
   type Browse = {
     values: Record<string, string | string[]>;
@@ -181,8 +182,7 @@
   const fmt = (n: number) => n.toLocaleString("en-US");
 </script>
 
-<div class="bar">
-  <div class="row1">
+<BarLead>
   <div class="field-wrap">
     <label class="field">
       <Search size={15} aria-hidden="true" />
@@ -232,8 +232,9 @@
     value={s.activeSort?.value ?? ""}
     onchange={(v) => browse.set("sort", v)}
   />
-  </div>
+</BarLead>
 
+<div class="bar">
   <div class="row2">
     {#if rankNames.length > 1}
       <div class="rankpick" role="group" aria-label="Open at rank">
@@ -275,11 +276,6 @@
     padding: 12px 12px 10px;
     border-bottom: 1px solid var(--border);
   }
-  .row1 {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
   .field-wrap {
     position: relative;
     flex: 1;
@@ -290,8 +286,8 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    min-height: 38px;
-    padding: 4px 10px;
+    min-height: var(--control);
+    padding: 3px 10px;
     box-sizing: border-box;
     border: 1px solid var(--border);
     border-radius: 8px;

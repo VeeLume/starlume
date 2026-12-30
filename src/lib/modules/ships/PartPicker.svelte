@@ -498,7 +498,7 @@
     width: fit-content;
     max-width: 100%;
     min-width: 560px;
-    max-height: min(720px, calc(100vh - 120px));
+    max-height: min(720px, calc(100vh - var(--window-bar) - 80px));
     padding: 12px 16px 12px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);

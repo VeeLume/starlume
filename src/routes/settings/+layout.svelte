@@ -7,6 +7,16 @@
   let { children } = $props();
 </script>
 
-<Settings.Root categories={settingsCategories}>
-  {@render children()}
-</Settings.Root>
+<!-- The kit's bars, right under the window's title bar like every page's. -->
+<div class="edge">
+  <Settings.Root categories={settingsCategories}>
+    {@render children()}
+  </Settings.Root>
+</div>
+
+<style>
+  .edge {
+    height: calc(100% + var(--content-top));
+    margin-top: calc(-1 * var(--content-top));
+  }
+</style>

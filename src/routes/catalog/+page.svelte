@@ -13,6 +13,7 @@
   import { Placeholder, Surface, createBrowseState, createExpansion, sampleRows, type GroupHeader, type Status } from "@veelume/ui";
   import ItemPane from "$lib/components/catalog/ItemPane.svelte";
   import ItemRow from "$lib/components/catalog/ItemRow.svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import {
@@ -212,9 +213,9 @@
   </div>
 {/snippet}
 
-<div class="fieldrow">
+<BarLead>
   <WordField words={fieldWords} q={v.q} placeholder="Type, size, grade, maker or name" {suggestions} onq={(text) => browse.set("q", text)} {onback} />
-</div>
+</BarLead>
 
 <div class="sources" role="group" aria-label="Source">
   {#each chips as s (s)}
@@ -266,9 +267,6 @@
     flex: 1;
   }
 
-  .fieldrow {
-    display: flex;
-  }
   .sources {
     display: flex;
     flex-wrap: wrap;

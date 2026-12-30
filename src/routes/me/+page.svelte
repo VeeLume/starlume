@@ -12,6 +12,7 @@
   import Avatar from "$lib/components/Avatar.svelte";
   import { SHOW_UNRELEASED } from "$lib/unreleased";
   import { Button } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
 
   const settings = $derived(settingsStore.current);
   const account = $derived(scStore.account);
@@ -38,6 +39,8 @@
     verifying = false;
   }
 </script>
+
+<PageBar title="Your account" />
 
 <!-- Primary identity: RSI account -->
 <section class="identity">

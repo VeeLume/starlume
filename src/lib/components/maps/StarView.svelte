@@ -5,6 +5,7 @@
   import { onMount, untrack } from "svelte";
   import { SearchField, pageSearch, Button, storedValue } from "@veelume/ui";
   import type { MapSiteView, OutpostKind, Service } from "$lib/bindings";
+  import BarLead from "$lib/components/BarLead.svelte";
   import { finds } from "$lib/maps/model";
   import { marksOf } from "$lib/maps/outside/model";
   import { isMoon, moonsOf, outpostsOf, type Atlas, type Node } from "$lib/maps/star/atlas";
@@ -385,7 +386,7 @@
 
 <svelte:window {onkeydown} onpointerdown={(e) => (e.target as HTMLElement).closest(".ask") || (asked = null)} onwheel={() => (asked = null)} />
 
-<div class="line">
+<BarLead>
   <div class="find" bind:this={find} onfocusin={() => (looking = true)} onfocusout={(e) => (looking = !!find?.contains(e.relatedTarget as HTMLElement | null))}>
     <SearchField
       {@attach pageSearch}
@@ -415,7 +416,7 @@
       </div>
     {/if}
   </div>
-</div>
+</BarLead>
 
 <div class="frame">
   <StarStage bind:this={stage} {glows} {voyage} clock={now} left={navStore.left} follows={follow} {rides} onfollow={(on) => (follow = on)} {atlas} {at} {kind} {marks} {legs} {went} been={often} {flying} onground={(body, spot, place, x, y) => (asked = { body, spot, place, x, y })} {lit} covered={344} corner={layers.length ? [184, legend + 24] : [0, 0]} {tip} resting={!!outside && !inside} relief={mapStore.relief} onglobe={(id) => loadRelief(channel, id)} land={mapStore.land} floats={mapStore.floats} outside={mapStore.outside} trouble={(id) => !!mapStore.outsideError(id)} {spots} {inside} spot={v.sel} {pointed} onland={(body, spot) => loadLand(channel, body, spot)} onplace={(id) => loadOutside(channel, id)} onspot={(row) => url.set("sel", row)} {onopen} onaway={leave} onpick={onmap} onenter={(n) => go({ ...home(system), sel: n.id })} oninto={into} ondown={go} onup={() => go(upFrom(atlas, at))}>

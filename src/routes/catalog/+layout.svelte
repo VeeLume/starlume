@@ -5,7 +5,7 @@
   import { onMount, type Snippet } from "svelte";
   import { page } from "$app/state";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { keepSearch } from "$lib/keepSearch";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { itemCatalog, loadItemCatalog, refreshPrices, watchItemCatalog } from "$lib/state/itemCatalog.svelte";
@@ -45,7 +45,7 @@
   <NoGameData />
 {:else}
   <div class="page">
-    <SubPageHead title={page.url.pathname === "/catalog" ? "Items" : "Mission ships"}>
+    <PageBar title={page.url.pathname === "/catalog" ? "Items" : "Mission ships"}>
       {#if itemCatalog.prices && !itemCatalog.prices.fetchedAt}
         {#if itemCatalog.prices.online}
           <span class="note">{itemCatalog.prices.error ? "Shop prices could not be read" : "Reading shop prices…"}</span>
@@ -54,7 +54,7 @@
         {/if}
       {/if}
       {#if channel}<span class="note build">{channel.toUpperCase()} {release}</span>{/if}
-    </SubPageHead>
+    </PageBar>
     {#if itemCatalog.error}<p class="error">{itemCatalog.error}</p>{/if}
     {@render children()}
   </div>
@@ -64,7 +64,8 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    --page-gap: var(--space-5);
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
   }

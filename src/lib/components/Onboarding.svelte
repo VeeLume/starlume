@@ -260,7 +260,8 @@
 <style>
   .ob-frame {
     position: fixed;
-    inset: 0;
+    /* Under the title bar: setup can wait, moving the window cannot. */
+    inset: var(--safe-top) 0 0;
     z-index: 100;
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);

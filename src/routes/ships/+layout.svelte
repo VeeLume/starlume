@@ -56,7 +56,8 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    --page-gap: 16px;
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
     overflow: auto;

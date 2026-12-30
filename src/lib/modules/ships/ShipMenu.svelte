@@ -127,7 +127,8 @@
     align-items: center;
     gap: 8px;
     min-width: 280px;
-    padding: 7px 12px;
+    height: var(--control);
+    padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-raised);
@@ -186,7 +187,7 @@
     display: grid;
     grid-template-columns: 250px 470px;
     gap: 6px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .makers,
   .hulls,
@@ -203,7 +204,7 @@
   }
   .flat {
     width: 726px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .fh,
   .hull.row {

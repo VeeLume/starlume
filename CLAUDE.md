@@ -145,9 +145,15 @@ one right answer (fix in kit, bump — never copy a kit part into the app), to
 app.css when it is Starlume idiom, scoped `<style>` only for page-specific
 layout.
 
-A section's pages stand in the sidebar (`NavEntry.pages`), under
-`SubPageHead`, with what they share in the section's `+layout.svelte` (`keepSearch` there
-keeps each page's search); tabs on a page are views of that page. Catalogs are
+The app draws its own title bar (`Shell.WindowBar`, `state/window.svelte.ts`, the layout
+menu in `snap.rs`): page name, Ctrl+K, bell, window buttons. In a browser there is none, and
+the sidebar has these. A section's pages stand in the sidebar (`NavEntry.pages`). The title
+bar names the page, so no page shows its title. Every page starts with `PageBar`: one row for its views, its search
+and what holds for all of it, gone when there is none of that, with the title in it for
+screen readers. What a section's pages share is in its `+layout.svelte` (`keepSearch`
+there keeps each page's search); a page puts its search into the layout's bar with
+`BarLead`. What sticks while the page scrolls sticks at `var(--bar)`, under the bar. Tabs
+on a page are views of that page. Catalogs are
 `Surface.Root` → `Surface.List`; the windowed list, never a pager, and a page
 whose rows need whole records gives it a `sample` for the rows it draws while
 loading. `components/expand` (details that open under a row) is on its way out:

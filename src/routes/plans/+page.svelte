@@ -22,6 +22,7 @@
   import { ArrowRight, ArrowUpRight, Bookmark, GripVertical, Pencil, Plus, Target, Trash2 } from "lucide-svelte";
   import type { BlueprintRowView, PartChoice, PartSource, PlanBoard, PlanCraft, PlanSlot, RepFilter, StepKind, TrackKind } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
   import { KIND_TEXT, KIND_TONE, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
@@ -700,29 +701,33 @@
   </section>
 {/snippet}
 
-<div class="plans">
-  <!-- Active and Done are the page's views: the tab row Ships uses (a
-       Segmented is an input, not navigation; Valerie, 2026-11-17). -->
-  <header class="tabs" role="tablist" aria-label="Plans">
+<!-- Active and Done are the page's views, so tabs: a Segmented is an input, not
+     navigation (Valerie, 2026-11-17). -->
+{#snippet views()}
+  <div class="tabs" role="tablist" aria-label="Plans">
     {#each TABS as [id, label] (id)}
       <button type="button" role="tab" class="tab" class:active={tab === id} aria-selected={tab === id} onclick={() => (tab = id)}
         >{label}{#if board}<span class="n">{counts[id]}</span>{/if}</button
       >
     {/each}
-    <span class="grow"></span>
+  </div>
+{/snippet}
+
+<div class="plans">
+  <PageBar title="Plans" start={views}>
     {#if board}
       {#if board.inventoryAt != null}
-        <span class="dim small side">Read from the game {ago(board.inventoryAt, now)}</span>
+        <span class="dim small">Read from the game {ago(board.inventoryAt, now)}</span>
       {:else}
         {#if on("items")}
-          <a class="dim small side" href="/items">Your inventory was never read, so nothing you hold is counted</a>
+          <a class="dim small" href="/items">Your inventory was never read, so nothing you hold is counted</a>
         {:else}
-          <span class="dim small side">Your inventory was never read, so nothing you hold is counted</span>
+          <span class="dim small">Your inventory was never read, so nothing you hold is counted</span>
         {/if}
       {/if}
     {/if}
-    <span class="side"><Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button></span>
-  </header>
+    <Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button>
+  </PageBar>
 
   {#if board && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
 
@@ -1043,7 +1048,8 @@
   .plans {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    --page-gap: 14px;
+    gap: var(--page-gap);
   }
   .bar {
     display: flex;
@@ -1196,13 +1202,6 @@
   .slot-mat .mono {
     font-size: var(--text-small);
     font-weight: 400;
-  }
-
-  /* The tab row's other pieces sit on its middle, like the ship picker on
-   * Ships'. */
-  .tabs .side {
-    align-self: center;
-    margin: 0 0 6px 10px;
   }
 
   /* The session card keeps its height whatever the focus: the tiles and
@@ -1477,7 +1476,7 @@
 
   .sheet {
     position: sticky;
-    top: 16px;
+    top: calc(var(--bar) + 8px);
     display: flex;
     flex-direction: column;
     gap: 14px;

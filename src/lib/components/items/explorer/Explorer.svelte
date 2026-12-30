@@ -33,6 +33,7 @@
     type Tree,
   } from "../model/tree";
   import type { ItemsBrowse } from "./browse";
+  import BarLead from "$lib/components/BarLead.svelte";
   import Browse from "./Browse.svelte";
   import ChipButton from "./ChipButton.svelte";
   import Detail from "./Detail.svelte";
@@ -252,7 +253,7 @@
 <svelte:window {onkeydown} />
 
 <div class="explorer">
-  <div class="navrow">
+  <BarLead>
     <ScopeField
       {tree}
       {view}
@@ -279,7 +280,7 @@
     {#if !resMode}
       <ChipButton on={bricked} onclick={() => browse.set("bricked", bricked ? "" : "1")}>Show bricked</ChipButton>
     {/if}
-  </div>
+  </BarLead>
 
   <div class="title-row">
     <h2>{at.name}</h2>
@@ -383,15 +384,9 @@
   .explorer {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
     flex: 1;
     min-height: 0;
-  }
-  .navrow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
   }
   .title-row {
     display: flex;
@@ -402,9 +397,9 @@
   h2 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 1.6rem;
+    font-size: 1.15rem;
     font-weight: var(--weight-bold);
-    line-height: 1.1;
+    line-height: 1.3;
     color: var(--text-strong);
   }
   .summary {

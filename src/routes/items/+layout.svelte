@@ -8,7 +8,7 @@
   import { Button } from "@veelume/ui";
   import { page } from "$app/state";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { keepSearch } from "$lib/keepSearch";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { itemsStore, listenForItemsChanges, loadFinder, loadItems, refreshItems } from "$lib/state/items.svelte";
@@ -47,10 +47,10 @@
 </script>
 
 <div class="page">
-  <SubPageHead title={TITLES[page.url.pathname] ?? "My Items"}>
+  <PageBar title={TITLES[page.url.pathname] ?? "My Items"}>
     <span class="updated">{updated ? `Read from the game ${updated}` : "Not read yet"}</span>
     <Button variant="secondary" onclick={refreshItems} disabled={itemsStore.refreshing}>{itemsStore.refreshing ? "Reading…" : "Refresh"}</Button>
-  </SubPageHead>
+  </PageBar>
 
   {#if itemsStore.error}<p class="text-sm text-destructive">{itemsStore.error}</p>{/if}
   {#if itemsStore.finderError}<p class="text-sm text-destructive">{itemsStore.finderError}</p>{/if}

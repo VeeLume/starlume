@@ -6,7 +6,7 @@
   // Rust-side.
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { onDestroy, onMount } from "svelte";
   import { Button, Switch } from "@veelume/ui";
   import { RefreshCw, X } from "lucide-svelte";
@@ -58,31 +58,45 @@
   onDestroy(() => stop?.());
 </script>
 
-<div class="page">
-  <SubPageHead title="Dev Tracker">
-    {#if gateOpen}
-      <span class="dim status">
-        {#if filling}
-          ⟳ {activityLabel(filling)}
-        {:else if overview?.throttled_until}
-          Spectrum is rate-limiting; paused for a moment
-        {:else if overview?.fetched_at}
-          Updated {postAge(overview.fetched_at * 1000)}
-        {/if}
-      </span>
-      <Button variant="ghost" disabled={!overview?.unread} onclick={() => void markAllRead()}>
-        Mark all read
-      </Button>
-      <Button
-        variant="secondary"
-        disabled={devtrackerStore.refreshing}
-        title="Check for new posts"
-        onclick={() => void refreshDevtracker()}
-      >
-        <RefreshCw size={14} /> Refresh
-      </Button>
+{#snippet whose()}
+  {#if author}
+    <span class="chip">
+      All posts by <strong>{author.nickname}</strong>, filtered-out included
+      <button data-tip="Back to the feed" aria-label="Back to the feed" onclick={() => void goto("/devtracker")}><X size={13} /></button>
+    </span>
+  {:else}
+    <label class="toggle">
+      <Switch label="Show filtered-out" checked={showFiltered} onchange={(v) => (showFiltered = v)} />
+      Show filtered-out <span class="dim">({hiddenCount})</span>
+    </label>
+  {/if}
+{/snippet}
+
+{#snippet reading()}
+  <span class="dim status">
+    {#if filling}
+      ⟳ {activityLabel(filling)}
+    {:else if overview?.throttled_until}
+      Spectrum is rate-limiting; paused for a moment
+    {:else if overview?.fetched_at}
+      Updated {postAge(overview.fetched_at * 1000)}
     {/if}
-  </SubPageHead>
+  </span>
+  <Button variant="ghost" disabled={!overview?.unread} onclick={() => void markAllRead()}>
+    Mark all read
+  </Button>
+  <Button
+    variant="secondary"
+    disabled={devtrackerStore.refreshing}
+    title="Check for new posts"
+    onclick={() => void refreshDevtracker()}
+  >
+    <RefreshCw size={14} /> Refresh
+  </Button>
+{/snippet}
+
+<div class="page">
+  <PageBar title="Dev Tracker" lead={gateOpen ? whose : undefined} children={gateOpen ? reading : undefined} />
 
   {#if devtrackerStore.error}<p class="error">{devtrackerStore.error}</p>{/if}
   {#if overview?.last_error}
@@ -94,23 +108,6 @@
   {:else if overview.gate.state === "closed"}
     <GateNotice reason={overview.gate.reason} />
   {:else}
-    <div class="feed-tools">
-      {#if author}
-        <span class="chip">
-          All posts by <strong>{author.nickname}</strong>, filtered-out included
-          <button data-tip="Back to the feed" aria-label="Back to the feed" onclick={() => void goto("/devtracker")}><X size={13} /></button>
-        </span>
-        <span class="grow"></span>
-      {/if}
-      <label class="toggle" class:hidden={author}>
-        <Switch
-          label="Show filtered-out"
-          checked={showFiltered}
-          onchange={(v) => (showFiltered = v)}
-        />
-        Show filtered-out <span class="dim">({hiddenCount})</span>
-      </label>
-    </div>
     {#if posts.length === 0}
       <p class="dim">
         {#if overview.fetched_at}
@@ -139,16 +136,8 @@
     flex-direction: column;
     gap: 8px;
   }
-  .grow {
-    flex: 1;
-  }
   .status {
     font-size: var(--text-small);
-  }
-  .feed-tools {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
   }
   .chip {
     display: inline-flex;
@@ -167,9 +156,6 @@
   .chip button:hover {
     color: var(--primary-text);
   }
-  .hidden {
-    display: none;
-  }
   .toggle {
     display: inline-flex;
     align-items: center;
@@ -179,7 +165,7 @@
   /* Sticky while its day scrolls by. */
   .day {
     position: sticky;
-    top: 0;
+    top: var(--bar);
     z-index: 1;
     display: flex;
     align-items: center;

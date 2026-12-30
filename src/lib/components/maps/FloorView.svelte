@@ -11,6 +11,7 @@
   import type { Box } from "$lib/maps/view";
   import { dataStore } from "$lib/state/data.svelte";
   import { loadMap, mapStore } from "$lib/state/maps.svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
   import FloorPane from "./FloorPane.svelte";
   import FloorStage from "./FloorStage.svelte";
   import MapChip from "./MapChip.svelte";
@@ -89,7 +90,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="line">
+<BarLead>
   <SearchField
     {@attach pageSearch}
     class="w-70 flex-none"
@@ -98,7 +99,7 @@
     placeholder="Card, fuse, door or terminal"
     label="Search this place"
   />
-</div>
+</BarLead>
 
 <div class="chips" role="group" aria-label="Show one kind">
   {#each types as t (t.kind)}

@@ -196,8 +196,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 38px;
-    padding: 4px 6px;
+    min-height: var(--control);
+    padding: 3px 6px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);

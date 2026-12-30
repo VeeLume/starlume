@@ -9,7 +9,7 @@ use crate::{
     gamelog, groups, items, langpatch, launcher, maps, mining, mining_capture, modules, nav,
     no_air, notify, overlay_mining, overlay_nav, overlay_needs, overlay_stops, patchnotes,
     performance, plans, presence, pull_up, sc, scfriends, session, session_names, session_ships,
-    settings, ships, telemetry, uex, window,
+    settings, ships, snap, telemetry, uex, window,
 };
 
 /// Single source of truth for the IPC command list. Used both by `run()` at
@@ -21,6 +21,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         settings::update_settings,
         settings::list_grpc_features,
         window::take_restore_route,
+        snap::place_maximize_button,
         overlay_mining::overlay_mining_state,
         overlay_mining::overlay_mining_hud,
         overlay_mining::overlay_mining_status,

@@ -4,6 +4,7 @@
   // the user orders and hides them in customize mode, saved Rust-side as
   // `AppSettings.home_cards` (frontend rule 6). Cards read stores only:
   // Home fetches nothing and starts no polling.
+  import PageBar from "$lib/components/PageBar.svelte";
   import Pill from "$lib/components/Pill.svelte";
   import { Button } from "@veelume/ui";
   import { ArrowRight, ChevronDown, ChevronUp, Eye, EyeOff, SlidersHorizontal } from "lucide-svelte";
@@ -31,20 +32,21 @@
   const reset = () => void applySettings({ home_cards: [] });
 </script>
 
+{#snippet hint()}
+  {#if customizing}<span class="dim">Arrange and hide cards. Changes save as you go.</span>{/if}
+{/snippet}
+
 <div class="home">
-  <header class="bar">
+  <PageBar title="Home" lead={hint}>
     {#if customizing}
-      <span class="dim">Arrange and hide cards. Changes save as you go.</span>
-      <span class="grow"></span>
       <Button variant="ghost" onclick={reset}>Reset</Button>
       <Button onclick={() => (customizing = false)}>Done</Button>
     {:else}
-      <span class="grow"></span>
       <Button variant="ghost" onclick={() => (customizing = true)}>
         <SlidersHorizontal size={15} /> Customize
       </Button>
     {/if}
-  </header>
+  </PageBar>
 
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -108,16 +110,13 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    --page-gap: 12px;
+    gap: var(--page-gap);
   }
-  .bar,
   .home-card header {
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .bar {
-    min-height: 36px;
   }
   .grow {
     flex: 1;

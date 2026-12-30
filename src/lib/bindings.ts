@@ -31,6 +31,12 @@ async takeRestoreRoute() : Promise<string | null> {
     return await TAURI_INVOKE("take_restore_route");
 },
 /**
+ * Lay the native button where the page drew its own, or take it away.
+ */
+async placeMaximizeButton(place: ButtonPlace | null) : Promise<void> {
+    await TAURI_INVOKE("place_maximize_button", { place });
+},
+/**
  * The card shown now (catch-up for the overlay page).
  */
 async overlayMiningState() : Promise<OverlayMiningView | null> {
@@ -2625,6 +2631,10 @@ export type BuildInfoView = { label: string; value: string }
  * A link under the activity. Discord hides buttons on your own profile.
  */
 export type Button = { label: string; url: string }
+/**
+ * The page's maximize button, in physical pixels of the window's inside.
+ */
+export type ButtonPlace = { x: number; y: number; width: number; height: number }
 /**
  * One option for a port.
  */

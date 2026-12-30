@@ -69,6 +69,7 @@ mod session_names;
 mod session_ships;
 mod settings;
 mod ships;
+mod snap;
 mod spoken;
 mod state;
 mod suspend;

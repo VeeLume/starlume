@@ -8,6 +8,7 @@
   // network.
   import { untrack } from "svelte";
   import { Select, type SelectOption } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
   import type { SystemView } from "$lib/bindings";
   import PowerPanel from "$lib/modules/ships/PowerPanel.svelte";
   import SlotCards, { SYSTEMS, change, type Entry, type Fig } from "$lib/modules/ships/SlotCards.svelte";
@@ -209,20 +210,22 @@
   });
 </script>
 
-<header>
-  <h1>Build</h1>
+{#snippet loadout()}
   {#if shipsUi.ship && channel}
     <div class="loadout">
       <LoadoutBar {channel} {shipName} />
     </div>
   {/if}
+{/snippet}
+
+<PageBar title="Build" lead={loadout}>
   <div class="open">
     <ShipMenu ships={allShips.filter((s) => !s.base)} value={baseOf} onpick={openShip} />
     {#if shipsUi.ship && editions.length > 1}
       <Select label="Edition" options={editionOptions} value={shipsUi.ship} onchange={openShip} />
     {/if}
   </div>
-</header>
+</PageBar>
 
 {#if !shipsUi.ship}
   <p class="hint">No ship is open. Pick one above, or from <a href="/ships">all ships</a>.</p>
@@ -334,30 +337,8 @@
 {/if}
 
 <style>
-  /* One row: the page's name, the open loadout, the ship. */
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 0;
-  }
-  h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: var(--weight-bold);
-    color: var(--text-strong);
-  }
-  /* The open loadout in the middle, taking the room between the name and
-   * the ship. */
-  .loadout {
-    flex: 1 1 auto;
-    margin-inline: 16px;
-  }
-  /* The open ship and its edition at the row's end; on a narrow window they
-   * wrap under it rather than scrolling the page sideways. */
+  /* One row: the open loadout, and the ship at its end. */
   .open {
-    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

@@ -9,7 +9,7 @@
   import { page } from "$app/state";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import {
     listenForMiningChanges,
@@ -90,7 +90,7 @@
 </script>
 
 <div class="page">
-  <SubPageHead title={TITLES[path] ?? "Mining"} />
+  <PageBar title={TITLES[path] ?? "Mining"} />
 
   {#if ready && !channel}
     <NoGameData />
