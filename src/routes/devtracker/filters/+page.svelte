@@ -4,7 +4,7 @@
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import { Switch } from "@veelume/ui";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import FollowList from "$lib/modules/devtracker/FollowList.svelte";
   import { devtrackerStore, setNotifyOps, watchDevtracker } from "$lib/state/devtracker.svelte";
 
@@ -15,7 +15,7 @@
 </script>
 
 <div class="page">
-  <SubPageHead title="Filters and follows" />
+  <PageBar title="Filters and follows" />
   {#if devtrackerStore.error}<p class="error">{devtrackerStore.error}</p>{/if}
   {#if overview}
     <section class="card settings">

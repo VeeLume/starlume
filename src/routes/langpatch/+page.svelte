@@ -15,6 +15,7 @@
   import { channelHue, channelTone } from "$lib/channels";
   import { installChangelist, installVersion } from "$lib/home/version";
   import { postAge } from "$lib/modules/devtracker/time";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { gameTag } from "$lib/components/langpatch/preview";
   import { patcherSummary } from "$lib/components/langpatch/examples";
   import PatcherExample from "$lib/components/langpatch/PatcherExample.svelte";
@@ -115,23 +116,26 @@
   }
 </script>
 
+{#snippet auto()}
+  {#if overview}
+    <label class="switch-row">
+      Keep patches up to date
+      <Switch
+        label="Keep patches up to date"
+        checked={overview.auto_patch}
+        onchange={(v) => mutate((u) => (u.auto_patch = v))}
+      />
+    </label>
+  {/if}
+{/snippet}
+
 <div class="lp-page">
+  <PageBar title="Text Patching" children={auto} />
   {#if langpatchStore.error}
     <p class="text-sm text-destructive">{langpatchStore.error}</p>
   {/if}
 
   {#if overview}
-    <div class="top">
-      <label class="switch-row">
-        Keep patches up to date
-        <Switch
-          label="Keep patches up to date"
-          checked={overview.auto_patch}
-          onchange={(v) => mutate((u) => (u.auto_patch = v))}
-        />
-      </label>
-    </div>
-
     <div class="cols">
       <div class="left">
         {#each overview.installs as install (install.channel_key)}
@@ -313,18 +317,15 @@
 </div>
 
 <style>
-  /* The page fits the window (main's padding on both sides); only the
+  /* The page fits the window; only the
    * preview inside the detail scrolls. A narrow window stacks and scrolls. */
   .lp-page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
-    height: calc(100vh - 2 * var(--content-pad));
+    --page-gap: var(--space-5);
+    gap: var(--page-gap);
+    height: 100%;
     min-height: 0;
-  }
-  .top {
-    display: flex;
-    justify-content: flex-end;
   }
   .switch-row {
     display: inline-flex;

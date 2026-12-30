@@ -28,7 +28,11 @@
 main {
   /* The kit Shell.Content's <main> is bare; unmigrated pages assume the old
    * layout's content padding. Moves into kit surfaces per page. */
-  padding: var(--content-pad);
+  padding: var(--content-top) var(--content-pad) var(--content-pad);
+}
+/* The bar stands at the window's edge, level with the sidebar's first row. */
+main:has(.page-bar) {
+  padding-top: 0;
 }
 main p {
   margin-block: 0.8em;
@@ -226,6 +230,8 @@ main ol {
   --sidebar-width: 200px;
   --detail-panel-width: 340px;
   --content-pad: 24px;
+  /* Above a page that has no bar (PageBar.svelte). */
+  --content-top: 16px;
 
   /* ── Motion — fast, subtle, no bounce ─────────────────────────────── */
   --transition-fast: 90ms;
@@ -549,6 +555,47 @@ table.data tr.selected {
   font-size: var(--text-small);
   font-weight: normal;
   color: var(--text-faint);
+}
+
+/* ── The page's bar (PageBar.svelte) ──────────────────────────────────── */
+
+/* One row for views, search and actions, which stays while the page scrolls.
+ * What does not fit goes to a row below. The page starts 8px under it: one
+ * whose own gap is another says so in --page-gap. */
+.page-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  min-height: var(--bar);
+  margin-bottom: calc(8px - var(--page-gap, 8px));
+  background: var(--bg);
+}
+.page-bar > .lead {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.page-bar > .lead.filled {
+  flex-basis: 260px;
+  padding-block: 6px;
+}
+.page-bar > .tabs {
+  align-items: stretch;
+  align-self: stretch;
+  margin: 0;
+  border: 0;
+}
+.page-bar > .tabs .tab {
+  align-items: center;
+  margin: 0;
+  padding-block: 0;
 }
 
 /* ── Onboarding & What's new ──────────────────────────────────────────── */

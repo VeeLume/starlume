@@ -13,6 +13,7 @@
   import type { ShipRowView, ShipsHomeView } from "$lib/bindings";
   import { holds } from "$lib/search/match";
   import { shipsMarket } from "$lib/state/ships.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { byGroup, groupOf } from "./group";
   import ShipTile from "./ShipTile.svelte";
   import UexLink from "./UexLink.svelte";
@@ -133,26 +134,28 @@
   };
 </script>
 
+{#snippet search()}
+  <label class="find">
+    <Search size={15} />
+    <input
+      {@attach pageSearch}
+      value={browse.values.q}
+      oninput={(e) => browse.set("q", e.currentTarget.value)}
+      placeholder="Find a ship by name, role or maker"
+      aria-label="Find a ship"
+    />
+  </label>
+{/snippet}
+
 <div class="home">
-  <div class="tools">
-    <label class="find">
-      <Search size={15} />
-      <input
-        {@attach pageSearch}
-        value={browse.values.q}
-        oninput={(e) => browse.set("q", e.currentTarget.value)}
-        placeholder="Find a ship by name, role or maker"
-        aria-label="Find a ship"
-      />
-    </label>
+  <PageBar title="Ships" lead={search}>
     <Select label="Where to get it" options={getOptions} value={browse.values.get} onchange={(v) => browse.set("get", v)} />
     <Select label="Maker" options={makerOptions} value={maker} onchange={(v) => browse.set("maker", v)} />
     <Select label="Landing pad" options={padOptions} value={pad} onchange={(v) => browse.set("pad", v)} />
     <Select label="Crew" options={crewOptions} value={browse.values.crew} onchange={(v) => browse.set("crew", v)} />
-    <span class="grow"></span>
     <Select label="Order" options={sortOptions} value={sort} onchange={(v) => browse.set("sort", v)} />
     <small class="source">In-game prices from <UexLink />, reported by players</small>
-  </div>
+  </PageBar>
 
   {#if !narrowed}
     {#if owned.length}
@@ -208,21 +211,13 @@
   .home {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-  }
-  /* One row of the same controls; on a narrow window they wrap. */
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-  .grow {
-    flex: 1;
+    --page-gap: 18px;
+    gap: var(--page-gap);
   }
   .find {
     display: flex;
-    flex: 0 1 360px;
+    flex: 1;
+    max-width: 360px;
     align-items: center;
     gap: 8px;
     height: 36px;

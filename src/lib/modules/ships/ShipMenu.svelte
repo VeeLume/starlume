@@ -127,7 +127,8 @@
     align-items: center;
     gap: 8px;
     min-width: 280px;
-    padding: 7px 12px;
+    height: var(--control);
+    padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-raised);

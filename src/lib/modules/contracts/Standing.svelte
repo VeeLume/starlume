@@ -12,6 +12,7 @@
   import { Figure, Figures, Button, createExpansion } from "@veelume/ui";
   import { Expand } from "$lib/components/expand";
   import type { MissionEntryView } from "$lib/bindings";
+  import BarLead from "$lib/components/BarLead.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { getMissions } from "$lib/state/catalog.svelte";
@@ -108,7 +109,7 @@
 {#if ready && !dataStore.channel}
   <NoGameData />
 {:else}
-  <div class="head">
+  <BarLead>
     {#if standingStore.known && standingStore.fetchedAt != null}
       <span class="note">Read from the game {ago(standingStore.fetchedAt)}</span>
     {:else}
@@ -118,7 +119,7 @@
     <Button variant={standingStore.known ? "secondary" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
       {standingStore.refreshing ? "Reading…" : standingStore.known ? "Read again" : "Read your standing"}
     </Button>
-  </div>
+  </BarLead>
   {#if standingStore.error}<p class="error">{standingStore.error}</p>{/if}
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -253,11 +254,6 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
   .grow {
     flex: 1;
   }

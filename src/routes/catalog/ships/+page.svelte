@@ -6,6 +6,7 @@
   import { Placeholder, Surface, createBrowseState, sampleRows, type Status } from "@veelume/ui";
   import ShipPane from "$lib/components/catalog/ShipPane.svelte";
   import ShipRow from "$lib/components/catalog/ShipRow.svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
   import WordField from "$lib/components/WordField.svelte";
   import { findShips, type Ship } from "$lib/catalog/ships";
   import { itemCatalog } from "$lib/state/itemCatalog.svelte";
@@ -63,9 +64,9 @@
   <p class="nothing">Nothing matches.</p>
 {/snippet}
 
-<div class="fieldrow">
+<BarLead>
   <WordField words={[]} q={v.q} placeholder="Ship, part or mission" suggestions={[]} onq={(text) => browse.set("q", text)} onback={() => {}} />
-</div>
+</BarLead>
 
 <div class="work">
   <Surface.Supporting title="Ship" open={sheetOpen} onopen={(next) => (sheetOpen = next)} width={sheetWidth} onresize={(w) => (sheetWidth = w)}>
@@ -91,9 +92,6 @@
 </div>
 
 <style>
-  .fieldrow {
-    display: flex;
-  }
   .work {
     flex: 1;
     min-height: 0;

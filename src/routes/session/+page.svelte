@@ -6,6 +6,7 @@
   // Reads the session store only (rules 1, 2).
   import { onMount } from "svelte";
   import { Segmented, createBrowseState } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { channelHue } from "$lib/channels";
   import { sessionStore, watchSession } from "$lib/state/session.svelte";
   import Overview from "$lib/modules/session/Overview.svelte";
@@ -74,9 +75,7 @@
 </script>
 
 <div class="page">
-  <header>
-    <h1>Session Log</h1>
-    <span class="grow"></span>
+  <PageBar title="Session Log">
     {#if played.length > 1}
       <div class="pills" role="group" aria-label="Channel">
         {#each played as c (c)}
@@ -92,7 +91,7 @@
       </div>
     {/if}
     <Segmented options={SPANS} value={span} onchange={(v) => browse.set("days", v)} />
-  </header>
+  </PageBar>
   {#if sessionStore.error}
     <p class="error">{sessionStore.error}</p>
   {/if}
@@ -142,22 +141,10 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    --page-gap: 14px;
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 14px;
-  }
-  h1 {
-    margin: 0;
-    line-height: 1;
-  }
-  .grow {
-    flex: 1;
   }
   .pill i {
     width: 7px;

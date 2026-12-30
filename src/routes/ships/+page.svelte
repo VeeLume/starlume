@@ -2,7 +2,6 @@
   // Every ship. One picked here opens on its Build page.
   import { untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
   import ShipsHome from "$lib/modules/ships/ShipsHome.svelte";
   import { dataStore } from "$lib/state/data.svelte";
   import { loadHome, openShip, shipsHome, shipsStore } from "$lib/state/ships.svelte";
@@ -19,5 +18,4 @@
   }
 </script>
 
-<SubPageHead title="Ships" />
 <ShipsHome ships={shipsStore.ships ?? []} home={shipsHome.view} onopen={open} />

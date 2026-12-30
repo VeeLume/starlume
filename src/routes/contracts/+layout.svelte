@@ -4,7 +4,7 @@
   // which links here.
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
-  import SubPageHead from "$lib/components/SubPageHead.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { keepSearch } from "$lib/keepSearch";
 
   let { children }: { children: Snippet } = $props();
@@ -12,7 +12,7 @@
 </script>
 
 <div class="contracts">
-  <SubPageHead title={page.url.pathname === "/contracts" ? "Contracts" : "Standing"} />
+  <PageBar title={page.url.pathname === "/contracts" ? "Contracts" : "Standing"} />
   {@render children()}
 </div>
 
@@ -20,7 +20,8 @@
   .contracts {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    --page-gap: 12px;
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
   }

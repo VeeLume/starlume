@@ -9,6 +9,7 @@
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Button, Segmented, Settings, Switch } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { commands, type OverlayDebugMode, type NoAirSettings, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
@@ -145,14 +146,9 @@
   <Button variant="secondary" disabled={playing} onclick={test}>Hear it</Button>
 {/snippet}
 
-<div class="ov-page">
-  <header class="ov-head">
-    <h1>Overlay</h1>
-    {#if settings}
-      <span class="ov-mark" class:on={settings.overlay_enabled}><i></i>{settings.overlay_enabled ? "Shows over the game" : "Off"}</span>
-    {/if}
-  </header>
+<PageBar title="Overlay" />
 
+<div class="ov-page">
   {#if settings && mining}
     <Settings.Section>
       <Settings.Row
@@ -491,32 +487,12 @@
     gap: 14px;
     max-width: 1040px;
   }
-  .ov-head {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 26px;
-  }
-  .ov-head h1 {
-    margin: 0;
-    line-height: 1;
-    letter-spacing: 0.02em;
-  }
-  .ov-mark {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-small);
-    color: var(--text-dim);
-  }
-  .ov-mark i,
   .tab .dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--text-faint);
   }
-  .ov-mark.on i,
   .tab .dot.on {
     background: var(--success);
   }

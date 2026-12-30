@@ -13,6 +13,7 @@
     watchScFriends,
   } from "$lib/state/scfriends.svelte";
   import { postAge } from "$lib/modules/devtracker/time";
+  import PageBar from "$lib/components/PageBar.svelte";
   import FriendMark from "$lib/modules/friends/FriendMark.svelte";
   import GateNotice from "$lib/modules/friends/GateNotice.svelte";
   import ServerFriends from "$lib/modules/friends/ServerFriends.svelte";
@@ -52,19 +53,23 @@
   </span>
 {/snippet}
 
+{#snippet search()}
+  {#if view?.friends.length}
+    <SearchField {@attach pageSearch} class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
+  {/if}
+{/snippet}
+
+{#snippet checked()}
+  {#if view?.read_at != null}
+    <span class="dim small" class:late={!scFriendsStore.current}>Checked {postAge(view.read_at, now)}</span>
+  {/if}
+  <Button variant="ghost" disabled={scFriendsStore.refreshing} onclick={() => void refreshScFriends()}>
+    <RefreshCw size={14} /> Check now
+  </Button>
+{/snippet}
+
 <div class="page">
-  <header>
-    <h1>Friends</h1>
-    <span class="grow"></span>
-    {#if view?.allowed}
-      {#if view.read_at != null}
-        <span class="dim small" class:late={!scFriendsStore.current}>Checked {postAge(view.read_at, now)}</span>
-      {/if}
-      <Button variant="ghost" disabled={scFriendsStore.refreshing} onclick={() => void refreshScFriends()}>
-        <RefreshCw size={14} /> Check now
-      </Button>
-    {/if}
-  </header>
+  <PageBar title="Friends" lead={view?.allowed ? search : undefined} children={view?.allowed ? checked : undefined} />
 
   {#if scFriendsStore.error}<p class="error">{scFriendsStore.error}</p>{/if}
 
@@ -77,8 +82,6 @@
     {:else if view.friends.length === 0}
       <p class="dim">Your in-game friends list is empty.</p>
     {:else}
-      <SearchField {@attach pageSearch} class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
-
       <section>
         <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
         {#if on.length}
@@ -129,20 +132,11 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    --page-gap: 14px;
+    gap: var(--page-gap);
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 36px;
-  }
-  h1,
   p {
     margin: 0;
-  }
-  .grow {
-    flex: 1;
   }
   .small {
     font-size: var(--text-small);

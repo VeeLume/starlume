@@ -13,6 +13,7 @@
   import { Button, Placeholder, Surface, createBrowseState, sampleRows, type GroupDef, type GroupHeader, type Status } from "@veelume/ui";
   import type { BlueprintRowView, ManufacturerRowView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
   import FamilyRow from "$lib/modules/crafting/FamilyRow.svelte";
   import RecipeSheet from "$lib/modules/crafting/RecipeSheet.svelte";
@@ -353,25 +354,30 @@
   {/if}
 {/snippet}
 
+{#snippet shows()}
+  <div class="tabs views" role="tablist" aria-label="Show">
+    {#each VIEWS as [id, label, test] (id)}
+      <button
+        type="button"
+        role="tab"
+        class="tab"
+        class:active={v.show === id}
+        aria-selected={v.show === id}
+        onclick={() => browse.set("show", id)}>{label}<span class="n">{fmtN(families.filter((f) => test(f) && inWords(f)).length)}</span></button
+      >
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet search()}
+  <WordField {words} q={v.q} placeholder="A blueprint, a kind, a material…" {suggestions} onq={(text) => browse.set("q", text)} {onback} />
+{/snippet}
+
 {#if ready && !channel}
   <NoGameData />
 {:else}
   <div class="page">
-    <header class="pagehead">
-      <h1>Crafting</h1>
-      <div class="tabs views" role="tablist" aria-label="Show">
-        {#each VIEWS as [id, label, test] (id)}
-          <button
-            type="button"
-            role="tab"
-            class="tab"
-            class:active={v.show === id}
-            aria-selected={v.show === id}
-            onclick={() => browse.set("show", id)}>{label}<span class="n">{fmtN(families.filter((f) => test(f) && inWords(f)).length)}</span></button
-          >
-        {/each}
-      </div>
-      <span class="grow"></span>
+    <PageBar title="Crafting" start={shows} lead={search}>
       {#if syncable}
         <span class="read" data-tip={readAgo ? `What you own was read from the game ${readAgo}` : ""}
           >{readAgo ? `Read ${readAgo.split(",")[0]}` : "Not read yet"}</span
@@ -382,11 +388,7 @@
       {:else}
         <a class="read" href="/settings/online">Read what you own from the game</a>
       {/if}
-    </header>
-
-    <div class="fieldrow">
-      <WordField {words} q={v.q} placeholder="A blueprint, a kind, a material…" {suggestions} onq={(text) => browse.set("q", text)} {onback} />
-    </div>
+    </PageBar>
 
     {#if error}<p class="error">{error}</p>{/if}
     {#if craftingStore.error}<p class="error">{craftingStore.error}</p>{/if}
@@ -429,39 +431,24 @@
 
 <style>
   .page {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     height: 100%;
     min-height: 0;
   }
-  .fieldrow {
-    display: flex;
-  }
   .work {
     flex: 1;
     min-height: 0;
   }
-  .pagehead {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: var(--weight-bold);
-    color: var(--text-strong);
-  }
-  .views {
-    align-self: flex-end;
-    margin-bottom: 0;
-    border-bottom: 0;
-  }
-  .grow {
-    flex: 1;
+  /* Beside the search where both fit, else a row of their own under it. */
+  @container (width < 1160px) {
+    .views {
+      order: 1;
+      flex-basis: 100%;
+      height: 36px;
+    }
   }
   .read {
     white-space: nowrap;

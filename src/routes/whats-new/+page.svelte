@@ -290,7 +290,7 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    min-height: calc(100vh - 2 * var(--content-pad));
+    min-height: calc(100vh - var(--content-top) - var(--content-pad));
     border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background: var(--bg-raised);
