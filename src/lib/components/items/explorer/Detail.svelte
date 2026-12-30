@@ -106,7 +106,7 @@
     const c = dataStore.channel;
     if (!copy || !c) return;
     void openCopy(c, copy.kind.guid.toLowerCase(), copy.key);
-    void goto("/ships?tab=build");
+    void goto("/ships/build");
   }
 
   const subtitle = $derived(

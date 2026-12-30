@@ -53,11 +53,11 @@ export function copyHeadings(copies: CopyFacts[], end: (t: number) => string = r
   });
 }
 
-/** My Items, Ships view, on the ship with this key (its entitlement URN).
+/** My Items' Ships page, on the ship with this key (its entitlement URN).
  *  A bricked leftover only shows there with "Show bricked" on. */
 export function myItemsShipHref(key: string, bricked = false): string {
   const id = `ship:${key}`;
-  const p = new URLSearchParams({ view: "ships", at: id, sel: id });
+  const p = new URLSearchParams({ at: id, sel: id });
   if (bricked) p.set("bricked", "1");
-  return `/items?${p}`;
+  return `/items/ships?${p}`;
 }

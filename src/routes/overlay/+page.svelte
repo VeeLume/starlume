@@ -9,10 +9,8 @@
   // is AppSettings (overlay_*); the overlay window follows a change at once
   // (settings:changed). The window itself is the /hud route.
   import { Button, Segmented, Settings, Switch } from "@veelume/ui";
-  import { goto } from "$app/navigation";
   import { commands, type OverlayDebugMode, type NoAirSettings, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
-  import { miningUi } from "$lib/state/mining.svelte";
   import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
   import NavPreview from "$lib/maps/way/NavPreview.svelte";
   import NeedsPreview from "$lib/overlay/NeedsPreview.svelte";
@@ -189,10 +187,7 @@
           <b>Mining</b>
           <span>Reads the game's scan panel and the charge, and solves the rock with your Calculator loadout.</span>
         </span>
-        <Button variant="secondary" onclick={() => {
-            miningUi.view = "calc";
-            void goto("/mining");
-          }}>Open the Calculator</Button>
+        <Button variant="secondary" href="/mining">Open the calculator</Button>
         <Switch label="Mining layer" checked={miningOn} onchange={(v) => toggleLayer("mining", v)} />
       </div>
 

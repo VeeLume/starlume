@@ -6,6 +6,7 @@
   // place's rock types. Every row carries the ship's class split (the class
   // table); the rock type card rolls a rock. The selection is the store's
   // session state, so a visit to the calculator keeps it.
+  import { goto } from "$app/navigation";
   import { SearchField, pageSearch, Segmented } from "@veelume/ui";
   import type { ClassSharesView, LoadoutView, MiningCatalogView, PlaceNodeView } from "$lib/bindings";
   import { miningStore, miningUi, rollRock, useRolled } from "$lib/state/mining.svelte";
@@ -205,6 +206,7 @@
       rockType: rock.name,
       place: miningStore.rolled?.place?.name ?? (miningUi.mode === "place" && place ? place.node.name : area.name),
     });
+    void goto("/mining");
   }
 </script>
 

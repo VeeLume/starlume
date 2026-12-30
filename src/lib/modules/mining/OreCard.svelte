@@ -8,6 +8,7 @@
   // the ore's share, so a trace of it in another ore's rock sinks), richest,
   // or heaviest. "Tune a loadout" opens Loadouts measured on this ore's rocks
   // (design pass 5: question 4, the best loadout for an ore, without a form).
+  import { goto } from "$app/navigation";
   import { Button, Segmented } from "@veelume/ui";
   import type { AreaView, ClassSharesView } from "$lib/bindings";
   import NowCard from "$lib/components/NowCard.svelte";
@@ -80,7 +81,7 @@
     <Button variant="secondary" onclick={() => {
         miningUi.measure = "all";
         miningUi.measureOre = ore;
-        miningUi.view = "lo";
+        void goto("/mining/loadouts");
       }}>Tune a loadout for {name} →</Button>
     <small class="faint">opens Loadouts measured on {name}</small>
   </div>

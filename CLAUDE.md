@@ -146,7 +146,8 @@ app.css when it is Starlume idiom, scoped `<style>` only for page-specific
 layout.
 
 A section's pages stand in the sidebar (`NavEntry.pages`), under
-`SubPageHead`; tabs on a page are views of that page. Catalogs are
+`SubPageHead`, with what they share in the section's `+layout.svelte` (`keepSearch` there
+keeps each page's search); tabs on a page are views of that page. Catalogs are
 `Surface.Root` → `Surface.List`; the windowed list, never a pager, and a page
 whose rows need whole records gives it a `sample` for the rows it draws while
 loading. `components/expand` (details that open under a row) is on its way out:
