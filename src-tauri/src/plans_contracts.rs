@@ -112,6 +112,8 @@ pub(crate) fn gather(
                 .rep_required
                 .iter()
                 .filter(|r| r.exclude)
+                // No rep with a rival closes nothing.
+                .filter(|r| standing.is_none_or(|s| score_on(s, r).is_some()))
                 .filter_map(window)
                 .collect(),
             chain: m
@@ -175,15 +177,8 @@ pub(crate) fn gather(
                 min: r.min_reputation,
             })
             .collect();
-        let score = standing.and_then(|s| {
-            s.reputations
-                .iter()
-                .find(|r| {
-                    r.org_geid.as_deref() == Some(geid.as_str())
-                        && req.scope.as_deref().is_none_or(|sc| r.scope_id == sc)
-                })
-                .map(|r| i64::from(r.score))
-        });
+        // The reading lists only who you have rep with: no row is 0.
+        let score = standing.map(|s| score_on(s, req).unwrap_or(0));
         let last = ranks.len().saturating_sub(1);
         let sources = missions
             .iter()
@@ -244,6 +239,20 @@ pub(crate) fn gather(
         );
     }
     out
+}
+
+/// Your score on the ladder a requirement asks for; `None` when the reading
+/// has no row for it.
+fn score_on(standing: &PlayerStanding, req: &RepRequirement) -> Option<i64> {
+    let geid = req.faction_geid.as_deref()?;
+    standing
+        .reputations
+        .iter()
+        .find(|r| {
+            r.org_geid.as_deref() == Some(geid)
+                && req.scope.as_deref().is_none_or(|sc| r.scope_id == sc)
+        })
+        .map(|r| i64::from(r.score))
 }
 
 /// A mission's title, else its internal name: some ship a placeholder
@@ -363,6 +372,35 @@ mod tests {
         assert_eq!(window_of(&req(Some("Jr."), None)), Some((1, 2)));
         assert_eq!(window_of(&req(None, Some(1))), Some((0, 1)));
         assert_eq!(key_of(&req(None, None)).as_deref(), Some("100|s"));
+    }
+
+    #[test]
+    fn a_score_is_read_from_its_own_ladder() {
+        let standing = PlayerStanding {
+            reputations: vec![svc_dossier::RepRow {
+                org_geid: Some("100".into()),
+                scope: "FactionReputation".into(),
+                scope_id: "s".into(),
+                score: 420,
+                standing_id: None,
+                standing_min: None,
+            }],
+            ..Default::default()
+        };
+        let req = |geid: &str, scope: &str| RepRequirement {
+            faction: None,
+            min_rank: None,
+            max_rank: None,
+            min_rank_index: None,
+            max_rank_index: None,
+            exclude: false,
+            scope: Some(scope.into()),
+            ladder: Vec::new(),
+            faction_geid: Some(geid.into()),
+        };
+        assert_eq!(score_on(&standing, &req("100", "s")), Some(420));
+        assert_eq!(score_on(&standing, &req("100", "other")), None);
+        assert_eq!(score_on(&standing, &req("200", "s")), None);
     }
 
     #[test]

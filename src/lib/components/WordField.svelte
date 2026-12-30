@@ -209,6 +209,7 @@
   .anchor {
     position: relative;
     display: inline-flex;
+    min-width: 0;
   }
   .grow {
     flex: 1;
@@ -216,6 +217,7 @@
   }
   .word {
     display: inline-flex;
+    min-width: 0;
     align-items: center;
     height: 28px;
     border-radius: var(--radius-chip);
@@ -237,7 +239,12 @@
     font: inherit;
     cursor: pointer;
   }
+  /* A long name gives way to the typing beside it. */
   .w-label {
+    display: block;
+    overflow: hidden;
+    line-height: 28px;
+    text-overflow: ellipsis;
     cursor: default;
   }
   .w-open :global(.chev) {
