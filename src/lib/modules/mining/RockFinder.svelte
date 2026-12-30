@@ -339,13 +339,11 @@
     z-index: 2;
   }
   .oh {
+    font: var(--font-caption);
     display: flex;
     justify-content: space-between;
     padding: 4px 8px;
-    font-size: 0.66rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: 0.08em;
+    color: var(--text-dim);
   }
   .ores button {
     display: grid;

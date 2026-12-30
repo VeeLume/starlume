@@ -9,10 +9,7 @@
 
 <style>
   .wt {
-    font-family: var(--font-mono);
-    font-size: 0.58rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     padding: 0 5px;
     border-radius: 3px;
     border: 1px solid var(--border);

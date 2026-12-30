@@ -469,7 +469,7 @@
     {/if}
     <section>
       <div class="gh">
-        <p class="label">Yours</p>
+        <p class="card-title">Yours</p>
         <span class="mo">
           <span class="label">Measured on</span>
           <Select label="Measured on" options={measureOptions} value={measureValue} onchange={setMeasure} />
@@ -508,7 +508,7 @@
 
   {#if sel || isNew}
     <div class="sheet">
-      <NowCard hue="var(--hue-sky)" chip="● YOURS" version="">
+      <NowCard hue="var(--hue-sky)" chip="● Yours" version="">
         {#snippet top()}{#if sel && onCalc(sel)}<span class="on">on the calculator</span>{/if}{/snippet}
         <div class="nf">
           <input class="nmi" bind:value={draftName} placeholder="Name it" aria-label="Loadout name" />
@@ -561,7 +561,7 @@
         {#if tries.length}
           <div class="tried">
             <div class="th">
-              <p class="label">Tried this session</p>
+              <p class="card-title">Tried this session</p>
               <span class="grow"></span>
               {#if partsChanged}<Button variant="ghost" onclick={keep}>{miningUi.kept.includes(keyOf($state.snapshot(draft) as LaserInputView[])) ? "★ kept" : "☆ keep"}</Button>{/if}
             </div>
@@ -691,14 +691,10 @@
     color: var(--destructive-text);
   }
   .on {
+    font: var(--font-caption);
     margin-left: 4px;
     padding: 1px 7px;
     border-radius: var(--radius-pill);
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: color-mix(in srgb, var(--primary) 85%, var(--text));
     border: 1px solid var(--accent-border);
   }
@@ -751,10 +747,7 @@
     box-shadow: inset 0 0 0 1px var(--accent-border);
   }
   .hh {
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
+    font: var(--font-caption);
     text-align: right;
     white-space: nowrap;
   }
@@ -790,8 +783,6 @@
   .hh.zh {
     position: relative;
     height: 1.3em;
-    letter-spacing: 0;
-    text-transform: none;
   }
   .zh span {
     position: absolute;
@@ -829,10 +820,7 @@
     padding-top: 8px;
   }
   .try {
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: var(--warning-text);
   }
   .n5 {
@@ -901,10 +889,8 @@
     font-family: var(--font-mono);
   }
   .nu small {
-    font-size: 0.68rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .nu b {
     font-size: 1.35rem;
@@ -1034,10 +1020,7 @@
     color: color-mix(in srgb, var(--hue) 55%, var(--text-strong));
   }
   .mod {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: var(--warning-text);
   }
   .error {

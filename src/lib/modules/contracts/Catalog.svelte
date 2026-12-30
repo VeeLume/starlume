@@ -1155,13 +1155,9 @@
     color: var(--text-dim);
   }
   .opened h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 0 0 10px;
-    font-family: var(--font-display);
-    font-size: 0.68rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--text-faint);
-    font-weight: 700;
   }
   .brief p {
     margin: 0;

@@ -72,7 +72,7 @@
   ]);
 </script>
 
-<NowCard hue="var(--hue-sand)" chip="◆ ORE" version={name}>
+<NowCard hue="var(--hue-sand)" chip="◆ Ore" version={name}>
   {#snippet top()}
     <Segmented class="sort" options={sorts} value={ship || sort !== "good" ? sort : "rich"} onchange={(v) => (sort = v as typeof sort)} />
   {/snippet}

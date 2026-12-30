@@ -355,14 +355,14 @@
   );
 
   const PLAN_LOOK: Record<PlanBoard["kind"], { shape: GlyphShape; chip: string }> = {
-    loadout: { shape: "ship", chip: "LOADOUT" },
-    craft: { shape: "craft", chip: "CRAFT" },
-    project: { shape: "blueprint", chip: "PROJECT" },
-    rank: { shape: "mission", chip: "RANK" },
-    mission: { shape: "mission", chip: "MISSION" },
-    blueprint: { shape: "blueprint", chip: "BLUEPRINT" },
-    item: { shape: "crate", chip: "ITEM" },
-    unknown: { shape: "blueprint", chip: "PLAN" },
+    loadout: { shape: "ship", chip: "Loadout" },
+    craft: { shape: "craft", chip: "Craft" },
+    project: { shape: "blueprint", chip: "Project" },
+    rank: { shape: "mission", chip: "Rank" },
+    mission: { shape: "mission", chip: "Mission" },
+    blueprint: { shape: "blueprint", chip: "Blueprint" },
+    item: { shape: "crate", chip: "Item" },
+    unknown: { shape: "blueprint", chip: "Plan" },
   };
   const STEP_SHAPE: Record<StepKind, GlyphShape> = {
     fit: "crate",
@@ -758,7 +758,7 @@
           <NowCard
             size="wide"
             hue={shownFocus.kind === "plan" ? "var(--hue-rose)" : FOCUS_HUE[shownFocus.track]}
-            chip="NEXT SESSION"
+            chip="Next session"
             version={view.card.distance}
             name={view.card.what}
             date={board.from ? `from ${board.from}` : "last place not known"}
@@ -1175,11 +1175,8 @@
     min-width: 0;
   }
   .slot-name {
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .slot-mat {
     display: flex;
@@ -1398,16 +1395,12 @@
     container-type: inline-size;
   }
   .sec-h {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 8px 0 10px;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: var(--label-tracking);
-    color: var(--text-faint);
   }
   .none {
     margin: 0;
@@ -1567,8 +1560,6 @@
   .wide-list .sub {
     margin-left: 10px;
     font-family: var(--font-sans);
-    text-transform: none;
-    letter-spacing: 0;
   }
   .wide-row {
     display: grid;
@@ -1827,10 +1818,7 @@
     min-width: 0;
   }
   .kick {
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: color-mix(in srgb, var(--hue) 80%, var(--text));
   }
   /* The name: a heading, and the app's field in the same 34 px box while
@@ -1990,11 +1978,8 @@
     min-height: 28px;
   }
   .band-lab {
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .count {
     display: inline-flex;

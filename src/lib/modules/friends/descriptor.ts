@@ -6,7 +6,7 @@
 import { Users } from "lucide-svelte";
 import type { ModuleDescriptor } from "../types";
 import { scFriendsStore } from "$lib/state/scfriends.svelte";
-import HomeCard from "./HomeCard.svelte";
+import { card as online } from "./HomeCard.svelte";
 
 export const friendsModule: ModuleDescriptor = {
   id: "friends",
@@ -28,13 +28,5 @@ export const friendsModule: ModuleDescriptor = {
       badge: () => scFriendsStore.count || null,
     },
   ],
-  homeCards: [
-    {
-      id: "online",
-      title: "Friends",
-      component: HomeCard,
-      href: "/friends",
-      badge: () => (scFriendsStore.count ? `${scFriendsStore.count} online` : null),
-    },
-  ],
+  homeCards: [{ id: "online", title: "Friends", content: online, sizes: ["1x2", "1x1", "2x1", "2x2"] }],
 };

@@ -74,13 +74,13 @@
           </div>
         </div>
         <div class="sec">
-          <p class="label">What you get</p>
+          <p class="card-title">What you get</p>
           <ul class="pitch">
             {#each current.pitch as p (p)}<li>{p}</li>{/each}
           </ul>
         </div>
         <div class="sec">
-          <p class="label">Needs</p>
+          <p class="card-title">Needs</p>
           <div class="req">
             {#if current.needsGame}
               {#if hasInstall}
@@ -99,7 +99,7 @@
           </div>
         </div>
         <div class="sec">
-          <p class="label">Shows up as</p>
+          <p class="card-title">Shows up as</p>
           <span class="dim">{showsUp(current)}</span>
         </div>
       </aside>
@@ -224,7 +224,7 @@
     flex-direction: column;
     gap: 8px;
   }
-  .sec > .label {
+  .sec > .card-title {
     margin: 0;
   }
   .req {

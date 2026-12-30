@@ -50,7 +50,7 @@
 </script>
 
 <div class="plan" style:--n={operators.length}>
-  <p class="label">Crew plan</p>
+  <p class="card-title">Crew plan</p>
   <div class="r h">
     <span></span>
     {#each operators as o, k (o.index)}
@@ -123,7 +123,7 @@
     flex-direction: column;
     min-width: 0;
   }
-  .label {
+  .card-title {
     margin: 0 0 6px;
   }
   .r {
@@ -150,10 +150,8 @@
     border-top: 0;
   }
   .rl {
-    font-size: 0.6rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: 0.08em;
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .oh {
     display: flex;
@@ -175,10 +173,7 @@
     background: var(--accent-fill-weak);
   }
   .role {
-    font-family: var(--font-mono);
-    font-size: 0.58rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     padding: 0 5px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border);

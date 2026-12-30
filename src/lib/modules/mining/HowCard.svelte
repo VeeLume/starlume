@@ -102,7 +102,7 @@
 
 <svelte:window bind:innerHeight={viewHeight} />
 
-<NowCard hue="var(--success)" chip="▲ HOW TO CRACK" version="">
+<NowCard hue="var(--success)" chip="▲ How to crack" version="">
   {#snippet top()}
     {#if crew}
       <span class="for">for</span>
@@ -200,11 +200,8 @@
     font-size: var(--text-small);
   }
   .soon {
-    font-family: var(--font-mono);
-    font-size: 0.58rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .title {
     display: flex;

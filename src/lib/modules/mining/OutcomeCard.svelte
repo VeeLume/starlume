@@ -17,7 +17,7 @@
 
 <section class="card outcome">
   {#if e}
-    <p class="label">{d ? `${d.runs} simulated tries` : "Can't break"}</p>
+    <p class="card-title">{d ? `${d.runs} simulated tries` : "Can't break"}</p>
     <OutcomeBar {d} />
     <Figures>
       {#if d}
@@ -33,7 +33,7 @@
       <Figure label="Max mass" value="{int(e.margin * report.rock.mass)} t" />
     </Figures>
   {:else}
-    <p class="label">No laser</p>
+    <p class="card-title">No laser</p>
   {/if}
 </section>
 
@@ -44,7 +44,7 @@
     gap: 10px;
     background: var(--bg-raised);
   }
-  .label {
+  .card-title {
     margin: 0;
   }
 </style>

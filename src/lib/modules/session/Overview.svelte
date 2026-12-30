@@ -459,8 +459,7 @@
   }
   .box h3 {
     margin: 0;
-    font-size: var(--text-h3);
-    color: var(--text);
+    color: var(--text-strong);
   }
   .ln {
     padding: 5px 0 7px;

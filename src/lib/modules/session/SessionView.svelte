@@ -299,7 +299,7 @@
 
   <div class="ss-strip">
     <section class="ss-box" aria-label="Where">
-      <div class="ss-lab"><p class="label">Where</p></div>
+      <div class="ss-lab"><p class="card-title">Where</p></div>
       {#if st?.where}
         {#if st.where.name === null}
           <div class="ss-big">{st.where.system}</div>
@@ -342,7 +342,7 @@
     </section>
 
     <section class="ss-box" aria-label="Ship">
-      <div class="ss-lab"><p class="label">Ship</p></div>
+      <div class="ss-lab"><p class="card-title">Ship</p></div>
       {#if st?.ship.aboard}
         <div class="ss-big">{st.ship.aboard.name}</div>
         <div class="ss-bottom">
@@ -379,7 +379,7 @@
 
     <section class="ss-box" aria-label="Mission">
       <div class="ss-lab">
-        <p class="label">Mission</p>
+        <p class="card-title">Mission</p>
         {#if st?.mission.running}
           {#if st.mission.running.objectiveNo > 0}
             <span class="ss-r">objective {st.mission.running.objectiveNo}</span>
@@ -421,7 +421,7 @@
 
     <section class="ss-box b-wallet" aria-label="Wallet">
       <div class="ss-lab">
-        <p class="label">Wallet</p>
+        <p class="card-title">Wallet</p>
         {#if walletNote}
           <span class="ss-note" data-tip={walletNote.title}>{walletNote.text}</span>
         {/if}
@@ -731,7 +731,7 @@
     gap: 8px;
     min-height: 18px;
   }
-  .ss-lab .label {
+  .ss-lab .card-title {
     flex: none;
     margin: 0;
   }

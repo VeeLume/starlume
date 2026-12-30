@@ -309,12 +309,9 @@
     gap: 1px;
   }
   .wf-group {
+    font: var(--font-caption);
     padding: 8px 8px 3px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row {
     display: grid;

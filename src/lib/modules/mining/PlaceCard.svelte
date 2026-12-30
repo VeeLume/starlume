@@ -91,7 +91,7 @@
   );
 </script>
 
-<NowCard hue="var(--hue-sand)" chip={isPoint ? "◆ LAGRANGE POINT" : "◆ PLACE"} version={node.name} date={where}>
+<NowCard hue="var(--hue-sand)" chip={isPoint ? "◆ Lagrange point" : "◆ Place"} version={node.name} date={where}>
   {#snippet art()}<RockArt />{/snippet}
   {#if isPoint}
     <p class="stop">

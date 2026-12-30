@@ -669,13 +669,9 @@
     gap: 8px;
   }
   h3 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-    color: var(--text-dim);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
   .head {
     display: flex;
@@ -700,11 +696,8 @@
     overflow: hidden;
   }
   .slot-name {
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
+    font: var(--font-caption);
+    color: var(--text-dim);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -804,13 +797,10 @@
     }
   }
   .sub {
+    font: var(--font-caption);
     grid-column: 1 / -1;
     margin-top: 4px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
+    color: var(--text-dim);
   }
   .stat {
     display: grid;

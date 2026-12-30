@@ -255,13 +255,9 @@
     margin-top: 8px;
   }
   h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 18px 0 6px;
-    font-family: var(--font-display);
-    font-size: 0.72rem;
-    font-weight: 400;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
   }
   dl {
     display: grid;

@@ -520,23 +520,18 @@
     padding-inline: 8px;
   }
   .grp {
+    font: var(--font-caption);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 10px 0 2px;
     padding-bottom: 3px;
     border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-    font-family: var(--font-display);
-    font-size: 0.72rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     color: var(--text-dim);
   }
   .grp small {
     font-family: var(--font-mono);
     font-weight: var(--weight-normal);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   .body .row.h {
@@ -608,14 +603,12 @@
     cursor: default;
   }
   .row.h {
+    font: var(--font-caption);
     cursor: default;
     padding-block: 0 6px;
     border-bottom: 1px solid var(--border);
     border-radius: 0;
-    font-size: 0.64rem;
-    letter-spacing: 0.03em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row.h:hover {
     background: none;
@@ -649,16 +642,12 @@
     text-overflow: ellipsis;
   }
   .fit {
-    font: 600 0.6rem var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: var(--primary-text);
   }
   /* Free copies in your storage (My Items): one you can fit right away. */
   .own {
-    font: 600 0.6rem var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: var(--success-text);
   }
   /* Where those copies are. In a narrow name column the place gives way

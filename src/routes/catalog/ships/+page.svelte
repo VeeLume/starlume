@@ -114,12 +114,9 @@
     border-bottom: 1px solid var(--border);
   }
   .work :global(.ship-grid.cols) {
+    font: var(--font-caption);
     box-sizing: border-box;
     height: 30px;
-    font-family: var(--font-display);
-    font-size: 0.7rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     white-space: nowrap;
     color: var(--text-dim);
   }

@@ -195,7 +195,7 @@
         {/each}
 
         <div>
-          <h2 class="label">Patchers</h2>
+          <h2 class="card-title">Patchers</h2>
           <div class="plist" role="listbox" aria-label="Patchers">
             {#each overview.patchers as patcher (patcher.id)}
               {@const Icon = PATCHER_ICONS[patcher.id] ?? Puzzle}
@@ -304,7 +304,7 @@
             <MissionSamplePanel />
           {:else}
             <div class="example">
-              <span class="label">{selected.id === "label_fixes" ? "What it shortens" : "Example"}</span>
+              <span class="card-title">{selected.id === "label_fixes" ? "What it shortens" : "Example"}</span>
               <PatcherExample patcher={selected} />
             </div>
           {/if}
@@ -351,15 +351,9 @@
   .grow {
     flex: 1;
   }
-  .label {
+  .card-title {
     display: block;
     margin: 0 0 6px;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
 
   /* The install in brief: a channel card like Home's. */

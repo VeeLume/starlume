@@ -122,21 +122,15 @@
     flex-direction: column;
   }
   .grp {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
     padding: 12px 8px 4px;
   }
   .lh {
+    font: var(--font-caption);
     margin: 6px 0 2px;
     padding-left: 22px;
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .node {
     display: grid;

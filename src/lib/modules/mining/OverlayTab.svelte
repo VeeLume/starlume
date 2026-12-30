@@ -67,7 +67,7 @@
 <div class="grid">
   <div class="col">
     <section class="card box">
-      <p class="label">Last rock over the game</p>
+      <p class="card-title">Last rock over the game</p>
       {#if last}
         {@const v = verdict(last)}
         {@const k = keepOf(last)}
@@ -107,7 +107,7 @@
 
     {#if rocks.length > 1}
       <section class="card box">
-        <p class="label">This session's rocks</p>
+        <p class="card-title">This session's rocks</p>
         <div class="rows">
           {#each rocks as r (r.at)}
             {@const v = verdict(r)}
@@ -125,7 +125,7 @@
 
   <div class="col">
     <section class="card box">
-      <p class="label">Over the game</p>
+      <p class="card-title">Over the game</p>
       <div class="needs">
         <div class="c" class:no={!layerOn}>
           {@render mark(layerOn)}
@@ -174,7 +174,7 @@
 
     {#if reads && reads.panels > 0}
       <section class="card box">
-        <p class="label">Reading</p>
+        <p class="card-title">Reading</p>
         <Figures>
           <Figure label="Confirmed" value="{reads.confirmed} of {reads.panels}" />
           {#if reads.readMs !== null}
@@ -225,7 +225,7 @@
     flex-direction: column;
     gap: 12px;
   }
-  .label,
+  .card-title,
   .dim {
     margin: 0;
   }

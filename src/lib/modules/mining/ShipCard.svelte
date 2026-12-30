@@ -124,7 +124,7 @@
   const sub = $derived(own.length > 1 ? `${heads}${range ? `, ${range}` : ""}` : first ? `${laserShort(first.name)}${range ? `, ${range}` : ""}` : "");
 </script>
 
-<NowCard hue="var(--hue-sky)" chip={aboard.length ? "● ON THE ROCK" : "● YOUR SHIP"} version={title} name={trying && based ? "" : sub}>
+<NowCard hue="var(--hue-sky)" chip={aboard.length ? "● On the rock" : "● Your ship"} version={title} name={trying && based ? "" : sub}>
   {#snippet top()}
     {#if mine.length}
       <Select
@@ -184,11 +184,8 @@
 
 <style>
   .mod {
+    font: var(--font-caption);
     margin-top: -6px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--warning-text);
   }
   .good {

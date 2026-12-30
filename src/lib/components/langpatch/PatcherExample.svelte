@@ -33,10 +33,8 @@
     font-size: var(--text-control);
   }
   .head {
-    font-size: 0.68rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: 0.08em;
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .from {
     color: var(--text-dim);

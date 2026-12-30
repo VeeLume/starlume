@@ -158,8 +158,6 @@
     font-family: var(--font-body);
     font-size: 0.72rem;
     font-weight: normal;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-faint);
   }
   .floors button {

@@ -126,9 +126,7 @@
   }
 
   .module-tag {
-    font-size: 0.625rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font: var(--font-caption);
     color: var(--primary-text);
     margin-left: 6px;
   }

@@ -247,8 +247,6 @@
     align-items: baseline;
     gap: 10px;
     margin: 8px 0 0;
-    font-family: var(--font-display);
-    font-size: var(--text-h2);
     color: var(--text-strong);
   }
   h2 small {
@@ -265,20 +263,15 @@
     color: var(--text-faint);
   }
   h3 {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 10px 0 0;
-    font-family: var(--font-display);
-    font-size: 0.8rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-dim);
   }
   h3 span {
     font: 0.72rem var(--font-mono);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   .grid {

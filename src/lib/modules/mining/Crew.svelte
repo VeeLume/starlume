@@ -194,7 +194,7 @@
     {/if}
     <section>
       <div class="gh">
-        <p class="label">Crew</p>
+        <p class="card-title">Crew</p>
         <small class="faint">what each adds beside your {shipName}</small>
         <span class="grow"></span>
         <Button variant="secondary" onclick={startNew}>+ Crew mate</Button>
@@ -221,7 +221,7 @@
 
   {#if sel || isNew}
     <div class="sheet">
-      <NowCard hue={nameHue(draftOwner || "?")} chip="● CREW" version="">
+      <NowCard hue={nameHue(draftOwner || "?")} chip="● Crew" version="">
         {#snippet top()}{#if sel && aboard.has(sel.id)}<span class="on">aboard</span>{/if}{/snippet}
         <div class="nf">
           <label>
@@ -305,7 +305,7 @@
     gap: 10px;
     margin-bottom: 6px;
   }
-  .gh .label {
+  .gh .card-title {
     margin: 0;
   }
   .gh small {
@@ -371,14 +371,10 @@
     text-overflow: ellipsis;
   }
   .on {
+    font: var(--font-caption);
     margin-left: 4px;
     padding: 1px 7px;
     border-radius: var(--radius-pill);
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: color-mix(in srgb, var(--primary) 85%, var(--text));
     border: 1px solid var(--accent-border);
   }
@@ -436,10 +432,7 @@
     font-weight: var(--weight-semibold);
   }
   .mod {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: var(--warning-text);
   }
   .error {

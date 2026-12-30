@@ -137,6 +137,14 @@ layered; app.css is unlayered and wins, so never add an element-level rule for
 anything the kit renders. Text sizes are `rem`, never `px`: the text size
 chosen in Settings works through them (the overlay window keeps its own).
 
+Two text roles, in sentence case: `.card-title` (`--font-title`) names a card or a
+group, `.label` (`--font-caption`) a small thing under it. Lekton is for names of
+things, versions and large figures, never for a title.
+
+Home is the kit's `Dashboard`. A module's card (`HomeCard` in `modules/types.ts`) draws
+all of itself, without a title row, and must fit every size it offers: one that is
+higher stretches its row, and every card in it.
+
 Controls and marks are the kit's: `Button`, `SearchField`, `NumberInput`,
 `Figures`, `Tag`, `data-tip` for a tooltip (never `title` on an element). A
 status or a channel is `components/Pill.svelte`. `.input` stays for the fields

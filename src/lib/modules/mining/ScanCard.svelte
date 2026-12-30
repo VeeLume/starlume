@@ -113,7 +113,7 @@
 
 <svelte:window onclick={closeMenu} />
 
-<NowCard hue="var(--hue-sand)" chip="◆ SCAN" version={title} size="wide">
+<NowCard hue="var(--hue-sand)" chip="◆ Scan" version={title} size="wide">
   {#snippet art()}<RockArt />{/snippet}
   {#snippet top()}
     <Segmented

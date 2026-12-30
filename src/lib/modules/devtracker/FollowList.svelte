@@ -150,12 +150,9 @@
     white-space: nowrap;
   }
   h3 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 20px 0 4px;
-    font-size: var(--text-small);
-    color: var(--text-faint);
-    font-family: var(--font-display);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
   }
   .foot {
     margin-top: 12px;

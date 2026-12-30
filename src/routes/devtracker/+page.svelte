@@ -164,6 +164,8 @@
   }
   /* Sticky while its day scrolls by. */
   .day {
+    font: var(--font-title);
+    color: var(--text-strong);
     position: sticky;
     top: var(--bar);
     z-index: 1;
@@ -173,12 +175,6 @@
     margin: 0;
     padding: 14px 0 6px;
     background: var(--bg);
-    font-family: var(--font-display);
-    font-size: var(--text-small);
-    font-weight: var(--weight-bold);
-    color: var(--text-dim);
-    text-transform: var(--label-transform);
-    letter-spacing: 0.1em;
   }
   .day::after {
     content: "";

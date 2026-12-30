@@ -85,8 +85,6 @@
     font-family: var(--font-body);
     font-size: 0.875rem;
     font-weight: var(--weight-semibold);
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-strong);
   }
   h3 :global(svg) {

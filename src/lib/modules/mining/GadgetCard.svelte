@@ -29,7 +29,7 @@
 
 <NowCard
   hue="var(--hue-apricot)"
-  chip="◆ GADGET"
+  chip="◆ Gadget"
   version={name(loadout.gadget)}
   name={!nothing && yours?.difficulty ? `${crack(yours.difficulty.controlled)} crack` : ""}
 >
@@ -128,12 +128,10 @@
     box-shadow: inset 0 0 0 1px var(--accent-border);
   }
   .row.h {
+    font: var(--font-caption);
     cursor: default;
     padding-block: 0 4px;
-    font-size: 0.64rem;
-    letter-spacing: 0.06em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row.h:hover {
     background: none;

@@ -120,10 +120,8 @@
     align-items: center;
   }
   .k {
-    font-size: 0.66rem;
-    letter-spacing: 0.06em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .add {
     display: block;
