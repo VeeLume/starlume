@@ -230,8 +230,11 @@
 
   // A list of other missions begins at its top.
   const scroller = createScroller();
+  // Its filters as one word: the address also changes with a pick, which must
+  // leave the list where it is.
+  const listed = $derived(JSON.stringify([v.faction, v.rank, v.status, v.system, v.category, v.gives, v.region, v.legal, v.share, v.repeat, v.bp, v.unlock]));
   $effect(() => {
-    void [v.faction, v.rank, v.status, v.system, v.category, v.gives, v.region, v.legal, v.share, v.repeat, v.bp, v.unlock];
+    void listed;
     scroller.toStart({ move: "jump" });
   });
 

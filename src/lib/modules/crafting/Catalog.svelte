@@ -186,8 +186,11 @@
 
   // A list of other items begins at its top.
   const scroller = createScroller();
+  // Its filters as one word: the address also changes with a pick, which must
+  // leave the list where it is.
+  const listed = $derived(JSON.stringify([v.kind, v.part, v.show, v.material, v.class, v.from]));
   $effect(() => {
-    void [v.kind, v.part, v.show, v.material, v.class, v.from];
+    void listed;
     scroller.toStart({ move: "jump" });
   });
 
