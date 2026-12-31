@@ -2,7 +2,7 @@
 // (/hud), and as examples on the Overlay page.
 
 import type { AppSettings, NoAirView, OverlayNavView, OverlayNeedsView, PullUpView, Stops } from "$lib/bindings";
-import { EXAMPLE as NAV, EXAMPLE_BRAKE, EXAMPLE_GO, EXAMPLE_PULL } from "$lib/maps/way/plate";
+import { EXAMPLE as NAV, EXAMPLE_AHEAD, EXAMPLE_BRAKE, EXAMPLE_DOWN, EXAMPLE_GO, EXAMPLE_PULL } from "$lib/maps/way/plate";
 import { EXAMPLE as MINING, type LivePlateData, type RockShown } from "$lib/modules/mining/plates";
 import { EXAMPLE as NEEDS } from "./needs";
 import { type PieceId, shows } from "./pieces";
@@ -21,8 +21,17 @@ export interface Shown {
 
 export const NOTHING: Shown = { rock: null, laser: null, nav: null, stops: null, needs: null, air: null, pull: null };
 
+/** The course has parts that come up only at their moment. */
+export type Moment = "way" | "down" | "ahead";
+export const MOMENTS: { value: Moment; label: string }[] = [
+  { value: "way", label: "On the way" },
+  { value: "down", label: "Way down" },
+  { value: "ahead", label: "Ground ahead" },
+];
+const COURSE = { way: NAV, down: EXAMPLE_DOWN, ahead: EXAMPLE_AHEAD };
+
 /** The moment that has a piece in it, with what is up beside it. */
-export function example(id: PieceId, s: AppSettings): Shown {
+export function example(id: PieceId, s: AppSettings, moment: Moment = "way"): Shown {
   const facts = new Set(s.overlay_mining.rock_facts);
   const needs = needsExample(s);
   switch (id) {
@@ -41,6 +50,8 @@ export function example(id: PieceId, s: AppSettings): Shown {
       return { ...NOTHING, nav: EXAMPLE_BRAKE, stops: STOPS };
     case "down":
       return { ...NOTHING, nav: EXAMPLE_GO, stops: STOPS };
+    case "course":
+      return { ...NOTHING, nav: COURSE[moment], stops: STOPS, needs };
     default:
       return { ...NOTHING, nav: NAV, stops: STOPS, needs };
   }

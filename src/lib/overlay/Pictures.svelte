@@ -4,11 +4,12 @@
   // its place, and below it the picked piece as large as it is in the game,
   // where it is dragged the last bit.
   import { convertFileSrc } from "@tauri-apps/api/core";
+  import { Segmented } from "@veelume/ui";
   import type { AppSettings, OverlayPicture } from "$lib/bindings";
   import { darkOf, lightMeter } from "./light";
   import Overlay from "./Overlay.svelte";
   import { isOn, type PieceId, spotFor } from "./pieces";
-  import { example } from "./shown";
+  import { example, type Moment, MOMENTS } from "./shown";
   import { dragged, type Places, REF, refScreen, type SpotId, spotOf, SPOTS } from "./spots";
 
   let {
@@ -16,6 +17,7 @@
     settings,
     saved,
     picture,
+    moment = $bindable("way"),
     onpick,
     onplace,
   }: {
@@ -25,6 +27,8 @@
     saved: Places;
     /** Null: the example. */
     picture: OverlayPicture | null;
+    /** Which of the course's moments the example shows. */
+    moment?: Moment;
     onpick: (id: SpotId) => void;
     /** Its new place, px of the reference screen. */
     onplace: (id: SpotId, at: [number, number]) => Promise<void>;
@@ -35,7 +39,7 @@
   /** The player's screen. */
   const size = $derived(picture ? { w: picture.width, h: picture.height } : REF);
   const spot = $derived(spotFor(piece));
-  const shown = $derived(example(piece, settings));
+  const shown = $derived(example(piece, settings, moment));
   const on = $derived(isOn(piece, settings));
 
   let width = $state(0);
@@ -129,7 +133,12 @@
     {/if}
     {#if !on}<span class="off">Not over the game</span>{/if}
   </div>
-  <p>As large as in the game at {size.w} × {size.h}</p>
+  <div class="between">
+    <p>As large as in the game at {size.w} × {size.h}</p>
+    {#if piece === "course"}
+      <Segmented label="Moment shown" options={MOMENTS} value={moment} onchange={(v) => (moment = v as Moment)} />
+    {/if}
+  </div>
   <div class="real" bind:clientWidth={real.w} bind:clientHeight={real.h}>
     <div class="cut" class:glide={!moving} style:width="{full.w}px" style:height="{full.h}px" style:left="{-cut.x}px" style:top="{-cut.y}px">
       <img {src} alt="" />
@@ -183,8 +192,17 @@
     height: 100%;
     max-width: none;
   }
+  /* As high without the moments: the picture below stays where it is. */
+  .between {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: calc(var(--control) + 4px);
+  }
   p {
-    margin: 4px 0 0;
+    margin: 0;
     font-size: 0.8125rem;
     color: var(--text-dim);
   }
