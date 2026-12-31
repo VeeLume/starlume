@@ -37,6 +37,8 @@
   keepSearch();
 
   const build = $derived(dataStore.statuses.find((s) => s.channel === channel));
+  /** The items' own page says how old the prices are in its left column. */
+  const items = $derived(page.url.pathname === "/catalog");
   /** "4.10.2-live.12881860" → "4.10.2". */
   const release = $derived(build?.version.split("-")[0] ?? "");
 </script>
@@ -44,16 +46,16 @@
 {#if ready && !channel}
   <NoGameData />
 {:else}
-  <div class="page">
-    <PageBar title={page.url.pathname === "/catalog" ? "Items" : "Mission ships"}>
-      {#if itemCatalog.prices && !itemCatalog.prices.fetchedAt}
+  <div class="page" class:tight={items}>
+    <PageBar title={items ? "Items" : "Mission ships"}>
+      {#if !items && itemCatalog.prices && !itemCatalog.prices.fetchedAt}
         {#if itemCatalog.prices.online}
           <span class="note">{itemCatalog.prices.error ? "Shop prices could not be read" : "Reading shop prices…"}</span>
         {:else}
           <a class="note" href="/settings/online">Shop prices need online mode</a>
         {/if}
       {/if}
-      {#if channel}<span class="note build">{channel.toUpperCase()} {release}</span>{/if}
+      {#if !items && channel}<span class="note build">{channel.toUpperCase()} {release}</span>{/if}
     </PageBar>
     {#if itemCatalog.error}<p class="error">{itemCatalog.error}</p>{/if}
     {@render children()}
@@ -68,6 +70,9 @@
     gap: var(--page-gap);
     height: 100%;
     min-height: 0;
+  }
+  .tight {
+    --page-gap: 12px;
   }
   .note {
     font-size: var(--text-small);

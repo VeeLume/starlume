@@ -4,11 +4,13 @@
     label: string;
     value: string;
     options: { value: string; label: string; detail?: string }[];
+    /** Its choices need more room than most. */
+    wide?: boolean;
   }
 </script>
 
 <script lang="ts">
-  // The one row of a page that browses a catalog (Contracts, Crafting): the
+  // The one row of a page that browses a catalog (Contracts, Crafting, Items): the
   // search field, the filters that narrow the list, how many are left, and the
   // order. Typing also offers what the menus have no room for; a pick stands in
   // the field as a word.
@@ -53,7 +55,7 @@
   </div>
   <div class="menus">
     {#each filters as f (f.id)}
-      <Select class="menu{f.value ? ' set' : ''}" label={f.label} options={f.options} value={f.value} onchange={(v) => onfilter(f.id, v)} />
+      <Select class="menu{f.wide ? ' wide' : ''}{f.value ? ' set' : ''}" label={f.label} options={f.options} value={f.value} onchange={(v) => onfilter(f.id, v)} />
     {/each}
     <span class="count">{count}</span>
     <Select class="sort" label="Sort" options={sorts} value={sort} onchange={(v) => onfilter("sort", v)} />
@@ -85,6 +87,7 @@
     width: 142px;
     flex: 0 1 auto;
   }
+  .menus > :global(.wide),
   .menus > :global(.sort) {
     width: 186px;
     flex: 0 1 auto;

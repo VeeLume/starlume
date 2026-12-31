@@ -21,6 +21,7 @@
     parts,
     picked,
     unit = undefined,
+    hue = "var(--success)",
     onpick,
   }: {
     label: string;
@@ -29,13 +30,15 @@
     picked: string;
     /** What a count counts, for one and for more; dropped where it is tight. */
     unit?: [string, string];
+    /** The bars' colour, when they say something else than what is yours. */
+    hue?: string;
     onpick: (key: string) => void;
   } = $props();
 
   const fmt = (n: number) => n.toLocaleString("en-US");
 </script>
 
-<div class="ladder" role="group" aria-label={label}>
+<div class="ladder" style:--fill={hue} role="group" aria-label={label}>
   {#each parts as p (p.key)}
     <button type="button" class:me={p.me} class:on={p.key === picked} aria-pressed={p.key === picked} data-tip={p.tip} onclick={() => onpick(p.key === picked ? "" : p.key)}>
       <i><u style:width="{p.fill}%"></u></i>
@@ -76,7 +79,7 @@
   u {
     display: block;
     height: 100%;
-    background: var(--success);
+    background: var(--fill);
   }
   button:hover {
     background: var(--secondary);

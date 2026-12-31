@@ -8,19 +8,23 @@
 //! make the list longer but never wrong.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sc_holotable::asset::{Guid, RecordCollection};
 use sc_holotable::locations::LocationKind;
 
 use crate::cooked::CookedData;
-use crate::loot::LootIndex;
+use crate::loot::{LootDrop, LootIndex};
 use crate::names::real;
 
 /// Places of one kind in one system, or one place of its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LootSite {
+    /// The kind, or the place's own name when the item drops at only one.
     pub name: String,
+    /// The [`SiteKind`] it is of: its name and system.
+    pub kind: String,
+    pub system: String,
     pub places: u32,
     /// Their `StarMapObject` GUIDs.
     pub guids: Vec<String>,
@@ -87,12 +91,117 @@ pub fn loot_sites(loot: &LootIndex, cooked: &CookedData, guids: &[String]) -> Ve
     if best.is_empty() {
         return Vec::new();
     }
-    let places: Vec<Place> = loot
-        .places
+    sites(&sort_out(&places(loot, cooked)), &best)
+}
+
+/// A kind of site in one system, with every place of it that has loot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SiteKind {
+    pub name: String,
+    pub system: String,
+    /// The planet or moon all of them stand on; empty when there are several.
+    pub body: String,
+    pub places: u32,
+}
+
+/// The best an item does at one kind of site.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SiteBest {
+    /// The [`LootSites::kinds`] index.
+    pub kind: u32,
+    pub container: Option<u32>,
+    pub chance: f32,
+}
+
+/// The kinds of site, worked out once for a list of many items: what
+/// [`loot_sites`] says of each, without its places.
+pub struct LootSites<'a> {
+    loot: &'a LootIndex,
+    pub kinds: Vec<SiteKind>,
+    /// The kind of each of the loot's places.
+    kind_of: Vec<u32>,
+}
+
+impl<'a> LootSites<'a> {
+    pub fn new(loot: &'a LootIndex, cooked: &CookedData) -> Self {
+        let places = places(loot, cooked);
+        let (kinds, kind_of) = site_kinds(&sort_out(&places));
+        Self {
+            loot,
+            kinds,
+            kind_of,
+        }
+    }
+
+    /// Where any of `guids` drops, ordered as [`loot_sites`] orders it.
+    pub fn best(&self, guids: &[String]) -> Vec<SiteBest> {
+        best_of(&self.kind_of, guids.iter().flat_map(|g| self.loot.get(g)))
+    }
+}
+
+/// The kinds by name and system, and the kind of each place.
+fn site_kinds(sorted: &[Sorted]) -> (Vec<SiteKind>, Vec<u32>) {
+    let mut by_kind: BTreeMap<(&str, &str), Vec<&Sorted>> = BTreeMap::new();
+    for s in sorted {
+        by_kind.entry((&s.site, s.system)).or_default().push(s);
+    }
+    let kind_of = sorted
+        .iter()
+        .map(|s| by_kind.range(..(&*s.site, s.system)).count() as u32)
+        .collect();
+    let kinds = by_kind
+        .iter()
+        .map(|((name, system), places)| {
+            let first = places[0];
+            let same = first.on_body && places.iter().all(|p| p.at == first.at);
+            SiteKind {
+                name: (*name).to_owned(),
+                system: (*system).to_owned(),
+                body: if same { first.at } else { "" }.to_owned(),
+                places: places.len() as u32,
+            }
+        })
+        .collect();
+    (kinds, kind_of)
+}
+
+fn best_of<'a>(kind_of: &[u32], drops: impl Iterator<Item = &'a LootDrop>) -> Vec<SiteBest> {
+    let mut by_box: HashMap<(u32, Option<u32>), SiteBox> = HashMap::new();
+    for drop in drops {
+        for at in &drop.places {
+            let b = by_box
+                .entry((kind_of[at.place as usize], drop.container))
+                .or_insert(SiteBox {
+                    container: drop.container,
+                    low: drop.chance,
+                    high: drop.chance,
+                    places: 0,
+                    spots: 0,
+                    boxes: 0.0,
+                });
+            b.low = b.low.min(drop.chance);
+            b.high = b.high.max(drop.chance);
+            b.boxes += at.boxes;
+        }
+    }
+    let mut all: Vec<(u32, SiteBox)> = by_box.into_iter().map(|((k, _), b)| (k, b)).collect();
+    all.sort_by_key(|(kind, b)| (rank(b), *kind, b.container));
+    let mut seen = HashSet::new();
+    all.into_iter()
+        .filter(|(kind, _)| seen.insert(*kind))
+        .map(|(kind, b)| SiteBest {
+            kind,
+            container: b.container,
+            chance: b.high,
+        })
+        .collect()
+}
+
+fn places(loot: &LootIndex, cooked: &CookedData) -> Vec<Place> {
+    loot.places
         .iter()
         .map(|p| Place::of(cooked, &p.guid, &p.name))
-        .collect();
-    sites(&sort_out(&places), &best)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,6 +514,8 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
             [(only, ..)] => only.place.name.clone(),
             _ => site.to_owned(),
         },
+        kind: site.to_owned(),
+        system: system.to_owned(),
         places: places.len() as u32,
         guids: places.iter().map(|(s, _)| s.place.guid.clone()).collect(),
         at: if same { first.at } else { system }.to_owned(),
@@ -417,6 +528,7 @@ fn one_site(site: &str, system: &str, places: &[Found]) -> LootSite {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loot::LootAt;
 
     fn kind(name: &str) -> (String, String) {
         kind_of(name)
@@ -591,6 +703,58 @@ mod tests {
         assert_eq!(
             read,
             [vec![(Some(0), 36), (Some(1), 217)], vec![(Some(0), 12)]]
+        );
+    }
+
+    #[test]
+    fn a_list_knows_the_kinds_and_the_best_of_each() {
+        use PlaceKind::{Other, Outpost};
+        let places = [
+            place("Farro Data Center II", Outpost, Some("Pyro IV"), "Pyro"),
+            place("Farro Data Center I", Outpost, Some("Pyro IV"), "Pyro"),
+            place("Checkmate", Other, None, "Pyro"),
+            place("Security Post Moluto", Outpost, Some("Daymar"), "Stanton"),
+            place("Security Post Kareah", Outpost, Some("Cellin"), "Stanton"),
+        ];
+        let sorted = sort_out(&places);
+        let (kinds, kind_of) = site_kinds(&sorted);
+        let read: Vec<(&str, &str, &str, u32)> = kinds
+            .iter()
+            .map(|k| (&*k.name, &*k.system, &*k.body, k.places))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("Checkmate", "Pyro", "", 1),
+                ("Farro Data Center", "Pyro", "Pyro IV", 2),
+                ("Security Post", "Stanton", "", 2),
+            ]
+        );
+        let drop = |container, chance, at: &[u32]| LootDrop {
+            container: Some(container),
+            chance,
+            places: at
+                .iter()
+                .map(|&place| LootAt {
+                    place,
+                    spots: 1,
+                    boxes: 1.0,
+                })
+                .collect(),
+        };
+        let drops = [
+            drop(1, 0.02, &[0, 1, 2]),
+            drop(0, 0.14, &[2, 3]),
+            drop(0, 0.01, &[4]),
+        ];
+        let best: Vec<(u32, Option<u32>, f32)> = best_of(&kind_of, drops.iter())
+            .iter()
+            .map(|b| (b.kind, b.container, b.chance))
+            .collect();
+        // Checkmate has the chance everywhere, the posts only at one.
+        assert_eq!(
+            best,
+            [(0, Some(0), 0.14), (2, Some(0), 0.14), (1, Some(1), 0.02)]
         );
     }
 }

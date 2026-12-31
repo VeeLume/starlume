@@ -38,6 +38,7 @@
     /** Controls that stay while the rest scrolls. */
     top?: Snippet;
     note?: string;
+    /** None: the pane shows its own. */
     figures: PaneFigure[];
     /** Its key: another one begins at its top. */
     of: string;
@@ -69,9 +70,11 @@
   {@render top?.()}
   <div class="scroll" bind:this={box}>
     {#if note}<p class="reason">{note}</p>{/if}
-    <dl class="figures">
-      {#each figures as f (f.label)}<div><dt>{f.label}</dt><dd class:good={f.good}>{f.value}</dd></div>{/each}
-    </dl>
+    {#if figures.length}
+      <dl class="figures">
+        {#each figures as f (f.label)}<div><dt>{f.label}</dt><dd class:good={f.good}>{f.value}</dd></div>{/each}
+      </dl>
+    {/if}
     {@render children()}
   </div>
 </article>

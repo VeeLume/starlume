@@ -1,4 +1,4 @@
-// The Items page's icons and hues: per shelf (what kind of thing it is) and
+// The Items page's icons and hues: per kind and shelf (what it is) and
 // per source (where it comes from). Hues never mark something clickable.
 
 import {
@@ -44,10 +44,13 @@ const SAND = "var(--hue-sand)";
 const APRICOT = "var(--hue-apricot)";
 
 const LOOK: Record<string, Look> = {
-  "Ship parts": { icon: Zap, hue: TEAL },
+  "Missiles and mounts": { icon: Rocket, hue: ROSE },
+  "Mining and salvage": { icon: Pickaxe, hue: SAND },
   Armour: { icon: Shield, hue: SKY },
-  "Weapons and attachments": { icon: Crosshair, hue: APRICOT },
-  "Clothing and supplies": { icon: Shirt, hue: ROSE },
+  Weapons: { icon: Crosshair, hue: APRICOT },
+  Attachments: { icon: Puzzle, hue: SAND },
+  Clothing: { icon: Shirt, hue: ROSE },
+  "Food and drink": { icon: Utensils, hue: TEAL },
 
   Shields: { icon: ShieldHalf, hue: TEAL },
   "Power plants": { icon: Zap, hue: TEAL },
@@ -86,7 +89,7 @@ const LOOK: Record<string, Look> = {
 };
 
 const OTHER: Look = { icon: Box, hue: "var(--text-dim)" };
-/** A shelf's look, or a scope's. */
+/** A shelf's look, or a kind's. */
 export const lookOf = (name: string): Look => LOOK[name] ?? OTHER;
 
 export const SOURCE_LOOK: Record<CatalogSource, Look> = {
