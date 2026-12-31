@@ -1,14 +1,13 @@
 <script lang="ts">
-  // "What if it weighs": how the loadout fares along the mass axis for the
-  // scanned composition, and a handle above the band (the mass with a
-  // caret) so no part of the band is ever covered. Where the simulated
+  // "If it weighed": how the loadout fares along the mass axis for the scanned
+  // composition; drag anywhere to try that mass. Where the simulated
   // player decides, the band shades by the share of tries that crack
   // without losing a piece, hard → manageable → easy with the class
   // colours as anchors (20 / 50 / 80 %), blending from slice to slice: the
   // 1 % throttle steps make that share ripple from one mass to the next,
   // which hard class blocks showed as stripes. Too much power and can't
-  // break are decided exactly and stay solid. The scanned mass is marked
-  // under the band. Dragging anywhere on the track tries that mass.
+  // break are decided exactly and stay solid. The scanned mass is the
+  // dotted line.
   import type { BandSegmentView, MassBandView } from "$lib/bindings";
   import { CLASSES } from "./format";
 
@@ -24,7 +23,8 @@
     stale?: boolean;
     value: number;
     scan: number;
-    onchange: (mass: number) => void;
+    /** null: back to the scanned mass. */
+    onchange: (mass: number | null) => void;
   } = $props();
 
   const hueOf = (id: string) => CLASSES.find((c) => c.id === id)?.hue ?? "var(--text-faint)";
@@ -56,15 +56,17 @@
     });
     return stops.length ? `linear-gradient(to right, ${stops.join(", ")})` : "none";
   });
-  // What the handle sits on, for the bubble.
+  // What the marker stands on.
   const under = $derived(band.segments.find((seg) => value >= seg.from && value < seg.to) ?? band.segments.at(-1) ?? null);
-  const label2 = $derived(
-    under === null
-      ? ""
-      : under.share !== null
-        ? ` · ${Math.round(under.share * 100)}% no loss`
-        : ` · ${CLASSES.find((c) => c.id === under.class)?.label ?? ""}`,
-  );
+  const moved = $derived(Math.round(value) !== Math.round(scan));
+  const TONES: Record<string, string> = { tooMuchPower: "power", easy: "good", manageable: "warn", hard: "bad", impossible: "dim" };
+  const says = $derived.by(() => {
+    if (!moved) return { text: "as it is", tone: "dim" };
+    if (stale || !under) return { text: "", tone: "dim" };
+    if (under.share !== null) return { text: `${Math.round(under.share * 100)}% clean cracks`, tone: TONES[under.class] };
+    const label = CLASSES.find((c) => c.id === under.class)?.label ?? "";
+    return { text: label.charAt(0).toUpperCase() + label.slice(1), tone: TONES[under.class] };
+  });
   const at = (m: number) => `${(Math.min(Math.max(m, 0), band.top) / band.top) * 100}%`;
   const step = $derived(band.top / 400);
   const ticks = $derived.by(() => {
@@ -77,131 +79,139 @@
     for (let t = 0; t <= band.top + 1; t += unit) out.push(t);
     return out;
   });
-  const label = (t: number) => (t === 0 ? "0" : `${t / 1000}k`);
+  const label = (t: number) => (t === 0 ? "0" : `${+(t / 1000).toFixed(1)}k`);
   const fmt = (m: number) => `${Math.round(m).toLocaleString("en-US")} t`;
 </script>
 
-<div class="band" class:stale aria-busy={stale}>
-  <div class="track">
-    <span class="bubble" style:left={at(value)}>{fmt(value)}<span class="sh">{stale ? " · updating…" : label2}</span></span>
-    <span class="needle" style:left={at(value)}></span>
-    <span class="rail" style:background-image={gradient}></span>
-    <span class="scan" style:left={at(scan)} data-tip="Scanned mass" role="img" aria-label="Scanned mass"></span>
+<section aria-busy={stale}>
+  <div class="head">
+    <h3>If it weighed</h3>
+    <b>{fmt(value)}</b>
+    <span class={says.tone}>{says.text}</span>
+    {#if moved}<button type="button" onclick={() => onchange(null)}>Back to the scan</button>{/if}
+  </div>
+  <div class="track" class:stale>
+    <i class="rail" style:background-image={gradient}></i>
+    <i class="scan" style:left={at(scan)}></i>
+    <i class="mark" style:left={at(value)}></i>
     <input
       type="range"
       min="0"
       max={band.top}
       {step}
       value={Math.min(value, band.top)}
-      aria-label="Rock mass"
+      aria-label="A mass to try, in tonnes"
       oninput={(e) => onchange(Number(e.currentTarget.value))}
     />
   </div>
   <div class="axis">
     {#each ticks as t, i (t)}
-      <span class:first={i === 0} class:last={i === ticks.length - 1} style:left={at(t)}
-        >{label(t)}{i === ticks.length - 1 ? " t" : ""}</span
-      >
+      <span class:first={i === 0} class:last={i === ticks.length - 1} style:left={at(t)}>{label(t)}{i === ticks.length - 1 ? " t" : ""}</span>
     {/each}
-    <span class="scan-l" style:left={at(scan)}>scan</span>
   </div>
-  <div class="keys">
-    {#each CLASSES.filter((c) => c.id === "tooMuchPower") as c (c.id)}<span><i style:--hue={c.hue}></i>{c.label}</span>{/each}
-    <span class="ramp-key"
-      ><i class="ramp"></i><span class="ends"><b>hard</b><b>manageable</b><b>easy</b></span></span
-    >
-    {#each CLASSES.filter((c) => c.id === "impossible") as c (c.id)}<span><i style:--hue={c.hue}></i>{c.label}</span>{/each}
-  </div>
-</div>
+</section>
 
 <style>
-  .band {
+  section {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .head {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: baseline;
+    gap: 10px;
+    min-height: 22px;
+    margin-bottom: 8px;
+  }
+  h3 {
+    margin: 0;
+  }
+  .head b {
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  .good {
+    color: var(--success-text);
+  }
+  .warn {
+    color: var(--warning-text);
+  }
+  .bad {
+    color: var(--destructive-text);
+  }
+  .power {
+    color: var(--hue-apricot);
+  }
+  .dim {
+    color: var(--text-dim);
+  }
+  button {
+    all: unset;
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--primary-text);
+    cursor: pointer;
+  }
+  button:hover {
+    text-decoration: underline;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
   }
   .track {
     position: relative;
-    height: 46px;
+    height: 28px;
   }
-  .bubble {
-    position: absolute;
-    top: 0;
-    transform: translateX(-50%);
-    padding: 1px 6px;
+  .track:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
     border-radius: 4px;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    white-space: nowrap;
-    color: var(--text-strong);
-    background: var(--bg);
-    border: 1px solid var(--border);
-    pointer-events: none;
   }
-  .needle {
+  .rail {
     position: absolute;
-    top: 20px;
-    width: 0;
-    height: 0;
-    margin-left: -5px;
-    border: 5px solid transparent;
-    border-top: 6px solid var(--text);
-    border-bottom: 0;
-    pointer-events: none;
+    inset: 9px 0;
+    border-radius: 4px;
+    background-color: var(--muted);
+    transition: opacity 0.15s;
   }
   .stale .rail {
     opacity: 0.35;
   }
-  .rail {
-    transition: opacity 0.15s;
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 28px;
-    height: 10px;
-    border-radius: 5px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-  }
-  .sh {
-    color: var(--text-dim);
-  }
   .scan {
     position: absolute;
-    top: 40px;
-    width: 0;
-    height: 0;
-    margin-left: -5px;
-    border: 5px solid transparent;
-    border-bottom: 6px solid var(--text-dim);
-    border-top: 0;
+    top: 4px;
+    bottom: 4px;
+    border-left: 2px dotted var(--text-strong);
+    opacity: 0.7;
+  }
+  .mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--text-strong);
   }
   input {
     position: absolute;
     inset: 0;
     width: 100%;
-    height: 46px;
+    height: 100%;
     margin: 0;
     opacity: 0;
-    cursor: grab;
-  }
-  input:active {
-    cursor: grabbing;
-  }
-  .track:has(input:focus-visible) .bubble {
-    outline: 2px solid var(--primary);
-    outline-offset: 1px;
+    cursor: ew-resize;
   }
   .axis {
     position: relative;
-    height: 16px;
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    color: var(--text-faint);
+    height: 18px;
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--text-dim);
   }
   .axis span {
     position: absolute;
-    top: 0;
     transform: translateX(-50%);
     white-space: nowrap;
   }
@@ -210,52 +220,5 @@
   }
   .axis .last {
     transform: translateX(-100%);
-  }
-  .axis .scan-l {
-    color: var(--text-dim);
-  }
-  .keys {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 12px;
-    font-size: 0.72rem;
-    color: var(--text-faint);
-  }
-  .keys span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .keys i {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--hue) 70%, transparent);
-  }
-  /* The gradient's key: hard at 20 %, manageable at 50 %, easy from 80 %
-     (stops at the same anchors as the band, on a 0-100 % scale). */
-  .ramp-key {
-    display: inline-flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .keys i.ramp {
-    width: 120px;
-    height: 6px;
-    background: linear-gradient(
-      to right,
-      color-mix(in srgb, var(--destructive) 70%, transparent) 20%,
-      color-mix(in srgb, var(--warning) 70%, transparent) 50%,
-      color-mix(in srgb, var(--success) 70%, transparent) 80%
-    );
-  }
-  .ends {
-    display: flex;
-    justify-content: space-between;
-    width: 120px;
-    font-size: 0.62rem;
-  }
-  .ends b {
-    font-weight: var(--weight-normal);
   }
 </style>

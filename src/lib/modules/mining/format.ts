@@ -37,7 +37,13 @@ export const secs = (v: number | null) => (v === null ? "—" : `~${Math.round(v
 
 /** "Raw Ouratite" and "Agricium (Ore)" read as the rock's ore: "Ouratite". */
 export function oreName(element: string): string {
-  return element.replace(/^Raw\s+/i, "").replace(/\s*\((Ore|Raw)\)$/i, "");
+  return element.replace(/^Raw\s+/i, "").replace(/\s*\((Ore|Raw|R)\)$/i, "");
+}
+
+/** What a rock is called: its type, else the ore it has most of. */
+export function rockName(rows: { name: string; percent: number }[], rockType: string | undefined): string {
+  if (rockType) return oreName(rockType);
+  return rows.length ? oreName([...rows].sort((a, b) => b.percent - a.percent)[0].name) : "No rock yet";
 }
 
 /** Every catalog id's display name. */
@@ -111,7 +117,7 @@ export type Pick =
 export function pickRequest(pick: Pick, ore: string, oreLabel: string): { view: PickView; label: string } {
   switch (pick) {
     case "common":
-      return { view: { kind: "mostCommon" }, label: "Most common" };
+      return { view: { kind: "mostCommon" }, label: "Usual mix" };
     case "small":
       return { view: { kind: "smallest" }, label: "Lightest" };
     case "average":
@@ -265,26 +271,19 @@ export function operatorPlace(
   return l.crew ? (crewName(l.crew) ?? "") : "";
 }
 
-/** A wave-table row in the steps' words: Keep at, Up to, the minimum, or
- *  (any other throttle) what its bars show, so a label never contradicts
- *  them. The guide's labels (hold, climb limit) stay out of the UI. */
-export function waveRole(
-  label: string | null,
-  big: number,
-  usual: number,
-  win: number,
-  keepStep: number | null,
-  upStep: number | null,
-): { step: number | null; tone: "good" | "warn" | ""; say: string } {
-  if (label === "keep low") return { step: keepStep, tone: "good", say: "Keep at ▲ lower half" };
-  if (label === "keep high") return { step: keepStep, tone: "good", say: "Keep at ▼ upper half" };
-  if (label === "hold") return { step: keepStep, tone: "good", say: "Keep at" };
-  if (label === "climb limit") return { step: upStep, tone: "", say: "Up to" };
-  if (label === "minimum") return { step: null, tone: "", say: "minimum throttle" };
-  if (usual > win) return { step: null, tone: "warn", say: "usual waves jump out" };
-  if (big > win) return { step: null, tone: "warn", say: "big waves jump out" };
-  if (big <= 0.0005) return { step: null, tone: "", say: "no lift: the charge drains" };
-  return { step: null, tone: "", say: "stays inside" };
+/** A wave row in the steps' words: Keep at, Up to, the minimum, or (any
+ *  other throttle) what its bars show, so a label never contradicts them.
+ *  The guide's labels (hold, climb limit) stay out of the UI. */
+export function waveRole(label: string | null, big: number, usual: number, win: number): { tone: "good" | "warn" | ""; say: string } {
+  if (label === "keep low") return { tone: "good", say: "Keep at, lower half" };
+  if (label === "keep high") return { tone: "good", say: "Keep at, upper half" };
+  if (label === "hold") return { tone: "good", say: "Keep at" };
+  if (label === "climb limit") return { tone: "", say: "Up to" };
+  if (label === "minimum") return { tone: "", say: "The minimum" };
+  if (usual > win) return { tone: "warn", say: "Usual waves jump out" };
+  if (big > win) return { tone: "warn", say: "Big waves jump out" };
+  if (big <= 0.0005) return { tone: "", say: "The charge drains" };
+  return { tone: "", say: "Stays inside" };
 }
 
 /** The plan's step numbers (1-based) for Keep at (the window) and the last
@@ -321,7 +320,7 @@ export const FX_COLUMNS: { key: FxKey; label: string; word: string; up: boolean 
   { key: "resistance", label: "resist.", word: "resistance", up: false },
   { key: "instability", label: "instab.", word: "instability", up: false },
   { key: "window", label: "window", word: "window", up: true },
-  { key: "charge", label: "charge", word: "charge rate", up: true },
+  { key: "charge", label: "charge", word: "charge", up: true },
   { key: "overcharge", label: "overch.", word: "overcharge rate", up: false },
 ];
 

@@ -89,7 +89,7 @@
   onDestroy(() => unlisten?.());
 </script>
 
-<div class="page">
+<div class="page" class:tight={path === "/mining" || path === "/mining/rocks"} class:calc={path === "/mining"}>
   <PageBar title={TITLES[path] ?? "Mining"} />
 
   {#if ready && !channel}
@@ -107,9 +107,22 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    --page-gap: 16px;
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
     overflow: auto;
+  }
+  /* Its columns scroll for themselves, up to the window's edge. */
+  .tight {
+    --page-gap: 12px;
+    overflow: visible;
+  }
+  /* Where they stand under each other, the whole page scrolls. */
+  @media (max-width: 1500px) {
+    .calc {
+      height: auto;
+      min-height: 100%;
+    }
   }
 </style>

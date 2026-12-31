@@ -27,15 +27,11 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: baseline;
+    column-gap: 10px;
     min-width: 0;
   }
   .fx > span {
     white-space: nowrap;
-  }
-  .fx:not(.stacked) > span + span::before {
-    content: "·";
-    margin: 0 5px;
-    color: var(--text-faint);
   }
   .stacked {
     flex-direction: column;

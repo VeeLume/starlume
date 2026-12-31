@@ -45,7 +45,7 @@ export interface RockDraft {
 
 /** Where the rock on the calculator came from. */
 export interface RockSource {
-  /** "Most common", "Heaviest", … */
+  /** "Usual mix", "Heaviest", … */
   pick: string;
   rockType: string;
   place: string;
@@ -56,6 +56,18 @@ export interface RockSource {
 
 
 const emptyRow = (): RockRow => ({ element: "", percent: "", quality: "" });
+
+/** A rock that was on the calculator this session, to go back to. */
+export interface RecentRock extends RockDraft {
+  id: number;
+  source: RockSource | null;
+}
+/** How many rocks the calculator goes back to. */
+const RECENT_KEEP = 10;
+let _rockId = $state(1);
+let _nextRock = 2;
+/** The ones before the current one, newest first. */
+let _recent = $state.raw<RecentRock[]>([]);
 
 let _catalog = $state.raw<MiningCatalogView | null>(null);
 let _catalogChannel: string | null = null;
@@ -167,6 +179,14 @@ export const miningStore = {
   },
   get source() {
     return _source;
+  },
+  /** Which of `recent` is on the calculator. */
+  get rockId() {
+    return _rockId;
+  },
+  /** The rocks before the current one, newest first. */
+  get recent(): readonly RecentRock[] {
+    return _recent;
   },
   get report() {
     return _report;
@@ -288,10 +308,37 @@ export async function rollRock(channel: string, request: GenerateRequestView, ke
   }
 }
 
+const rowsKey = (r: { mass: string; rows: RockRow[] }) => JSON.stringify([r.mass, r.rows.map((x) => [x.element, x.percent, x.quality])]);
+
+/** Another rock comes onto the calculator: the one there goes to the recent
+ *  ones, if it is one. */
+function leaveRock(): void {
+  const left = { mass: _rock.mass, rows: _rock.rows.map((r) => ({ ...r })), surface: _rock.surface };
+  const real = !!left.mass.trim() && left.rows.some((r) => r.element);
+  const others = _recent.filter((r) => rowsKey(r) !== rowsKey(left));
+  if (real) _recent = [{ ...left, id: _rockId, source: _source }, ...others].slice(0, RECENT_KEEP);
+  _rockId = _nextRock++;
+}
+
+/** Put a rock from before back on the calculator. */
+export function pickRock(id: number): void {
+  const r = _recent.find((x) => x.id === id);
+  if (!r) return;
+  leaveRock();
+  _recent = _recent.filter((x) => x.id !== id);
+  _rockId = id;
+  _source = r.source;
+  _massOverride = null;
+  _rock.mass = r.mass;
+  _rock.surface = r.surface;
+  _rock.rows = r.rows.map((x) => ({ ...x }));
+}
+
 /** Put the finder's roll on the calculator, which solves it: go there next. */
 export function useRolled(source: RockSource): void {
   const g = _rolled;
   if (!g) return;
+  leaveRock();
   _source = { ...source, heaviest: g.masses.at(-1)?.to ?? null };
   _massOverride = null;
   _rock.mass = String(Math.round(g.mass));
@@ -336,6 +383,7 @@ export function useReading(r: ScanReadingView, readAt: Date = new Date()): void 
       percent: w.percent === null ? "" : w.percent.toFixed(2),
       quality: w.quality === null ? "" : String(w.quality),
     }));
+  leaveRock();
   _massOverride = null;
   _rock.mass = r.mass === null ? "" : String(Math.round(r.mass));
   _rock.rows = rows.length ? rows : [emptyRow()];
@@ -585,7 +633,12 @@ export function compareOnRock(channel: string, loadouts: LoadoutView[]): Promise
   const key = JSON.stringify([channel, at, loadouts.map((l) => [l.lasers.map((x) => [x.laser, x.modules, x.owner, x.distanceM, x.off]), l.gadget])]);
   const hit = _compared.get(key);
   if (hit) return hit;
-  const run = commands.miningCompare(channel, at, loadouts).then((r) => (r.status === "ok" ? r.data : null));
+  const run = commands.miningCompare(channel, at, loadouts).then((r) => {
+    if (r.status === "ok") return r.data;
+    // A newer comparison took its place: ask again next time.
+    _compared.delete(key);
+    return null;
+  });
   _compared.set(key, run);
   if (_compared.size > COMPARE_CACHE) _compared.delete(_compared.keys().next().value as string);
   return run;
@@ -791,6 +844,8 @@ export function removeRockRow(i: number): void {
 
 /** A typed scan replaces a rolled one. */
 export function markTyped(): void {
+  // The rolled or read one was this rock: the edited one is another.
+  if (_source) _rockId = _nextRock++;
   _source = null;
   _massOverride = null;
 }
@@ -801,6 +856,7 @@ export function setSurface(surface: boolean | null): void {
 }
 
 export function clearRock(): void {
+  leaveRock();
   // In place: the editor holds the draft object.
   _rock.mass = "";
   _rock.rows = [emptyRow()];

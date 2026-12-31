@@ -136,8 +136,9 @@
     background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   b {
-    font-family: var(--font-mono);
-    font-size: 0.86rem;
+    font-size: 0.875rem;
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }
