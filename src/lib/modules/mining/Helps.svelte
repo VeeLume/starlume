@@ -2,13 +2,12 @@
   // What would make the rock easier: the gadgets and crew that clearly do,
   // three at most, each with what the clean cracks would come to. What is on
   // the rock already stands first, to take it off again. All the others are
-  // one click away, each with how the rock would go with it.
+  // one click away, a line each: the name and the clean cracks with it. What
+  // a part does to the rock is in its tooltip.
   import { Puzzle, UserPlus, X } from "lucide-svelte";
-  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningReportView, YourSetupView } from "$lib/bindings";
+  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningGadgetView, MiningReportView, YourSetupView } from "$lib/bindings";
   import { addSupport, miningStore, removeSupport, setLoadout } from "$lib/state/mining.svelte";
-  import FxLines from "./FxLines.svelte";
-  import OutcomeBar from "./OutcomeBar.svelte";
-  import { fxOf, lasersLine, namesOf, signed } from "./format";
+  import { FX_COLUMNS, fxOf, lasersLine, namesOf, signed } from "./format";
 
   let {
     catalog,
@@ -77,23 +76,29 @@
       .slice(0, MOST),
   );
   let all = $state(false);
+
+  /** A gadget's effects in words, strongest first. */
+  const does = (info: MiningGadgetView) => {
+    const fx = fxOf(info.modifiers);
+    return FX_COLUMNS.filter((c) => fx[c.key] !== 0)
+      .sort((a, b) => Math.abs(fx[b.key]) - Math.abs(fx[a.key]))
+      .map((c) => `${c.word}\u00a0${signed(fx[c.key])}%`)
+      .join(", ");
+  };
 </script>
 
 {#snippet outcome(e: EvalView | null, on: boolean)}
   {@const diff = share(e) - now}
-  <OutcomeBar d={e?.difficulty ?? null} height={6} />
-  <span class="v">{e ? clean(e) : ""}</span>
-  <span class="d" class:up={diff > 0} class:dn={diff < 0}>{on || !e || !diff ? "" : signed(diff)}</span>
+  <span class="v" class:up={!on && diff > 0} class:less={!on && diff < 0}>{e ? clean(e) : ""}</span>
 {/snippet}
 
 {#if all}
   <section>
     <h3>Gadget<span class="cap">clean cracks</span></h3>
     {#each gadgets as g (g.key)}
-      <button type="button" class="row" class:on={g.on} aria-pressed={g.on} onclick={g.pick}>
+      <button type="button" class="row" class:on={g.on} aria-pressed={g.on} data-tip={g.info ? does(g.info) : undefined} onclick={g.pick}>
         <b>{g.name}</b>
         {@render outcome(g.eval, g.on)}
-        {#if g.info}<small><FxLines fx={fxOf(g.info.modifiers)} /></small>{/if}
       </button>
     {/each}
   </section>
@@ -101,10 +106,9 @@
     <section>
       <h3>Crew</h3>
       {#each crew as c (c.key)}
-        <button type="button" class="row" class:on={c.on} aria-pressed={c.on} data-tip={c.on ? `Take ${c.name} off the rock` : `Bring ${c.name} along`} onclick={c.pick}>
-          <b>{c.name}</b>
+        <button type="button" class="row" class:on={c.on} aria-pressed={c.on} data-tip={c.gear} onclick={c.pick}>
+          <span class="who"><b>{c.name}</b>{#if c.ship}<small>{c.ship}</small>{/if}</span>
           {@render outcome(c.eval, c.on)}
-          <small>{#if c.ship}<span>{c.ship}</span>{/if}<span>{c.gear}</span></small>
         </button>
       {/each}
     </section>
@@ -150,7 +154,7 @@
     color: var(--text-dim);
   }
   .cap {
-    margin-right: 46px;
+    margin-right: 10px;
     font-size: 0.75rem;
     font-weight: 400;
     color: var(--text-dim);
@@ -228,24 +232,35 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 52px 42px 32px;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 8px;
     align-items: center;
-    align-content: center;
     width: 100%;
-    min-height: 46px;
-    padding: 5px 6px;
-    line-height: 1.35;
+    height: 34px;
+    padding: 0 10px 0 6px;
     border-radius: var(--radius);
   }
-  .row b {
+  .row b,
+  .row small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* What it does has the whole width, and a second line where that is short. */
-  .row small {
-    grid-column: 1 / -1;
+  .row b {
+    font-weight: 400;
+  }
+  .row.on b {
+    font-weight: var(--weight-semibold);
+  }
+  .who {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+  .who b {
+    flex: none;
+    max-width: 70%;
   }
   .row:hover {
     background: var(--secondary);
@@ -271,25 +286,15 @@
     font-size: 0.75rem;
     color: var(--text-dim);
   }
-  small > span + span {
-    margin-left: 10px;
-  }
-  .v,
-  .d {
-    text-align: right;
-  }
   .v {
     font-weight: var(--weight-semibold);
-  }
-  .d {
-    font-size: 0.8125rem;
-    color: var(--text-dim);
   }
   .up {
     color: var(--success-text);
   }
-  .dn {
-    color: var(--destructive-text);
+  .less {
+    font-weight: 400;
+    color: var(--text-dim);
   }
   .link {
     margin-top: 12px;
