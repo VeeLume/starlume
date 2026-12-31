@@ -91,8 +91,9 @@
     <h3>Gadget<span class="cap">clean cracks</span></h3>
     {#each gadgets as g (g.key)}
       <button type="button" class="row" class:on={g.on} aria-pressed={g.on} onclick={g.pick}>
-        <span class="n"><b>{g.name}</b>{#if g.info}<small><FxLines fx={fxOf(g.info.modifiers)} /></small>{/if}</span>
+        <b>{g.name}</b>
         {@render outcome(g.eval, g.on)}
+        {#if g.info}<small><FxLines fx={fxOf(g.info.modifiers)} /></small>{/if}
       </button>
     {/each}
   </section>
@@ -101,8 +102,9 @@
       <h3>Crew</h3>
       {#each crew as c (c.key)}
         <button type="button" class="row" class:on={c.on} aria-pressed={c.on} data-tip={c.on ? `Take ${c.name} off the rock` : `Bring ${c.name} along`} onclick={c.pick}>
-          <span class="n"><b>{c.name}</b><small>{#if c.ship}<span>{c.ship}</span>{/if}<span>{c.gear}</span></small></span>
+          <b>{c.name}</b>
           {@render outcome(c.eval, c.on)}
+          <small>{#if c.ship}<span>{c.ship}</span>{/if}<span>{c.gear}</span></small>
         </button>
       {/each}
     </section>
@@ -148,7 +150,7 @@
     color: var(--text-dim);
   }
   .cap {
-    margin-right: 44px;
+    margin-right: 46px;
     font-size: 0.75rem;
     font-weight: 400;
     color: var(--text-dim);
@@ -229,11 +231,21 @@
     grid-template-columns: minmax(0, 1fr) 52px 42px 32px;
     gap: 0 8px;
     align-items: center;
-    width: calc(100% + 16px);
-    height: 42px;
-    padding: 0 8px;
-    margin: 0 -8px;
+    align-content: center;
+    width: 100%;
+    min-height: 46px;
+    padding: 5px 6px;
+    line-height: 1.35;
     border-radius: var(--radius);
+  }
+  .row b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* What it does has the whole width, and a second line where that is short. */
+  .row small {
+    grid-column: 1 / -1;
   }
   .row:hover {
     background: var(--secondary);
@@ -261,9 +273,6 @@
   }
   small > span + span {
     margin-left: 10px;
-  }
-  small :global(.fx) {
-    flex-wrap: nowrap;
   }
   .v,
   .d {
