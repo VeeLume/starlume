@@ -8,16 +8,16 @@
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningReportView, YourSetupView } from "$lib/bindings";
   import { addSupport, miningStore, removeSupport, setLoadout } from "$lib/state/mining.svelte";
   import OutcomeBar from "./OutcomeBar.svelte";
-  import PartTip from "./PartTip.svelte";
   import { fxOf, laserShort, moduleHue, moduleShort } from "./format";
-  import { createPartTip, type TipPart } from "./hovercard.svelte";
+  import type { PartTipState, TipPart } from "./hovercard.svelte";
 
   let {
     catalog,
     loadout,
     report,
     yours,
-  }: { catalog: MiningCatalogView; loadout: LoadoutView; report: MiningReportView; yours: YourSetupView } = $props();
+    tip,
+  }: { catalog: MiningCatalogView; loadout: LoadoutView; report: MiningReportView; yours: YourSetupView; tip: PartTipState } = $props();
 
   /** Clean cracks in percent points that are worth another part. */
   const WORTH = 5;
@@ -92,8 +92,6 @@
       .slice(0, MOST),
   );
   let all = $state(false);
-
-  const tip = createPartTip();
 </script>
 
 {#snippet outcome(e: EvalView | null, on: boolean)}
@@ -127,7 +125,7 @@
   <section>
     <h3>{better.length ? "Makes it easier" : "On the rock with you"}</h3>
     {#each used as u (u.key)}
-      <div class="card on">
+      <div class="card on" {@attach tip.for(u.tip)}>
         <i class:crew={u.crew}>{#if u.crew}<UserPlus size={18} />{:else}<Puzzle size={18} />{/if}</i>
         <span class="n"><b>{u.name}</b><small>{u.crew ? "Is with you" : "Is on the rock"}</small></span>
         <button type="button" class="x" data-tip="Take {u.name} off the rock" aria-label="Take {u.name} off the rock" onclick={u.off}><X size={16} /></button>
@@ -146,7 +144,6 @@
   <p>{now >= 99 ? "No gadget or crew needed" : "No gadget or crew helps here"}</p>
 {/if}
 <button type="button" class="link" aria-expanded={all} onclick={() => (all = !all)}>{all ? "Only what helps" : "All gadgets and crew"}</button>
-<PartTip {tip} />
 
 <style>
   section {

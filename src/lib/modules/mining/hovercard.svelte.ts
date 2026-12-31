@@ -1,5 +1,5 @@
 // What a part does, shown beside it while one rests on it: the hover card of
-// the gadgets and crew. The kit's `data-tip` carries plain words only, and its
+// your lasers and modules, the gadgets and the crew. The kit's `data-tip` carries plain words only, and its
 // `Explain` belongs to a single value, not to a row one can press.
 //
 // One list has one card: `createPartTip()`, `{@attach tip.for(part)}` on each
@@ -12,11 +12,18 @@ export interface TipPart {
   title: string;
   /** A second name beside it, such as the ship. */
   detail?: string;
+  /** Its own figures. */
+  facts?: { label: string; value: string }[];
   /** What it does to the rock, in percent. */
   fx?: Record<FxKey, number>;
   /** The lasers it brings, each with its modules in their colours. */
   lasers?: { name: string; modules: { name: string; hue: string }[] }[];
+  /** A last line. */
+  note?: string;
 }
+
+/** Marks the box a part stands in: the card opens beside that, not over it. */
+export const TIP_BESIDE = "data-tip-beside";
 
 /** As long as the kit's own tooltips wait, and as short a time between two. */
 const REST_MS = 500;

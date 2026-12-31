@@ -1,9 +1,9 @@
 <script lang="ts">
-  // The hover card of a gadget or a crew (hovercard.svelte.ts): each effect with
+  // The hover card of a part or a crew (hovercard.svelte.ts): each effect with
   // a bar to the left or right of nothing, green where it helps and red where
   // it hurts, or the lasers it brings with their modules.
   import { FX_COLUMNS, helps, signed } from "./format";
-  import { TIP_ID, type PartTipState } from "./hovercard.svelte";
+  import { TIP_BESIDE, TIP_ID, type PartTipState } from "./hovercard.svelte";
 
   let { tip }: { tip: PartTipState } = $props();
 
@@ -25,12 +25,12 @@
     const on = tip.shown?.on;
     if (!on || !card) return;
     card.showPopover();
-    const row = on.getBoundingClientRect();
+    const row = (on.closest(`[${TIP_BESIDE}]`) ?? on).getBoundingClientRect();
     const { width, height } = card.getBoundingClientRect();
     const before = row.left - GAP - width;
     const after = Math.min(row.right + GAP, innerWidth - EDGE - width);
     card.style.left = `${before >= EDGE ? before : after}px`;
-    card.style.top = `${Math.max(EDGE, Math.min(row.top, innerHeight - EDGE - height))}px`;
+    card.style.top = `${Math.max(EDGE, Math.min(on.getBoundingClientRect().top, innerHeight - EDGE - height))}px`;
   });
 </script>
 
@@ -39,6 +39,14 @@
 {#if part}
   <div bind:this={card} id={TIP_ID} role="tooltip" popover="manual" class="shadow-lg">
     <p><b>{part.title}</b>{#if part.detail}<small>{part.detail}</small>{/if}</p>
+    {#if part.facts?.length}
+      <dl>
+        {#each part.facts as f (f.label)}
+          <dt>{f.label}</dt>
+          <dd class="fact">{f.value}</dd>
+        {/each}
+      </dl>
+    {/if}
     {#if effects.length}
       <dl>
         {#each effects as e (e.key)}
@@ -58,6 +66,7 @@
         </span>
       </div>
     {/each}
+    {#if part.note}<p class="note">{part.note}</p>{/if}
   </div>
 {/if}
 
@@ -107,6 +116,16 @@
     gap: 10px;
     align-items: center;
     margin: 0;
+  }
+  dd.fact {
+    display: block;
+    text-align: right;
+    font-weight: var(--weight-semibold);
+  }
+  .note {
+    margin-top: 10px;
+    font-size: 0.75rem;
+    color: var(--text-dim);
   }
   dd.good {
     --tone: var(--success);

@@ -24,7 +24,9 @@
   } from "$lib/state/mining.svelte";
   import Helps from "./Helps.svelte";
   import TryOut from "./TryOut.svelte";
-  import { FX_COLUMNS, fxOf, int, laserShort, moduleHue, moduleShort, ownLasers, signed } from "./format";
+  import PartTip from "./PartTip.svelte";
+  import { fxOf, int, laserShort, moduleHue, moduleShort, ownLasers } from "./format";
+  import { createPartTip, type TipPart } from "./hovercard.svelte";
 
   let {
     catalog,
@@ -88,6 +90,7 @@
     if (!c) return;
     for (const l of own) if (l.quality != null && l.laser) void loadCraftedLaser(c, l.laser, l.quality);
   });
+  const NOT_SAVED = "Not as saved";
   const seated = $derived(own.length > 1);
   const firing = $derived(own.filter((l) => !l.off).length);
   const base = $derived(based?.loadout.lasers ?? null);
@@ -95,33 +98,51 @@
     own.map((l, i) => {
       const laser = laserById.get(l.laser) ?? null;
       const power = laser ? (l.quality != null ? (craftedLasers.of(l.laser, l.quality)?.power ?? laser.power) : laser.power) : 0;
+      const changed = base !== null && (base[i]?.laser !== l.laser || (base[i]?.quality ?? null) !== (l.quality ?? null));
       return {
         l,
         i,
         laser,
         name: laser ? laserShort(laser.name) : "Unknown laser",
         tip: laser
-          ? `Size ${laser.size}, ${int(power)} power${laser.optimalRangeM !== null ? `, full to ${laser.optimalRangeM.toFixed(0)} m` : ""}. ${cap(said(fxOf(laser.modifiers)))}`
-          : "Pick another laser",
-        changed: base !== null && (base[i]?.laser !== l.laser || (base[i]?.quality ?? null) !== (l.quality ?? null)),
+          ? ({
+              title: laserShort(laser.name),
+              detail: `Size ${laser.size}`,
+              facts: [
+                { label: "Power", value: int(power) },
+                ...(laser.optimalRangeM !== null ? [{ label: "Full power to", value: `${laser.optimalRangeM.toFixed(0)} m` }] : []),
+              ],
+              fx: fxOf(laser.modifiers),
+              note: changed ? NOT_SAVED : undefined,
+            } satisfies TipPart)
+          : null,
+        changed,
         slots: Array.from({ length: laser?.moduleSlots ?? 0 }, (_, s) => {
           const m = l.modules[s] ? (moduleById.get(l.modules[s]) ?? null) : null;
+          const fx = m ? fxOf(m.modifiers, m.powerMultiplier) : null;
+          const changed = base !== null && (base[i]?.modules[s] ?? null) !== (l.modules[s] ?? null);
           return {
             key: `S${i}:${s}`,
             name: m ? moduleShort(m.name) : "Empty",
             empty: !m,
-            hue: m ? moduleHue(fxOf(m.modifiers, m.powerMultiplier)) : "",
-            tip: m ? said(fxOf(m.modifiers, m.powerMultiplier)) + (m.active ? ". Switched on by hand" : "") : "Pick a module",
-            changed: base !== null && (base[i]?.modules[s] ?? null) !== (l.modules[s] ?? null),
+            hue: fx ? moduleHue(fx) : "",
+            tip:
+              m && fx
+                ? ({
+                    title: moduleShort(m.name),
+                    detail: m.active ? "Switched on by hand" : "Always on",
+                    facts: m.active && m.uses !== null && m.durationS !== null ? [{ label: "Uses", value: `${m.uses} × ${Math.round(m.durationS)} s` }] : [],
+                    fx,
+                    note: changed ? NOT_SAVED : undefined,
+                  } satisfies TipPart)
+                : null,
+            changed,
           };
         }),
       };
     }),
   );
-  function said(fx: ReturnType<typeof fxOf>): string {
-    return FX_COLUMNS.filter((c) => fx[c.key] !== 0).map((c) => `${c.word} ${signed(fx[c.key])}%`).join(", ") || "Does not change the crack";
-  }
-  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+  const tip = createPartTip();
   const seat = (l: LaserInputView, i: number) => l.who ?? (i === 0 ? "You" : `Head ${i + 1}`);
   function rename(i: number, who: string) {
     void setOwnLasers(own.map((l, j) => (j === i ? { ...l, who: who.trim() || null } : l)));
@@ -156,10 +177,10 @@
 
   <div class="heads">
     {#each heads as h (h.i)}
-      <div class="head" class:off={h.l.off}>
+      <div class="head" class:off={h.l.off} data-tip-beside>
         <div class="who">
-          <button type="button" class="laser" class:on={open === `L${h.i}`} data-part data-tip={h.tip} onclick={() => onopen(`L${h.i}`)}>
-            <b>{h.name}</b>{#if h.changed}<i class="dot" data-tip="Not as saved"></i>{/if}
+          <button type="button" class="laser" class:on={open === `L${h.i}`} data-part data-tip={h.tip ? undefined : "Pick another laser"} {@attach tip.for(h.tip)} onclick={() => onopen(`L${h.i}`)}>
+            <b>{h.name}</b>{#if h.changed}<i class="dot"></i>{/if}
           </button>
           <small>
             {#if seated}
@@ -176,7 +197,8 @@
               class:empty={s.empty}
               class:on={open === s.key}
               style:--hue={s.hue}
-              data-tip={s.tip}
+              data-tip={s.tip ? undefined : "Pick a module"}
+              {@attach tip.for(s.tip)}
               data-part
               onclick={() => onopen(s.key)}>{s.name}{#if s.changed}<i class="dot"></i>{/if}</button
             >
@@ -200,7 +222,8 @@
     {/each}
   </div>
 
-  {#if report && yours && own.length}<Helps {catalog} {loadout} {report} {yours} />{/if}
+  {#if report && yours && own.length}<Helps {catalog} {loadout} {report} {yours} {tip} />{/if}
+  <PartTip {tip} />
 </article>
 
 <style>
