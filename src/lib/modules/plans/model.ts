@@ -1,6 +1,7 @@
 // How the Plans page words and draws what the board holds. Pure: no store,
 // no IPC. Every figure here is one the board carries; nothing is estimated.
 
+import type { Tone } from "@veelume/ui";
 import type { LedgerRow, PlanStep, Rocks, StepKind, TimeSource, Track, TrackKind, Trip, TripStop } from "$lib/bindings";
 
 /** The tracks of the next-session card, one per kind of work, in the order
@@ -42,6 +43,21 @@ export const KIND_TEXT: Record<StepKind, string> = {
   loot: "loot",
   rep: "rep",
   run: "mission",
+};
+
+/** A step's hue by what one does for it, as its row's (`.k-*` on the page). */
+export const KIND_TONE: Record<StepKind, Tone> = {
+  fit: "hue-sky",
+  buy: "hue-sky",
+  refine: "hue-sky",
+  mine: "hue-quality",
+  gather: "hue-quality",
+  loot: "hue-apricot",
+  craft: "hue-rose",
+  earn: "hue-sand",
+  find: "hue-sand",
+  rep: "hue-sand",
+  run: "hue-sand",
 };
 
 /** The steps a plan shows: its own, and other plans' mining in the same
@@ -206,15 +222,6 @@ export function ledgerBars(rows: LedgerRow[]): { need: number; held: number; sta
     const held = r.held > 0 ? Math.max(3, (Math.min(r.held, r.need) / top) * 100) : 0;
     return { need, held, state: r.held + 1e-6 >= r.need ? "good" : r.held > 0 ? "warn" : "bad" };
   });
-}
-
-/** "16 h ago", "3 d ago": how old a read is. */
-export function ago(unixSeconds: number, now: number): string {
-  const s = Math.max(0, now / 1000 - unixSeconds);
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 48 * 3600) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
 }
 
 // ── Session focus (pass 6) ─────────────────────────────────────────────

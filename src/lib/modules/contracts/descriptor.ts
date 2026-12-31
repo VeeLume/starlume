@@ -21,5 +21,7 @@ export const contractsModule: ModuleDescriptor = {
   needsGame: true,
   // Your standing; without it the catalog still lists every mission.
   unofficial: [{ feature: "standing", required: false }],
-  nav: [{ href: "/contracts", label: "Contracts", icon: ScrollText }],
+  nav: [
+    { href: "/contracts", label: "Contracts", icon: ScrollText },
+  ],
 };

@@ -4,6 +4,7 @@
   // answers above the answer). Chat goes through ChatRun instead. Unread
   // posts carry a dot; filtered-out ones (with the page toggle) render
   // dimmed with the filter's reason.
+  import Pill from "$lib/components/Pill.svelte";
   import { ExternalLink } from "lucide-svelte";
   import type { DevPostView } from "$lib/bindings";
   import { openPost } from "$lib/state/devtracker.svelte";
@@ -21,7 +22,7 @@
     <Monogram name={post.author} />
     <div class="who">
       <span class="author">
-        {#if post.unread}<span class="dot" title="Unread"></span>{/if}{post.author}
+        {#if post.unread}<span class="dot" data-tip="Unread" role="img" aria-label="Unread"></span>{/if}{post.author}
       </span>
       <span class="where">
         {#if thread}
@@ -32,13 +33,11 @@
       </span>
     </div>
     <div class="right">
-      {#if post.ops}<span class="badge accent" title="Game-ops signal">ops</span>{/if}
-      {#if !post.shown}<span class="badge" title="Why it is filtered out">{post.reason}</span>{/if}
-      <span class="hue-chip" style:--hue={thread ? "var(--hue-thread)" : "var(--hue-reply)"}>
-        {thread ? "Thread" : "Reply"}
-      </span>
-      <time datetime={new Date(post.time_ms).toISOString()} title={postAge(post.time_ms)}>{clock(post.time_ms)}</time>
-      <button type="button" class="open" title="Open on Spectrum" onclick={() => void openPost(post.key)}>
+      {#if post.ops}<Pill label="ops" tone="primary" tip="Game-ops signal" />{/if}
+      {#if !post.shown && post.reason}<Pill label={post.reason} tip="Why it is filtered out" />{/if}
+      <Pill label={thread ? "Thread" : "Reply"} tone={thread ? "hue-thread" : "hue-reply"} />
+      <time datetime={new Date(post.time_ms).toISOString()} data-tip={postAge(post.time_ms)}>{clock(post.time_ms)}</time>
+      <button type="button" class="open" data-tip="Open on Spectrum" aria-label="Open on Spectrum" onclick={() => void openPost(post.key)}>
         <ExternalLink size={14} />
       </button>
     </div>
@@ -95,7 +94,7 @@
     height: 6px;
     flex: none;
     border-radius: var(--radius-pill);
-    background: var(--accent);
+    background: var(--primary);
   }
   .where {
     font-size: var(--text-small);
@@ -127,7 +126,7 @@
     border-radius: var(--radius-chip);
   }
   .open:hover {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   h3 {
     margin: 0;

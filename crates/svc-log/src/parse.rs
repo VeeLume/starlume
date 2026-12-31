@@ -81,6 +81,7 @@ fn parse_body(rest: &str) -> Option<LogEventKind> {
             "SystemQuit" => session_ended(body),
             "Player Selected Quantum Target - Local" => quantum_target_selected(body),
             "Calculate Route" => quantum_route(body),
+            "Planet CPU Maps Loaded" | "Planet Update Branch Inputs" => body_loaded(body),
             "Quantum Drive Arrived - Arrived at Final Destination" => quantum_arrived(body),
             "AttachmentReceived" => held_item_received(body),
             "EquipItem" => attachment_requested(body),
@@ -287,11 +288,19 @@ fn quantum_target_selected(body: &str) -> Option<LogEventKind> {
 /// <…> [Notice] <Calculate Route> [ItemNavigation][CL][41200] | NOT AUTH | RSI_…[…]|CSCItemNavigation::CalculateRoute|Projected Start Location is Nyx Gateway for route to destination Orison_LOC [Team_CGP4][QuantumTravel]
 /// ```
 ///
-/// The same tag's `Successfully calculated route to … fuel estimate …`
-/// line, and `<Calculate Route!>` (`Adding surface location …`), add
-/// nothing to it and are not events.
+/// The same tag has the fuel for it, `Successfully calculated route to
+/// Orison_LOC fuel estimate 1198718.500000`. `<Calculate Route!>` (`Adding
+/// surface location …`) adds nothing and is not an event.
 fn quantum_route(body: &str) -> Option<LogEventKind> {
-    let (_, message) = navigation(body)?;
+    let (vehicle_class, message) = navigation(body)?;
+    if let Some(route) = message.strip_prefix("Successfully calculated route to ") {
+        let (destination, fuel) = route.rsplit_once(" fuel estimate ")?;
+        return Some(LogEventKind::QuantumFuelEstimated {
+            vehicle_class,
+            destination: owned(destination)?,
+            fuel: fuel.parse().ok().filter(|f: &f64| f.is_finite())?,
+        });
+    }
     let rest = message.strip_prefix("Projected Start Location is ")?;
     // The origin is a display name and may hold anything; the destination
     // is an internal name without spaces, so split at the last separator.
@@ -299,6 +308,24 @@ fn quantum_route(body: &str) -> Option<LogEventKind> {
     Some(LogEventKind::QuantumRouteCalculated {
         origin: owned(origin)?,
         destination: owned(destination)?,
+    })
+}
+
+/// ```text
+/// <…> [Notice] <Planet CPU Maps Loaded> Planet 'OOC_Stanton_3b_Wala' (entity 930000000003) CPU maps: splat 512x512 CRC 0x3444961227, climate 512x512 CRC 0x2966523664, ID map 4x4 CRC 0x1972200246 [Team_PlanetTech][Planet]
+/// <…> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity 930000000004) first update: tech type 0, V5 behaviour no, server no, dedicated no, render window yes, editor no [Team_PlanetTech][Planet]
+/// ```
+fn body_loaded(body: &str) -> Option<LogEventKind> {
+    const KEY: &str = "> Planet '";
+    let rest = &body[body.find(KEY)? + KEY.len()..];
+    let (name, rest) = rest.split_once("' (entity ")?;
+    let entity = &rest[..rest.find(')')?];
+    if entity.is_empty() || !entity.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(LogEventKind::BodyLoaded {
+        entity: entity.to_owned(),
+        body: owned(name)?,
     })
 }
 
@@ -597,7 +624,15 @@ fn mission_marker(body: &str) -> Option<LogEventKind> {
         contract: owned(bracket(body, ", contract [")?)?,
         contract_definition_id: owned(bracket(body, "contractDefinitionId[")?)?,
         objective_id: owned(bracket(body, "objectiveId [")?)?,
+        position: bracket(body, "position [").and_then(xyz),
     })
+}
+/// `x: 1.5, y: -2, z: 3`.
+fn xyz(text: &str) -> Option<[f64; 3]> {
+    let mut parts = text
+        .split(',')
+        .map(|p| p.split_once(':')?.1.trim().parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
 }
 
 /// ```text
@@ -1182,6 +1217,7 @@ mod tests {
                 contract: "Intersec_3Way_Nyx_VeryHard_Van".into(),
                 contract_definition_id: "79741482-555e-4e17-b6cf-c08268cd89d7".into(),
                 objective_id: "fb517a56-add8-9741-ac83-855782ca88dd".into(),
+                position: Some([30527.994473, -19228.953341, -38144.475943]),
             })
         );
     }
@@ -1356,11 +1392,41 @@ mod tests {
                 destination: "Orison_LOC".into(),
             })
         );
-        // The lines that follow it say nothing more.
+        // Of the lines that follow it one has the fuel.
         let surface = r#"<2026-11-14T15:03:23.595Z> [Notice] <Calculate Route!> [ItemNavigation][CL][41200] | NOT AUTH | RSI_Constellation_Mk5_Centaurus_930000000001[930000000001]|CSCItemNavigation::CalculateRoute|Adding surface location Orison_LOC to end of route. New final index 1 [Team_CGP4][QuantumTravel]"#;
         let fuel = r#"<2026-11-14T15:03:23.595Z> [Notice] <Calculate Route> [ItemNavigation][CL][41200] | NOT AUTH | RSI_Constellation_Mk5_Centaurus_930000000001[930000000001]|CSCItemNavigation::CalculateRoute|Successfully calculated route to Orison_LOC fuel estimate 1198718.500000 [Team_CGP4][QuantumTravel]"#;
         assert_eq!(kind(surface), None);
-        assert_eq!(kind(fuel), None);
+        assert_eq!(
+            kind(fuel),
+            Some(LogEventKind::QuantumFuelEstimated {
+                vehicle_class: Some("RSI_Constellation_Mk5_Centaurus".into()),
+                destination: "Orison_LOC".into(),
+                fuel: 1_198_718.5,
+            })
+        );
+    }
+
+    #[test]
+    fn a_loaded_body_says_which_entity_it_is() {
+        let maps = r#"<2026-12-28T16:34:34.450Z> [Notice] <Planet CPU Maps Loaded> Planet 'OOC_Stanton_3b_Wala' (entity 930000000003) CPU maps: splat 512x512 CRC 0x3444961227, climate 512x512 CRC 0x2966523664, ID map 4x4 CRC 0x1972200246 [Team_PlanetTech][Planet]"#;
+        assert_eq!(
+            kind(maps),
+            Some(LogEventKind::BodyLoaded {
+                entity: "930000000003".into(),
+                body: "OOC_Stanton_3b_Wala".into(),
+            })
+        );
+        let branch = r#"<2026-12-28T16:34:38.968Z> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity 930000000004) first update: tech type 0, V5 behaviour no, server no, dedicated no, render window yes, editor no [Team_PlanetTech][Planet]"#;
+        assert_eq!(
+            kind(branch),
+            Some(LogEventKind::BodyLoaded {
+                entity: "930000000004".into(),
+                body: "pyro3".into(),
+            })
+        );
+        // Without an entity id it names nothing.
+        let none = r#"<2026-12-28T16:34:38.968Z> [Notice] <Planet Update Branch Inputs> Planet 'pyro3' (entity ) first update: tech type 0 [Team_PlanetTech][Planet]"#;
+        assert_eq!(kind(none), None);
     }
 
     #[test]

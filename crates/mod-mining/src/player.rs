@@ -549,7 +549,7 @@ pub fn beam_off(ruleset: &Ruleset, rock: &Rock, setup: &Setup) -> ModifiedRock {
 }
 
 /// [`rate`] for one laser (or every laser following the plan) on a rock
-/// that doesn't change: the rock finder's grades.
+/// that doesn't change (the probes; the app rates through `solve::rate`).
 pub fn difficulty(
     rock: &ModifiedRock,
     beam_off: &ModifiedRock,

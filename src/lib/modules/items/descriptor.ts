@@ -3,8 +3,9 @@
 // (orchestration) over svc-dossier's inventory tier.
 
 import { Package } from "lucide-svelte";
+import { itemsStore } from "$lib/state/items.svelte";
 import type { ModuleDescriptor } from "../types";
-import SummaryCard from "./SummaryCard.svelte";
+import { card as summary } from "./SummaryCard.svelte";
 
 export const itemsModule: ModuleDescriptor = {
   id: "items",
@@ -21,6 +22,17 @@ export const itemsModule: ModuleDescriptor = {
     { feature: "items", required: true },
     { feature: "loadouts", required: false },
   ],
-  nav: [{ href: "/items", label: "My Items", icon: Package }],
-  homeCards: [{ id: "summary", title: "My Items", component: SummaryCard, href: "/items" }],
+  nav: [
+    {
+      href: "/items",
+      label: "My Items",
+      icon: Package,
+      pages: [
+        { path: "/items", label: "Items", count: () => itemsStore.counts?.items },
+        { path: "/items/ships", label: "Ships", count: () => itemsStore.counts?.ships },
+        { path: "/items/resources", label: "Resources", count: () => itemsStore.counts?.resources },
+      ],
+    },
+  ],
+  homeCards: [{ id: "summary", title: "My Items", content: summary, sizes: ["1x1", "2x1", "1x2"] }],
 };

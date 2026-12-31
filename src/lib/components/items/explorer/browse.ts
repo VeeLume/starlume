@@ -1,4 +1,4 @@
-// The explorer's URL state (frontend rule 7): which view, where you are,
+// The explorer's URL state (frontend rule 7), one per page: where you are,
 // what is selected, and every filter. Selection is navigation, so it lives
 // here too (a push per pick: back returns to the item you were on). Which
 // tree branches are open is page-local, never the URL.
@@ -8,7 +8,6 @@ import { createBrowseState } from "@veelume/ui";
 export function createItemsBrowse() {
   return createBrowseState({
     q: { kind: "text" },
-    view: { kind: "one", default: "items", narrows: false },
     /** The open place or container: a tree node id. */
     at: { kind: "one", default: "", narrows: false },
     /** The selected node id. */

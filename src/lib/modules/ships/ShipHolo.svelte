@@ -202,10 +202,10 @@
   <div class="actions">
     {#if live && drawn && picture}
       <div class="view" role="group" aria-label="Show">
-        <button type="button" title="Picture" aria-label="Picture" aria-pressed={shipsUi.picture} onclick={(e) => choose(true, e)}>
+        <button type="button" data-tip="Picture" aria-label="Picture" aria-pressed={shipsUi.picture} onclick={(e) => choose(true, e)}>
           <ImageIcon size={13} />
         </button>
-        <button type="button" title="Holo" aria-label="Holo" aria-pressed={!shipsUi.picture} onclick={(e) => choose(false, e)}>
+        <button type="button" data-tip="Holo" aria-label="Holo" aria-pressed={!shipsUi.picture} onclick={(e) => choose(false, e)}>
           <Box size={13} />
         </button>
       </div>
@@ -425,7 +425,7 @@
     color: var(--text-strong);
   }
   .view button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .more:hover,
@@ -433,7 +433,7 @@
     color: var(--text-strong);
   }
   .more:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
 </style>

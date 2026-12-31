@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItemView } from "$lib/bindings";
-import { UNKNOWN, boxName, fmtChance, fmtChances, fmtCraft, found, hasSource, inScope, rowsOf, shelve, shelvesOf, sourcesText, spotNames, wordsOf } from "./model";
+import { UNKNOWN, boxName, fmtChance, fmtChances, fmtCraft, found, hasSource, shelve, spotNames, wordsOf } from "./model";
 
 const item = (over: Partial<CatalogItemView>): CatalogItemView => ({
   guids: [over.name ?? "x"],
@@ -14,63 +14,13 @@ const item = (over: Partial<CatalogItemView>): CatalogItemView => ({
   familyName: over.name ?? "x",
   label: null,
   sources: [],
-  price: null,
-  asked: false,
+  shops: [],
+  market: null,
+  craft: null,
+  loot: [],
+  ships: 0,
   ...over,
 });
-const adp = (label: string | null, over: Partial<CatalogItemView> = {}) =>
-  item({ name: label ? `ADP Core ${label}` : "ADP Core", family: "adp", familyName: "ADP Core", label, ...over });
-const closed = () => false;
-const none = () => 0;
-
-describe("rows", () => {
-  const core = [
-    adp("Red", { sources: ["market"], price: 100, asked: true }),
-    adp(null, { sources: ["loot"] }),
-    adp("Blue", { sources: ["shop", "loot"], price: 900 }),
-  ];
-
-  it("folds colourways into one row with their sources together", () => {
-    const [row, ...rest] = rowsOf(shelve(core), closed, (g) => (g[0] === "ADP Core Red" ? 2 : 1));
-    expect(rest).toEqual([]);
-    expect(row.kind).toBe("family");
-    expect(row.title).toBe("ADP Core");
-    expect(row.sources).toEqual(["shop", "market", "loot"]);
-    expect(row.held).toBe(4);
-  });
-
-  it("prefers a shop's price to a cheaper asking price", () => {
-    expect(rowsOf(shelve(core), closed, none)[0].price).toEqual({ amount: 900, asked: false });
-  });
-
-  it("lists the members under an open family, the plain one first", () => {
-    const rows = rowsOf(shelve(core), (k) => k === "family:adp", none);
-    expect(rows.map((r) => r.title)).toEqual(["ADP Core", "Standard", "Blue", "Red"]);
-    expect(rows.slice(1).every((r) => r.kind === "member")).toBe(true);
-  });
-
-  it("shows a family's last match as the item it is", () => {
-    const left = shelve(core).filter((x) => hasSource(x, "shop"));
-    const [row] = rowsOf(left, closed, none);
-    expect(row.kind).toBe("item");
-    expect(row.title).toBe("ADP Core Blue");
-  });
-
-  it("orders by shelf, then size, then name", () => {
-    const rows = rowsOf(
-      shelve([
-        item({ name: "Hat", itemType: "Char_Clothing_Hat" }),
-        item({ name: "Big", itemType: "Shield", stat: "S10" }),
-        item({ name: "Zed", itemType: "Shield", stat: "S2" }),
-        item({ name: "Abe", itemType: "Shield", stat: "S2" }),
-      ]),
-      closed,
-      none,
-    );
-    expect(rows.map((r) => r.title)).toEqual(["Abe", "Zed", "Big", "Hat"]);
-  });
-});
-
 describe("search", () => {
   const [s1, s10] = shelve([
     item({ name: "FR-66", itemType: "Shield", stat: "S1", note: "Military", grade: 1, maker: "Gorgon Defender Industries" }),
@@ -81,14 +31,14 @@ describe("search", () => {
     expect(found(s1, wordsOf("military shield s1 grade A gorgon"))).toBe(true);
     expect(found(s1, wordsOf("grade b shield"))).toBe(false);
   });
+  it("does not take an armour's reduction for a colour", () => {
+    const [core] = shelve([item({ name: "ADP Core Blue", stat: "Heavy", note: "40% reduction" })]);
+    expect(found(core, wordsOf("heavy core"))).toBe(true);
+    expect(found(core, wordsOf("red"))).toBe(false);
+  });
   it("matches a size as a whole", () => {
     expect(found(s10, wordsOf("s1"))).toBe(false);
     expect(found(s10, wordsOf("s10 missile"))).toBe(true);
-  });
-  it("scopes by group and by shelf", () => {
-    expect(inScope(s1, { scope: "Ship parts", shelf: "" })).toBe(true);
-    expect(inScope(s1, { scope: "Ship parts", shelf: "Coolers" })).toBe(false);
-    expect(inScope(s1, { scope: "Armour", shelf: "" })).toBe(false);
   });
 });
 
@@ -101,23 +51,12 @@ describe("sources", () => {
     expect(hasSource(unknown, UNKNOWN)).toBe(true);
     expect(hasSource(known, UNKNOWN)).toBe(false);
   });
-  it("names them in the row's order", () => {
-    expect(sourcesText(known.item.sources)).toBe("Shops, Loot");
-    expect(sourcesText([])).toBe("No known source");
-  });
-});
-
-it("lists each shelf of a scope once", () => {
-  const names = shelvesOf("Ship parts").map((s) => s.name);
-  expect(new Set(names).size).toBe(names.length);
-  expect(names[0]).toBe("Shields");
 });
 
 it("names a loot container, and one without a name", () => {
-  const box = { picture: 0, name: "Weapon case", body: false, low: 0.1, high: 0.1 };
-  expect(boxName(box)).toBe("Weapon case");
-  expect(boxName({ ...box, name: null })).toBe("Container");
-  expect(boxName({ ...box, picture: null, name: null, body: true })).toBe("On a body");
+  expect(boxName({ name: "Weapon case", body: false })).toBe("Weapon case");
+  expect(boxName({ name: null, body: false })).toBe("Container");
+  expect(boxName({ name: null, body: true })).toBe("On a body");
 });
 
 it("names the places of a loot site", () => {

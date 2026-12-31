@@ -363,7 +363,7 @@ describe("the panel", () => {
     ]);
     expect(p.surface).toBe(true);
     expect(p.sections[0].rows.map((r) => r.has)).toEqual([["refuel", "buyShips"], ["refuel", "cargo"]]); // prettier-ignore
-    expect(p.figures).toEqual([]);
+    expect(p.figures).toEqual([{ value: "2 h 30 min", label: "day length" }]);
   });
   it("lists outposts by kind at the surface", () => {
     const p = panel(at("Rock", { globe: true }));
@@ -385,33 +385,33 @@ describe("the panel", () => {
     expect(found(at("Pebble"))).toEqual([[]]);
   });
   it("says how far a place is only when it knows where you are", () => {
-    expect(detailOf(atlas, node("Gate"), SYSTEM, null).figures.map((f) => f.label)).toEqual(["from the star"]);
-    expect(detailOf(atlas, node("Gate"), SYSTEM, node("Gate")).figures[1].value).toBe("Here");
+    expect(detailOf(atlas, node("Gate"), SYSTEM, null, 0).figures.map((f) => f.label)).toEqual(["from the star"]);
+    expect(detailOf(atlas, node("Gate"), SYSTEM, node("Gate"), 0).figures[1].value).toBe("Here");
   });
   it("offers the way on: through a gateway, to the closest places", () => {
-    expect(detailOf(atlas, node("Gate"), SYSTEM, null).through?.id).toBe("Back");
-    expect(detailOf(atlas, node("Farm"), "Rock", null).near.map((n) => n.node.id)).toEqual(["Mine", "Town"]);
+    expect(detailOf(atlas, node("Gate"), SYSTEM, null, 0).through?.id).toBe("Back");
+    expect(detailOf(atlas, node("Farm"), "Rock", null, 0).near.map((n) => n.node.id)).toEqual(["Mine", "Town"]);
   });
   it("says in short what a place is, and where around a planet its marks are", () => {
     const facts = (n: { id: string }) => (n.id === "Near" ? [{ layer: "ore" as const, name: "Gold", small: "Rock finder", value: "29%" }] : []);
     const none = () => [];
-    const rock = tipOf(atlas, node("Rock"), "Rock", [node("Near")], facts, none);
+    const rock = tipOf(atlas, node("Rock"), "Rock", [node("Near")], facts, none, 0);
     expect([rock.sub, rock.figures, rock.facts]).toEqual(["Planet", [], [{ layer: "ore", name: "Gold", small: "ROK L1", value: "29%" }]]);
-    const near = tipOf(atlas, node("Near"), "Near", [node("Near")], facts, none);
+    const near = tipOf(atlas, node("Near"), "Near", [node("Near")], facts, none, 0);
     expect([near.sub, near.figures[0].value, near.facts.map((f) => f.small)]).toEqual(["Station near Rock", "1.0 Gm", [""]]);
-    expect(tipOf(atlas, node("Town"), "Town", [], facts, none).sub).toBe("City on Rock");
+    expect(tipOf(atlas, node("Town"), "Town", [], facts, none, 0).sub).toBe("City on Rock");
     const many = (n: { id: string }) => Array.from({ length: 7 }, () => facts({ id: n.id === "Near" ? "Near" : "" })).flat();
-    const busy = tipOf(atlas, node("Rock"), "Rock", [node("Near")], many, none);
+    const busy = tipOf(atlas, node("Rock"), "Rock", [node("Near")], many, none, 0);
     expect([busy.facts.length, busy.more]).toEqual([4, 3]);
   });
   it("names up to three places with the same, and counts more", () => {
     const clinic = (n: { id: string }) => (n.id === "Rock" ? [] : [{ layer: "service" as const, name: "Clinic", small: "", value: "" }]);
-    const where = (...ids: string[]) => tipOf(atlas, node("Rock"), "Rock", ids.map(node), clinic, () => []).facts.map((f) => [f.name, f.small, f.value]);
+    const where = (...ids: string[]) => tipOf(atlas, node("Rock"), "Rock", ids.map(node), clinic, () => [], 0).facts.map((f) => [f.name, f.small, f.value]);
     expect(where("Near", "Harbor")).toEqual([["Clinic", "Harbor, ROK L1", ""]]);
     expect(where("Near", "Harbor", "Farm", "Mine")).toEqual([["Clinic", "", "4 places"]]);
   });
   it("says of a planet what its cities and stations offer, else what is on the ground", () => {
-    const tip = (id: string, has: typeof services) => tipOf(atlas, node(id), id, [], () => [], has);
+    const tip = (id: string, has: typeof services) => tipOf(atlas, node(id), id, [], () => [], has, 0);
     expect(tip("Rock", services).offers).toEqual([
       { title: "Town and Harbor", of: ["refuel"] },
       { title: "Only Town", of: ["buyShips"] },

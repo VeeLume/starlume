@@ -110,5 +110,5 @@ export interface BrowseFilters {
   kit: string;
 }
 
-/** The page's three views over one tree. */
+/** My Items' three pages over one tree. */
 export type View = "items" | "ships" | "res";

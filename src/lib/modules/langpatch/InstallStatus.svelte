@@ -1,7 +1,9 @@
 <script lang="ts">
   // Text Patching's pill on Home's Game status card: the install's patch
-  // state, or the work in flight for it, as one `.status-pill` like the
+  // state, or the work in flight for it, as one pill like the
   // card's other checks. Off-channels say so quietly.
+  import { type Tone } from "@veelume/ui";
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { InstallStatusProps } from "../types";
   import { langpatchStore, watchLangpatch } from "$lib/state/langpatch.svelte";
@@ -11,11 +13,11 @@
 
   // The page's badge labels (status.ts) read in a table column under
   // "Text"; a pill stands alone, so it names its subject.
-  const PILLS: Record<string, { text: string; tone: "good" | "warn" | "" }> = {
-    "up-to-date": { text: "Text patched", tone: "good" },
-    stale: { text: "Text re-patch pending", tone: "warn" },
-    foreign: { text: "Text patch paused, modified by another tool", tone: "warn" },
-    unpatched: { text: "Text not patched", tone: "" },
+  const PILLS: Record<string, { text: string; tone: Tone; tip?: string }> = {
+    "up-to-date": { text: "Text patched", tone: "success" },
+    stale: { text: "Text re-patch pending", tone: "warning" },
+    foreign: { text: "Text patch paused", tone: "warning", tip: "Another tool changed the game's text" },
+    unpatched: { text: "Text not patched", tone: "neutral" },
   };
 
   const install = $derived(langpatchStore.overview?.installs.find((i) => i.channel_key === channelKey));
@@ -26,7 +28,7 @@
           (install.state === "stale" ? activityFor("data-load", channelKey) : undefined))
       : undefined,
   );
-  const pill = $derived(install ? (PILLS[install.state] ?? { text: `Text: ${install.state}`, tone: "" }) : null);
+  const pill = $derived(install ? (PILLS[install.state] ?? { text: `Text: ${install.state}`, tone: "neutral" as const, tip: undefined }) : null);
 
   let stop: (() => void) | undefined;
   onMount(() => (stop = watchLangpatch()));
@@ -37,10 +39,10 @@
      runs; later visits render the cached one at once (frontend rule 2). -->
 {#if install}
   {#if !install.selected}
-    <span class="status-pill"><i></i>Text patching off</span>
+    <Pill dot label="Text patching off" />
   {:else if work}
-    <span class="status-pill busy"><i></i>{activityLabel(work)}</span>
+    <Pill dot label={activityLabel(work)} tone="primary" />
   {:else if pill}
-    <span class="status-pill {pill.tone}"><i></i>{pill.text}</span>
+    <Pill dot label={pill.text} tone={pill.tone} tip={pill.tip} />
   {/if}
 {/if}

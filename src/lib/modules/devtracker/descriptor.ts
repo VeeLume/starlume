@@ -5,7 +5,7 @@
 
 import { Radio } from "lucide-svelte";
 import type { ModuleDescriptor } from "../types";
-import PulseCard from "./PulseCard.svelte";
+import { card as pulse } from "./PulseCard.svelte";
 import CycleNow from "./CycleNow.svelte";
 import HotfixDetail from "./HotfixDetail.svelte";
 import Setup from "./Setup.svelte";
@@ -27,19 +27,19 @@ export const devtrackerModule: ModuleDescriptor = {
     lead: "What should reach you while Starlume is in the tray.",
     component: Setup,
   },
-  nav: [{ href: "/devtracker", label: "Dev Tracker", icon: Radio, section: "news" }],
-  homeCards: [
+  nav: [
     {
-      id: "pulse",
-      title: "Dev Tracker",
-      component: PulseCard,
       href: "/devtracker",
-      badge: () => {
-        const n = devtrackerStore.overview?.unread ?? 0;
-        return n ? `${n} new` : null;
-      },
+      label: "Dev Tracker",
+      icon: Radio,
+      section: "news",
+      pages: [
+        { path: "/devtracker", label: "Feed", badge: () => devtrackerStore.overview?.unread },
+        { path: "/devtracker/filters", label: "Filters and follows" },
+      ],
     },
   ],
+  homeCards: [{ id: "pulse", title: "Dev Tracker", content: pulse, sizes: ["1x2", "2x2", "1x3", "2x3"] }],
   patchNotes: [{ id: "ptu", component: CycleNow }],
   installStatus: { label: "Hotfix", detail: HotfixDetail },
 };

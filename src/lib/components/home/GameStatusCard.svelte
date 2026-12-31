@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import Self from "./GameStatusCard.svelte";
+  export { card };
+</script>
+
 <script lang="ts">
   // Home's "can I play?" hero (a frameless card): one row per installed
   // channel over the LIVE patch-note image — the channel in its hue, the
@@ -10,6 +15,7 @@
   // itself), or "Running" while the game runs; an install whose build the
   // launcher's library has moved past gets an "Update in launcher" pill.
   // Reads stores only; fetches nothing itself.
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { Button } from "@veelume/ui";
@@ -22,7 +28,7 @@
   import { installStatuses } from "$lib/home/installStatus";
   import { openPatchNote, patchNotesStore, watchPatchNotes } from "$lib/state/patchnotes.svelte";
   import { installChangelist, installVersion, upToDate, type UpToDate } from "$lib/home/version";
-  import { channelHue } from "$lib/channels";
+  import { channelHue, channelTone } from "$lib/channels";
 
   const installs = $derived(scStore.status?.installs ?? []);
   const decorations = $derived(installStatuses(settingsStore.current?.enabled_modules ?? []));
@@ -79,11 +85,11 @@
   };
 </script>
 
+{#snippet card()}<Self />{/snippet}
+
 <section class="status" class:with-image={!!image}>
   {#if image}<img class="backdrop" src={image} alt="" />{/if}
   <div class="body">
-    <p class="label">Game status</p>
-
     {#if !scStore.loaded}
       <p class="dim">Looking for Star Citizen…</p>
     {:else if rows.length === 0}
@@ -97,52 +103,57 @@
       {@const work = activityFor("data-load", row.key)}
       <div class="install" class:primary={i === 0} style:--hue={channelHue(row.key)}>
         <div class="line">
-          <span class="hue-chip">{row.channel}</span>
+          <Pill label={row.channel} tone={channelTone(row.key)} />
           <span class="version">{row.version}</span>
           {#if row.key === "live" && latest?.name && row.patch !== "behind"}
             <span class="name">{latest.name}</span>
           {/if}
+          {#if row.build}<span class="build">build {row.build}</span>{/if}
         </div>
         <div class="pills">
           {#if work}
-            <span class="status-pill busy"><i></i>{activityLabel(work)}</span>
+            <Pill dot label={activityLabel(work)} tone="primary" />
           {:else if row.ready != null}
-            <span class="status-pill" class:good={row.ready}><i></i>{row.ready ? "Game data ready" : "Game data not prepared yet"}</span>
+            <Pill dot label={row.ready ? "Game data ready" : "Game data not prepared yet"} tone={row.ready ? "success" : "neutral"} />
           {/if}
           <!-- The launcher knows of newer builds; the notes only of versions. -->
           {#if row.patch && !(row.patch === "current" && updateNeeded(row.key, row.label))}
-            <span
-              class="status-pill"
-              class:good={row.patch === "current"}
-              class:warn={row.patch === "behind"}><i></i>{patchText(row.patch)}</span
-            >
+            <Pill
+              dot
+              label={patchText(row.patch)}
+              tone={row.patch === "current" ? "success" : row.patch === "behind" ? "warning" : "neutral"}
+            />
           {/if}
           {#each decorations as d (d.key)}
             {#if d.component}<d.component channelKey={row.key} />{/if}
           {/each}
           {#if updateNeeded(row.key, row.label)}
-            <span class="status-pill warn" title="The launcher has a newer build for this channel"><i></i>Update in launcher</span>
+            <Pill dot label="Update in launcher" tone="warning" tip="The launcher has a newer build for this channel" />
           {/if}
-          {#if row.build}<span class="build">build {row.build}</span>{/if}
         </div>
+      </div>
+    {/each}
+
+    <div class="details">
+      {#each rows as row (row.key)}
         {#each decorations as d (d.key)}
           {#if d.detail}<d.detail channelKey={row.key} />{/if}
         {/each}
-      </div>
-    {/each}
+      {/each}
+    </div>
 
     {#if launcherStore.error}<p class="error">{launcherStore.error}</p>{/if}
     {#if launcherStore.status?.launcher_found || latest}
       <div class="footer">
         {#if launcherStore.status?.game_running}
-          <span class="status-pill good"><i></i>Star Citizen is running</span>
+          <Pill dot label="Star Citizen is running" tone="success" />
         {:else if launcherStore.status?.launcher_found}
           <Button onclick={launch} title="Start the RSI launcher (or bring it forward), then press Play there">
             <Play size={14} /> Open launcher
           </Button>
         {/if}
         {#if latest}
-          <Button variant="outline" onclick={() => void openPatchNote(latest.article_url)}>
+          <Button variant="secondary" onclick={() => void openPatchNote(latest.article_url)}>
             Patch notes <ExternalLink size={14} />
           </Button>
         {/if}
@@ -154,6 +165,7 @@
 <style>
   .status {
     --hue: var(--hue-live);
+    container-type: inline-size;
     position: relative;
     overflow: hidden;
     border-radius: var(--radius-lg);
@@ -183,18 +195,32 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    max-width: 620px;
-    padding: 14px 18px 16px;
+    gap: 10px;
+    height: 100%;
+    padding: 12px 16px;
   }
-  /* The app's one micro-label (app.css); only the paragraph margin here. */
-  .label {
-    margin: 0;
+  /* The room the rest leaves, and no height of its own: a card one row high
+     would stretch its row, and every card in it. In front of the plain part,
+     so the picture beside it stays free. */
+  .details {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    max-width: min(620px, 60%);
+    margin-bottom: -10px;
+    padding-bottom: 10px;
+    overflow: hidden;
+    container-type: size;
+  }
+  .details:not(:has(*)) {
+    display: none;
   }
   .install {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
   .install + .install {
     padding-top: 10px;
@@ -239,6 +265,9 @@
     color: var(--text-faint);
   }
   @container (width < 640px) {
+    .details {
+      max-width: none;
+    }
     .backdrop {
       width: 100%;
       opacity: 0.3;

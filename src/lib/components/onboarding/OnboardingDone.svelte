@@ -3,6 +3,7 @@
   // the user allowed, how Starlume runs, and that later changes come as a
   // short guide (the What's-new page, Settings → About).
   import { onMount } from "svelte";
+  import { Icon } from "@veelume/ui";
   import { House, Newspaper, Sparkles } from "lucide-svelte";
   import { commands, type GrpcFeatureInfo } from "$lib/bindings";
   import type { ModuleDescriptor } from "$lib/modules/types";
@@ -32,21 +33,20 @@
   <div class="done">
     <div class="sum">
       <div>
-        <p class="label">In the sidebar</p>
+        <p class="card-title">In the sidebar</p>
         {#each nav as n (n.label)}
-          {@const Icon = n.icon}
-          <span class="nav"><Icon size={16} />{n.label}</span>
+          <span class="nav"><Icon icon={n.icon} />{n.label}</span>
         {/each}
       </div>
       <div>
-        <p class="label">Online</p>
+        <p class="card-title">Online</p>
         <ul>
           <li>{settings.online_enabled ? "Online features on" : "Offline"}</li>
           {#each allowed as a (a)}<li>{a}</li>{:else}<li>No unofficial APIs</li>{/each}
         </ul>
       </div>
       <div>
-        <p class="label">Background</p>
+        <p class="card-title">Background</p>
         <ul>
           <li>{settings.autostart ? "Starts with Windows" : "Starts when you open it"}</li>
           <li>{settings.close_to_tray ? "Closes to the tray" : "Closing quits"}</li>
@@ -83,7 +83,7 @@
     border-radius: var(--radius-lg);
     border: 1px solid var(--border);
   }
-  .sum .label {
+  .sum .card-title {
     margin: 0;
   }
   .nav {
@@ -108,11 +108,11 @@
     gap: 10px;
     padding: 12px 14px;
     border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
-    border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+    background: color-mix(in srgb, var(--primary) 7%, var(--bg-raised));
+    border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
     color: var(--text-dim);
   }
   .next :global(svg) {
-    color: var(--accent);
+    color: var(--primary-text);
   }
 </style>

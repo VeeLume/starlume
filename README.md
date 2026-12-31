@@ -95,8 +95,13 @@ Stanton, Pyro and Nyx, from the whole system down to the outposts on a moon,
 with your trip, ores and services as layers. Stations, cities and outposts say
 what you can do there, from a clinic to ship parts, and which shop sells it.
 Stations open in 3D, with their hangars, landing pads and docking ports, and
-contested zones and some other places have floor plans. The maps are made from
-your game install; services and shops are player-reported through
+contested zones and some other places have floor plans. With the game's
+telemetry on, the map follows your ship, counts down a quantum jump and shows
+how far your quantum fuel still goes. When the tank gets low, it brings up the
+stations you can still reach. Places where a contract, a plan or your stored
+items wait for you glow, and the nearest of them are listed as next stops.
+Planets and moons turn as they do in the game, so you see where it is night and
+how long the light lasts. The maps are made from your game install; services and shops are player-reported through
 [UEX](https://uexcorp.space).
 
 ### My Items *(opt-in)*

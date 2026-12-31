@@ -130,6 +130,7 @@ pub(crate) fn sync(app: &AppHandle) {
     // so a session only telemetry fed is over.
     let status = LIVE.lock().unwrap().status;
     crate::nav::on_stream_ended();
+    crate::overlay_setup::follow_seat(app);
     crate::session::on_telemetry_status(app, status);
     emit(app);
 }
@@ -211,12 +212,15 @@ async fn run(app: AppHandle, generation: u64) {
                     read(&app, generation, stream).await;
                     tracing::info!("telemetry: the stream ended");
                     crate::nav::on_stream_ended();
+                    crate::pull_up::on_quiet(&app);
                     crate::overlay_nav::stop(&app);
                     crate::overlay_needs::stop(&app);
                     crate::no_air::stop(&app);
+                    crate::overlay_stops::stop(&app);
                     with_live(generation, |live| {
                         live.reducer.as_mut().map(Reducer::disconnected)
                     });
+                    crate::overlay_setup::follow_seat(&app);
                     let status = if game_running().await {
                         TelemetryStatus::NoStream
                     } else {
@@ -250,7 +254,9 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
             // Quiet (menus, loading): let a held change out.
             Err(_) => {
                 crate::overlay_needs::on_quiet(app);
+                crate::pull_up::on_quiet(app);
                 crate::no_air::stop(app);
+                crate::overlay_stops::on_quiet(app);
                 throttle.flush(Instant::now())
             }
             Ok(Ok(Some(frame))) => {
@@ -260,6 +266,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                 crate::nav::on_frame(app, now.timestamp_millis(), &frame);
                 crate::overlay_needs::on_frame(app, now.timestamp_millis(), &frame);
                 crate::no_air::on_frame(app, now.timestamp_millis(), &frame);
+                crate::overlay_stops::on_frame(app, now.timestamp_millis(), &frame);
                 let (change, sample) = with_live(generation, |live| {
                     live.reducer.as_mut().map(|r| {
                         let change = r.apply(&frame, now.timestamp());
@@ -279,6 +286,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                     // A seat or landing change is none to the session, but
                     // Discord shows it.
                     crate::presence::nudge(app);
+                    crate::overlay_setup::follow_seat(app);
                 }
                 throttle.offer(change, Instant::now())
             }

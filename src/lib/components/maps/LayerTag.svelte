@@ -27,7 +27,7 @@
   }
   .trip {
     border-color: var(--bg-sunk);
-    background: var(--accent);
+    background: var(--primary);
     font-weight: 700;
     color: var(--on-accent);
   }

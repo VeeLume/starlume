@@ -1,56 +1,30 @@
-// The mining layer's two plates as data (decision 01a21715, board
-// OverlayPage): what the rock plate and the live plate show, built from the
-// layer's reading and the player's choice of facts. The overlay window
-// (OverlayHud) and the Overlay page's preview (OverlayPreview) draw the
-// same parts from it.
+// The rock and the laser over the game as data (decision 01a21715): what each
+// shows, built from the layer's reading and the player's choice of facts.
 
-import type { OverlayMiningPhase, OverlayMiningView, RangeAdviceView } from "$lib/bindings";
-import { difficulty, int, oreName, secs, steps as stepsOf, TONE_HUE } from "./format";
+import type { EvalView, OverlayMiningPhase, OverlayMiningView, RangeAdviceView } from "$lib/bindings";
+import { difficulty, int, oreName, steps as stepsOf, type Tone } from "./format";
 import { type Instruction, nextChange, overchargeAt, type StepRow, stepRows } from "./overlayHud";
+import { oreHue } from "./ores";
 
-/** The plates' spots and widths on a 2560x1440 screen (the board's); the
- *  overlay scales them by the screen's height and centres them, as the
- *  game's HUD is. overlay.rs keeps the same area clear: LAYER_AREA_REF. */
-export const REF = { w: 2560, h: 1440 };
-export const SPOTS = {
-  rock: { x: 2160, y: 470, w: 340 },
-  // Left of the cargo list's ore names (they start at 1885) and under the
-  // arc's foot: at 1712 the plate covered the names (playtest 2026-12-09).
-  live: { x: 1682, y: 1004, w: 196 },
-};
-
-/** The facts a player can put on each plate, in plate order. */
-export const ROCK_FACTS = [
-  { id: "verdict", label: "Verdict" },
-  { id: "mass", label: "Mass" },
-  { id: "time", label: "Time to crack" },
-  { id: "tries", label: "Simulated tries" },
-  { id: "scu", label: "SCU" },
-  { id: "composition", label: "Composition" },
-  { id: "heaviest", label: "Heaviest you break" },
-  { id: "steps", label: "Steps" },
-] as const;
-export const LIVE_FACTS = [
-  { id: "charge", label: "Charge" },
-  { id: "bar", label: "Step bar" },
-  { id: "next", label: "Next change" },
-] as const;
-
-export interface Status {
-  tone: "wait" | "warn" | "good";
-  text: string;
-  /** Right-aligned: "1 of 2", the time it was read. */
-  aside: string;
+/** One of the ladder's words or numbers, by the charge it stands at (0..1). */
+export interface Ladder {
+  steps: { from: number; to: number; tone: StepRow["tone"] | "bad" }[];
+  labels: { at: number; text: string; good: boolean }[];
+  marks: number[];
 }
 
-export interface RockFacts {
+export interface RockShown {
   name: string;
-  mass: string | null;
+  /** The ore's colour. */
+  hue: string;
+  mass: string;
+  time: string;
   verdict: { word: string; hue: string } | null;
-  tiles: { value: string; label: string }[];
-  tries: { runs: number; crack: number; over: number; slow: number } | null;
-  composition: { name: string; pct: number; inert: boolean }[] | null;
-  rows: StepRow[] | null;
+  /** It cannot be cracked, and what is missing. */
+  no: { word: string; say: string } | null;
+  /** The lasers are too strong: from where their power fades. */
+  back: string | null;
+  ladder: Ladder | null;
   /** Why it can't be solved. */
   why: string | null;
 }
@@ -66,21 +40,17 @@ export interface LivePlateData {
   show: { charge: boolean; bar: boolean; next: boolean };
 }
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-/** The rock plate's status line. */
-export function statusOf(phase: OverlayMiningPhase): Status {
+/** What the overlay waits for, in the rock's place. */
+export function waitOf(phase: OverlayMiningPhase): string {
   switch (phase.kind) {
     case "look":
-      return { tone: "wait", text: "Scan the rock", aside: "" };
-    case "reading":
-      return { tone: "wait", text: "Reading", aside: phase.agreed > 0 ? "1 of 2" : "" };
+      return "Scan a rock";
     case "unreadable":
-      return { tone: "warn", text: "Can't read the scan", aside: "" };
+      return "Can't read the scan";
     case "incomplete":
-      return { tone: "warn", text: "Game's scan incomplete, scan again", aside: "" };
-    case "shown":
-      return { tone: "good", text: "Checked", aside: time(phase.at) };
+      return "The game's scan is incomplete, scan again";
+    default:
+      return "Reading the scan";
   }
 }
 
@@ -97,58 +67,87 @@ export function breaks(view: OverlayMiningView): boolean {
   return !!y && y.guide.balance !== null && !!y.eval.difficulty;
 }
 
+/** The verdict in the colour that reads on the game. */
+const TONES: Record<Tone, string> = {
+  good: "var(--success-text)",
+  warn: "var(--warning-text)",
+  bad: "var(--destructive-text)",
+  faint: "var(--muted-foreground)",
+  power: "var(--hue-apricot-text)",
+};
+
 /** Where the lasers lose their power, for a rock they are too strong for:
  *  backing off is how such a rock is cracked without an overcharge, and the
  *  throttle alone doesn't say it (playtest 2026-12-09). The band is the
  *  game's (full power up to its start, none from its end), not a distance
  *  the model picked. */
-export function fadeTile(range: RangeAdviceView | null, tooMuchPower: boolean): { value: string; label: string } | null {
+export function backOff(range: RangeAdviceView | null, tooMuchPower: boolean): string | null {
   if (!range || !tooMuchPower || range.zeroM <= range.fullM) return null;
-  return { value: `${int(range.fullM)}–${int(range.zeroM)} m`, label: "back off, power fades" };
+  return `Back off, power fades at ${int(range.fullM)} to ${int(range.zeroM)} m`;
 }
 
-/** What the rock plate shows of `view`, the facts in `facts` only. In the
- *  HUD's extraction mode the piece is collected, not cracked: its name,
- *  mass and SCU, no verdict on breaking it and no laser steps (a fragment
- *  got "Too much power" and a plan, playtest 2026-12-09). */
-export function rockFacts(view: OverlayMiningView, facts: ReadonlySet<string>, extraction = false): RockFacts {
+/** What is missing to crack it. */
+export function shortOf(e: Pick<EvalView, "need" | "power">): string {
+  const times = e.power > 0 ? e.need / e.power : 0;
+  if (times < 1) return "";
+  return times < 1.05 ? "Just short of the power" : `Needs ${times.toFixed(1)} times your power`;
+}
+
+/** A setting as a word: "59%", "Minimum" (or "Min"), "Off". */
+export const settingWord = (value: string, long = false): string =>
+  value === "min" ? (long ? "Minimum" : "Min") : value === "off" ? "Off" : value;
+
+/** Words nearer to each other than this share of the ladder would touch, and
+ *  so would its numbers. */
+const WORDS_APART = 0.12;
+const MARKS_APART = 0.1;
+
+/** The steps as a ladder by charge. A step too thin for its word goes without:
+ *  the window's comes first, then the longest. */
+export function ladderOf(rows: StepRow[], over: number): Ladder {
+  const words = rows
+    .map((r) => {
+      const good = r.tone === "good";
+      const set = settingWord(r.value, true);
+      return { at: (r.from + r.to) / 2, text: r.word ? `${r.word[0].toUpperCase()}${r.word.slice(1)} ${set}` : set, good, long: r.to - r.from };
+    })
+    .sort((a, b) => Number(b.good) - Number(a.good) || b.long - a.long);
+  const labels: Ladder["labels"] = [];
+  for (const { long, ...w } of words) if (w.good || long > 0.06) if (labels.every((l) => Math.abs(l.at - w.at) >= WORDS_APART)) labels.push(w);
+  // The window's two ends come first.
+  const ends = rows.filter((r) => r.tone === "good").flatMap((r) => [r.from, r.to]);
+  const marks: number[] = [];
+  for (const m of [...ends, ...rows.map((r) => r.to)]) if (m > 0 && m < 1 && marks.every((x) => Math.abs(x - m) >= MARKS_APART)) marks.push(m);
+  return {
+    steps: [...rows.map(({ from, to, tone }) => ({ from, to, tone })), ...(over < 1 ? [{ from: over, to: 1, tone: "bad" as const }] : [])],
+    labels: labels.sort((a, b) => a.at - b.at),
+    marks: marks.sort((a, b) => a - b),
+  };
+}
+
+/** What the overlay shows of `view`, the facts in `facts` only. In the HUD's
+ *  extraction mode the piece is collected, not cracked: its name and mass, no
+ *  verdict on breaking it and no laser steps (a fragment got "Too much power"
+ *  and a plan, playtest 2026-12-09). */
+export function rockOf(view: OverlayMiningView, facts: ReadonlySet<string>, extraction = false): RockShown {
   const r = view.reading;
-  const report = view.report;
-  const y = report?.yours ?? null;
-  const e = y?.eval ?? null;
-  const d = e?.difficulty ?? null;
+  const y = view.report?.yours ?? null;
   const can = breaks(view) && !extraction;
   const v = extraction ? { word: "Extract", tone: "good" as const } : y ? difficulty(y.eval, y.guide) : { word: "No laser", tone: "faint" as const };
-  const tiles: RockFacts["tiles"] = [];
-  if (e && report) {
-    if (!can && !extraction) tiles.push({ value: int(Math.max(0, e.need - e.power)), label: "power short" });
-    if (can && d && facts.has("time")) tiles.push({ value: secs(d.medianTimeS), label: "to crack" });
-    const fade = can && y ? fadeTile(y.range, y.guide.tooMuchPower) : null;
-    if (fade) tiles.push(fade);
-    if (facts.has("scu")) tiles.push({ value: report.rock.scu.toFixed(1), label: "SCU" });
-    if (!extraction && (facts.has("heaviest") || !can)) tiles.push({ value: `${int(e.margin * report.rock.mass)} t`, label: "heaviest you break" });
-  }
-  const share = (x: number) => (d ? Math.round(x * d.runs) : 0);
+  const no = !!y && !can && !extraction;
+  const median = y?.eval.difficulty?.medianTimeS ?? null;
+  const name = titleOre(r.rockName ?? "");
+  const rows = y && can && facts.has("steps") ? stepRows(stepsOf(y.guide), y.guide) : [];
   return {
-    name: titleOre(r.rockName ?? "") || "Unknown rock",
-    mass: facts.has("mass") && r.mass !== null ? `${int(r.mass)} t` : null,
-    verdict: facts.has("verdict") ? { word: v.word, hue: TONE_HUE[v.tone] } : null,
-    tiles,
-    tries:
-      facts.has("tries") && d && can
-        ? { runs: d.runs, crack: share(d.controlled), over: share(d.overcharged), slow: share(d.timedOut) }
-        : null,
-    composition: facts.has("composition")
-      ? r.rows
-          .filter((w) => w.percent !== null)
-          .map((w) => ({
-            name: w.inert ? "Inert" : titleOre(w.name ?? w.element ?? "") || "Unknown",
-            pct: w.percent ?? 0,
-            inert: w.inert,
-          }))
-      : null,
-    rows: facts.has("steps") && y && can ? stepRows(stepsOf(y.guide), y.guide) : null,
-    why: report ? null : view.error,
+    name: name || "Unknown rock",
+    hue: oreHue(name),
+    mass: r.mass === null ? "" : `${int(r.mass)} t`,
+    time: can && median !== null && facts.has("time") ? `${Math.round(median)} s to crack` : "",
+    verdict: facts.has("verdict") && !no ? { word: v.word, hue: TONES[v.tone] } : null,
+    no: no && y ? { word: "Can't break it", say: shortOf(y.eval) } : null,
+    back: can && y ? backOff(y.range, y.guide.tooMuchPower) : null,
+    ladder: rows.length && y ? ladderOf(rows, overchargeAt(stepsOf(y.guide))) : null,
+    why: view.report ? null : view.error,
   };
 }
 
@@ -166,30 +165,25 @@ export { nextChange };
  *  2026-10-17 03:51, solved with its loadout (Pitman, Focus III,
  *  Rieger-C3), the charge at 41 %. */
 export const EXAMPLE = {
-  status: { tone: "good", text: "Checked", aside: "14:32" } as Status,
-  rock: (facts: ReadonlySet<string>): RockFacts => ({
+  rock: (facts: ReadonlySet<string>): RockShown => ({
     name: "Copper",
-    mass: facts.has("mass") ? "13,481 t" : null,
-    verdict: facts.has("verdict") ? { word: "Easy", hue: TONE_HUE.good } : null,
-    tiles: [
-      ...(facts.has("time") ? [{ value: "~48 s", label: "to crack" }] : []),
-      ...(facts.has("scu") ? [{ value: "13.9", label: "SCU" }] : []),
-      ...(facts.has("heaviest") ? [{ value: "23,156 t", label: "heaviest you break" }] : []),
-    ],
-    tries: facts.has("tries") ? { runs: 100, crack: 100, over: 0, slow: 0 } : null,
-    composition: facts.has("composition")
-      ? [
-          { name: "Copper", pct: 57.39, inert: false },
-          { name: "Copper", pct: 10.22, inert: false },
-          { name: "Tin", pct: 8.92, inert: false },
-          { name: "Inert", pct: 23.45, inert: true },
-        ]
-      : null,
-    rows: facts.has("steps") ? EXAMPLE_ROWS : null,
+    hue: oreHue("Copper"),
+    mass: "13,481 t",
+    time: facts.has("time") ? "48 s to crack" : "",
+    verdict: facts.has("verdict") ? { word: "Easy", hue: TONES.good } : null,
+    no: null,
+    back: null,
+    ladder: facts.has("steps") ? ladderOf(EXAMPLE_ROWS, EXAMPLE_OVER) : null,
     why: null,
   }),
-  charge: 0.41,
-  todo: { dir: "up", value: "100%", word: "", hue: "up" } as Instruction,
+  live: (facts: readonly string[]): LivePlateData => ({
+    todo: { dir: "up", value: "100%", word: "", hue: "up" },
+    charge: 0.41,
+    rows: EXAMPLE_ROWS,
+    over: EXAMPLE_OVER,
+    lost: false,
+    show: { charge: facts.includes("charge"), bar: facts.includes("bar"), next: facts.includes("next") },
+  }),
 };
 
 const EXAMPLE_ROWS: StepRow[] = [
@@ -199,5 +193,4 @@ const EXAMPLE_ROWS: StepRow[] = [
   { from: 0.67, to: 0.79, value: "min", word: "", tone: "warn1" },
   { from: 0.79, to: 0.95, value: "off", word: "", tone: "warn2" },
 ];
-export const EXAMPLE_OVER = 0.95;
-export { EXAMPLE_ROWS };
+const EXAMPLE_OVER = 0.95;

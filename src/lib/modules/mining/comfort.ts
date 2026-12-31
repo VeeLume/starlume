@@ -62,7 +62,7 @@ const content = (r: ComfortRow, f: ComfortFilter) => (f.ore ? (r.ores.get(f.ore)
  *  counted (none: nothing of that ore in that system). */
 export type Scores = { everyday: number; reach: number; mix: number[]; n: number };
 
-export function scoresOf(comfort: ComfortView[], rows: ComfortRow[], f: ComfortFilter): Scores {
+export function scoresOf(comfort: Pick<ComfortView, "dist" | "classes">[], rows: ComfortRow[], f: ComfortFilter): Scores {
   const by = new Map(comfort.map((c) => [c.dist, c] as const));
   let w = 0;
   let good = 0;
@@ -85,7 +85,7 @@ export function scoresOf(comfort: ComfortView[], rows: ComfortRow[], f: ComfortF
 }
 
 /** Log-scale bins across the finder's mass scale. */
-export const BINS = 56;
+export const BINS = 28;
 
 /** The rocks you'd meet by mass: per bin, the weight in each class (too
  *  much power, easy, manageable, hard, can't break). A solve's linear bar
@@ -118,5 +118,10 @@ export const topOf = (bins: number[][]) => Math.max(1e-9, ...bins.map((b) => b.r
 
 /** Class colours in the solve's order, and the order a chart stacks them
  *  (easy at the bottom, can't break on top). */
-export const BIN_HUES = ["var(--hue-apricot)", "var(--good)", "var(--warn)", "var(--bad)", "var(--text-faint)"];
+export const BIN_HUES = ["var(--hue-apricot)", "var(--success)", "var(--warning)", "var(--destructive)", "var(--text-faint)"];
+/** As a chart fills them. */
+export const BIN_FILLS = BIN_HUES.map((h, i) => `color-mix(in srgb, ${h} ${i === 4 ? 45 : 78}%, transparent)`);
 export const STACK = [1, 2, 3, 0, 4];
+
+/** How a share one cracks reads, in points of 100. */
+export const toneOf = (v: number): "good" | "warn" | "bad" => (v >= 65 ? "good" : v >= 40 ? "warn" : "bad");

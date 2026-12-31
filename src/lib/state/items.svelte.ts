@@ -5,13 +5,23 @@
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands, type FinderView, type InventorySummaryView } from "$lib/bindings";
-import { buildTree, type Tree } from "$lib/components/items/model/tree";
+import { buildTree, units, type Tree } from "$lib/components/items/model/tree";
 
 let _summary = $state<InventorySummaryView | null>(null);
 // Raw, not deep: the finder is replaced whole, and the tree it derives is a
 // cross-linked graph (parent pointers) a deep proxy would only slow down.
 let _finder = $state.raw<FinderView | null>(null);
 let _tree = $state.raw<Tree | null>(null);
+const _counts = $derived(
+  _tree && _finder
+    ? {
+        // The tree's own count (resource stacks are items in their storage).
+        items: units(_tree.root, (x) => x.item.ownership !== "bricked"),
+        ships: _finder.ships.filter((s) => s.ownership !== "bricked").length,
+        resources: new Set(_finder.items.flatMap((i) => (i.resource ? [i.resource.name] : []))).size,
+      }
+    : null,
+);
 let _finderChannel: string | null = null;
 let _loading = $state(false);
 let _refreshing = $state(false);
@@ -31,6 +41,10 @@ export const itemsStore = {
   /** The explorer's containment tree over the finder; null with it. */
   get tree() {
     return _tree;
+  },
+  /** How much there is on each of My Items' pages; null with the tree. */
+  get counts() {
+    return _counts;
   },
   /** A finder load is in flight (the cached one stays on screen). */
   get loading() {

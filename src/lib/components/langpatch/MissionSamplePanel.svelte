@@ -67,7 +67,7 @@
 
 <div class="sample">
   <div class="head">
-    <span class="label">Preview</span>
+    <span class="card-title">Preview</span>
     {#if sample && sample.length > 0}
       <span class="count">{(index % sample.length) + 1} / {sample.length}</span>
       <Button variant="ghost" size="icon" title="Previous mission" disabled={sample.length < 2} onclick={() => step(-1)}>
@@ -98,7 +98,7 @@
         <p class="showcases">
           Shows
           {#each current.showcases as id, i (id)}
-            <span class:off={!optionOn(id)} title={optionOn(id) ? undefined : "Off"}>{optionLabel(id)}</span
+            <span class:off={!optionOn(id)} data-tip={optionOn(id) ? undefined : "Off"}>{optionLabel(id)}</span
             >{#if i < current.showcases.length - 1}{" · "}{/if}
           {/each}
         </p>
@@ -107,7 +107,7 @@
             type="button"
             class="base"
             class:open={baseOpen}
-            title={baseOpen ? "Shorten" : "Show the whole description"}
+            data-tip={baseOpen ? "Shorten" : "Show the whole description"} aria-label={baseOpen ? "Shorten" : "Show the whole description"}
             onclick={() => (baseOpen = !baseOpen)}
           >
             <RichText text={split.base} />
@@ -137,13 +137,8 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .label {
+  .card-title {
     flex: 1;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
   .count {
     font-size: var(--text-small);

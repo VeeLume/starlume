@@ -4,7 +4,7 @@
   // Rust-side on its own timer (scfriends.rs).
   import { onMount } from "svelte";
   import { Bell, BellRing, RefreshCw } from "lucide-svelte";
-  import { Button, createBrowseState } from "@veelume/ui";
+  import { SearchField, pageSearch, Button, createBrowseState } from "@veelume/ui";
   import type { ScFriend } from "$lib/bindings";
   import {
     refreshScFriends,
@@ -13,6 +13,7 @@
     watchScFriends,
   } from "$lib/state/scfriends.svelte";
   import { postAge } from "$lib/modules/devtracker/time";
+  import PageBar from "$lib/components/PageBar.svelte";
   import FriendMark from "$lib/modules/friends/FriendMark.svelte";
   import GateNotice from "$lib/modules/friends/GateNotice.svelte";
   import ServerFriends from "$lib/modules/friends/ServerFriends.svelte";
@@ -36,7 +37,7 @@
     class:on={f.notify}
     aria-pressed={f.notify}
     aria-label="Notifications for {f.name}"
-    title={f.notify
+    data-tip={f.notify
       ? "Notifies you when they come online or go offline"
       : "Notify me when they come online or go offline"}
     onclick={() => void setFriendNotify(f.account_id, !f.notify)}
@@ -52,19 +53,23 @@
   </span>
 {/snippet}
 
+{#snippet search()}
+  {#if view?.friends.length}
+    <SearchField {@attach pageSearch} class="w-70 max-w-full" placeholder="Find a friend" label="Find a friend" value={browse.values.q} onsearch={(q) => browse.set("q", q)} />
+  {/if}
+{/snippet}
+
+{#snippet checked()}
+  {#if view?.read_at != null}
+    <span class="dim small" class:late={!scFriendsStore.current}>Checked {postAge(view.read_at, now)}</span>
+  {/if}
+  <Button variant="ghost" disabled={scFriendsStore.refreshing} onclick={() => void refreshScFriends()}>
+    <RefreshCw size={14} /> Check now
+  </Button>
+{/snippet}
+
 <div class="page">
-  <header>
-    <h1>Friends</h1>
-    <span class="grow"></span>
-    {#if view?.allowed}
-      {#if view.read_at != null}
-        <span class="dim small" class:late={!scFriendsStore.current}>Checked {postAge(view.read_at, now)}</span>
-      {/if}
-      <Button variant="ghost" disabled={scFriendsStore.refreshing} onclick={() => void refreshScFriends()}>
-        <RefreshCw size={14} /> Check now
-      </Button>
-    {/if}
-  </header>
+  <PageBar title="Friends" lead={view?.allowed ? search : undefined} children={view?.allowed ? checked : undefined} />
 
   {#if scFriendsStore.error}<p class="error">{scFriendsStore.error}</p>{/if}
 
@@ -77,17 +82,8 @@
     {:else if view.friends.length === 0}
       <p class="dim">Your in-game friends list is empty.</p>
     {:else}
-      <input
-        class="input search"
-        type="search"
-        placeholder="Find a friend"
-        aria-label="Find a friend"
-        value={browse.values.q}
-        oninput={(e) => browse.set("q", e.currentTarget.value)}
-      />
-
       <section>
-        <h2 class="label">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
+        <h2 class="card-title">{scFriendsStore.current ? "Online" : "Online at the last check"} <span class="n">{on.length}</span></h2>
         {#if on.length}
           <ul class="tiles">
             {#each on as f (f.account_id)}
@@ -110,7 +106,7 @@
 
       {#if off.length}
         <section>
-          <h2 class="label">Offline <span class="n">{off.length}</span></h2>
+          <h2 class="card-title">Offline <span class="n">{off.length}</span></h2>
           <ul class="rows">
             {#each off as f (f.account_id)}
               <li>
@@ -136,29 +132,17 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    --page-gap: 14px;
+    gap: var(--page-gap);
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 36px;
-  }
-  h1,
   p {
     margin: 0;
-  }
-  .grow {
-    flex: 1;
   }
   .small {
     font-size: var(--text-small);
   }
   .late {
-    color: var(--warn);
-  }
-  .search {
-    width: min(100%, 280px);
+    color: var(--warning-text);
   }
   h2 {
     margin: 0 0 8px;
@@ -166,7 +150,6 @@
   .n {
     margin-left: 4px;
     font-family: var(--font-mono);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   ul {
@@ -265,10 +248,10 @@
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
   .bell.on {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .bell:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .server {
     margin-top: 24px;

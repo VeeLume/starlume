@@ -101,17 +101,17 @@
     opacity: 1;
   }
   .spot:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     border-radius: var(--radius);
   }
   .spot.on > :global(.mark) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .way {
     z-index: 2;
     border-radius: 999px;
-    background: var(--accent);
+    background: var(--primary);
     color: var(--on-accent);
     box-shadow: 0 0 0 1px var(--bg-sunk);
   }

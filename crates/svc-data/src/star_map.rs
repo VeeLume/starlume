@@ -23,6 +23,14 @@ fn kind_of(kind: &LocationKind) -> RawKind {
     }
 }
 
+/// Where on the star map something of the game's is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StarSpot {
+    pub system: String,
+    /// The place, or else the body it is at. `None`: open space.
+    pub place: Option<String>,
+}
+
 impl CookedData {
     /// Every body and place of every system.
     pub fn star_map(&self) -> StarIndex {
@@ -48,6 +56,7 @@ impl CookedData {
                     position: b.position,
                     radius: b.radius,
                     air: b.atmosphere_height.is_some_and(|h| h > 0.0),
+                    day: b.rotation_period_h,
                 })
             })
             .collect();
@@ -104,6 +113,36 @@ impl CookedData {
             .find_map(|l| map.id(&l.guid.to_string()).map(str::to_owned))
     }
 
+    /// Where an entry of the star map is: its place or body, else the system
+    /// alone. The game has two entries for that, the star (`PyroStar`) and
+    /// all of the system (`PyroSolarSystem`), which the log names in open
+    /// space; the map calls a system by its star.
+    pub fn star_spot(&self, map: &StarIndex, guid: &Guid) -> Option<StarSpot> {
+        if let Some(place) = self.star_place(map, &guid.to_string()) {
+            return Some(StarSpot {
+                system: map.system_of(&place)?.to_owned(),
+                place: Some(place),
+            });
+        }
+        let locations = self.holotable.locations.as_ref()?;
+        let root = std::iter::once(locations.get(guid)?)
+            .chain(locations.ancestors(guid))
+            .find(|l| matches!(l.kind, LocationKind::Star | LocationKind::SolarSystem))?;
+        let star = if root.kind == LocationKind::Star {
+            root
+        } else {
+            let names = self.place_names();
+            let (name, _) = names.records().find(|(_, g)| *g == root.guid)?;
+            let star = format!("{}star", name.strip_suffix("solarsystem")?);
+            locations.get(&names.guid(&star)?)?
+        };
+        let system = star.display_name(&self.locale).and_then(real)?;
+        (map.map.systems.iter().any(|s| s.name == system)).then(|| StarSpot {
+            system: system.to_owned(),
+            place: None,
+        })
+    }
+
     /// How far from a place of the map quantum travel to it ends, m.
     pub fn star_arrival(&self, place: &str) -> Option<f64> {
         let locations = self.holotable.locations.as_ref()?;
@@ -124,11 +163,133 @@ impl CookedData {
     /// What the map calls every area the game's log can name
     /// ([`crate::names::area_id`]): its place, or the body it is on.
     pub fn star_areas(&self, map: &StarIndex) -> HashMap<u32, String> {
-        let Some(locations) = &self.holotable.locations else {
-            return HashMap::new();
-        };
-        (locations.iter())
-            .filter_map(|(guid, _)| Some((area_id(guid), self.star_place(map, &guid.to_string())?)))
+        (self.areas().into_iter())
+            .filter_map(|(area, guid)| Some((area, self.star_place(map, &guid.to_string())?)))
             .collect()
+    }
+
+    /// Every area the game's log can name, by its number.
+    pub fn areas(&self) -> HashMap<u32, Guid> {
+        (self.holotable.locations.iter())
+            .flat_map(|locations| locations.iter())
+            .map(|(guid, _)| (area_id(guid), *guid))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sc_holotable::HolotableSnapshot;
+    use sc_holotable::asset::generated::{ERespawnLocationType, NavPointIconEnum};
+    use sc_holotable::asset::{LocaleKey, LocaleMap, RecordPath, RecordPaths};
+    use sc_holotable::locations::Locations;
+
+    fn guid(n: u8) -> Guid {
+        Guid::from_bytes([n; 16])
+    }
+
+    #[test]
+    fn an_area_is_a_place_a_body_or_open_space() {
+        // Every name below is made up, in the shape the game writes them.
+        let entries = [
+            (1, "VegaStar", "Vega", None, LocationKind::Star),
+            (2, "Vega2", "Aremis", Some(1), LocationKind::Planet),
+            (
+                3,
+                "Vega2_NewCorvo",
+                "New Corvo",
+                Some(2),
+                LocationKind::LandingZone,
+            ),
+            (
+                4,
+                "Vega2_NewCorvo_Clinic",
+                "Clinic",
+                Some(3),
+                LocationKind::PointOfInterest,
+            ),
+            (
+                5,
+                "VegaSolarSystem",
+                "Vega System",
+                None,
+                LocationKind::SolarSystem,
+            ),
+            (6, "TarnStar", "Tarn", None, LocationKind::Star),
+            (7, "Beacon", "Beacon", None, LocationKind::Manmade),
+        ];
+        let mut paths = RecordPaths::new();
+        let mut locale = LocaleMap::new();
+        let mut locations = Vec::new();
+        for (n, record, name, parent, kind) in entries {
+            paths.insert(RecordPath {
+                guid: guid(n),
+                name: format!("StarMapObject.{record}"),
+                struct_index: 0,
+                is_main: true,
+                path: format!("libs/foundry/records/starmap/{n}.xml"),
+            });
+            locale.set(record, name);
+            locations.push(Location {
+                guid: guid(n),
+                name_key: Some(LocaleKey::new(format!("@{record}"))),
+                desc_key: None,
+                callouts: Vec::new(),
+                kind,
+                nav_icon: NavPointIconEnum::Default,
+                respawn: ERespawnLocationType::None,
+                parent: parent.map(guid),
+                jurisdiction: None,
+                quantum: None,
+                amenities: Vec::new(),
+                star_map_material: None,
+            });
+        }
+        let cooked = CookedData {
+            holotable: HolotableSnapshot {
+                locations: Some(Locations::from_locations(locations)),
+                paths: Some(paths),
+                ..Default::default()
+            },
+            locale,
+            ..Default::default()
+        };
+        let body = RawBody {
+            guid: guid(2).to_string(),
+            name: "Aremis".into(),
+            code: "vega2".into(),
+            system: "Vega".into(),
+            position: [1e10, 0.0, 0.0],
+            radius: 1e6,
+            air: false,
+            day: 0.0,
+        };
+        let place = RawPlace {
+            guid: guid(3).to_string(),
+            name: "New Corvo".into(),
+            kind: RawKind::LandingZone,
+            system: "Vega".into(),
+            position: [1e10, 1e6, 0.0],
+            anchor: None,
+            local: None,
+        };
+        let map = StarIndex::sort(vec![body], vec![place], &[]);
+
+        let spot = |n: u8| cooked.star_spot(&map, &guid(n));
+        let at = |place: Option<u8>| {
+            Some(StarSpot {
+                system: "Vega".into(),
+                place: place.map(|n| guid(n).to_string()),
+            })
+        };
+        assert_eq!(spot(3), at(Some(3)));
+        assert_eq!(spot(4), at(Some(3)), "a clinic is of its town");
+        assert_eq!(spot(2), at(Some(2)));
+        assert_eq!(spot(1), at(None));
+        assert_eq!(spot(5), at(None), "the system is its star's");
+        assert_eq!(spot(6), None, "a system the map does not have");
+        assert_eq!(spot(7), None);
+        assert_eq!(cooked.areas()[&area_id(&guid(3))], guid(3));
     }
 }

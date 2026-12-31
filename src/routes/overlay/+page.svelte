@@ -1,41 +1,78 @@
 <script lang="ts">
-  // The Overlay page (decision 01a21715, board OverlayPage on the Starlume
-  // Design canvas): the overlay over the game as a feature of its own, like
-  // Discord. Its switch and how it behaves beside other windows; a tab per
-  // layer, each with a preview of the game and its parts: the mining layer's
-  // two plates, each on or off, with the facts the player picks, the
-  // navigation layer's one, the thirst and hunger chips, and the "No air" sign. Everything
-  // is AppSettings (overlay_*); the overlay window follows a change at once
-  // (settings:changed). The window itself is the /hud route.
-  import { Segmented, Settings, Switch } from "@veelume/ui";
-  import { goto } from "$app/navigation";
-  import { commands, type OverlayDebugMode, type NoAirSettings, type OverlayMiningSettings, type PullUpSettings } from "$lib/bindings";
-  import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
-  import { miningUi } from "$lib/state/mining.svelte";
-  import OverlayPreview from "$lib/modules/mining/OverlayPreview.svelte";
-  import NavPreview from "$lib/maps/way/NavPreview.svelte";
-  import NeedsPreview from "$lib/overlay/NeedsPreview.svelte";
-  import NoAirPreview from "$lib/overlay/NoAirPreview.svelte";
-  import { NEEDS_PARTS } from "$lib/overlay/needs";
-  import { NAV_FACTS } from "$lib/maps/way/plate";
-  import { LIVE_FACTS, ROCK_FACTS } from "$lib/modules/mining/plates";
-  import { checkedNote, type Seat } from "$lib/modules/mining/checked";
-  import { telemetryStore, watchTelemetry } from "$lib/state/telemetry.svelte";
+  // The Overlay page (decision 01a21715, board OverlayHome2 on the Starlume
+  // Design canvas): everything the overlay can show in one list, each with its
+  // switch; the game with the pieces at their places, which are dragged there;
+  // and what the picked one shows, says, needs, and how large it is. All of it
+  // is AppSettings (overlay_*), which the overlay window follows at once
+  // (settings:changed), but for the pictures it is arranged on
+  // (overlay_setup.rs). The window itself is the /hud route.
   import { onMount } from "svelte";
+  import { Button, Segmented, Select, Switch } from "@veelume/ui";
+  import { Slider } from "@veelume/ui/lab";
+  import { ArrowDown, ArrowUp, CircleStop, Navigation, Pickaxe, Rocket, TriangleAlert, Utensils, Zap } from "lucide-svelte";
+  import { commands, type OverlayDebugMode, type OverlayPlace, type OverlaySize } from "$lib/bindings";
+  import PageBar from "$lib/components/PageBar.svelte";
+  import { checkedNote, type Seat } from "$lib/modules/mining/checked";
+  import Pictures from "$lib/overlay/Pictures.svelte";
+  import { GROUPS, isOn, isWarning, type PieceId, show, shows, spotFor, turn } from "$lib/overlay/pieces";
+  import SetupBar from "$lib/overlay/SetupBar.svelte";
+  import { isOwn, ownSetups, pictureOf, placesIn, put, type SetupId, setupOptions, shipName } from "$lib/overlay/setups";
+  import { SIZES, type SpotId } from "$lib/overlay/spots";
+  import { dataStore, ensureChannel } from "$lib/state/data.svelte";
+  import { loadMiningState, miningStore } from "$lib/state/mining.svelte";
+  import { followOverlayReads, loadPictures, overlayPictures, overlayTabStore } from "$lib/state/overlay.svelte";
+  import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
+  import { loadShips, shipsStore } from "$lib/state/ships.svelte";
+  import { telemetryStore, watchTelemetry } from "$lib/state/telemetry.svelte";
+
+  const ICONS = {
+    rock: Pickaxe,
+    laser: Zap,
+    course: Navigation,
+    stops: Rocket,
+    needs: Utensils,
+    air: TriangleAlert,
+    pull: ArrowUp,
+    brake: CircleStop,
+    down: ArrowDown,
+  };
+  const HUES: Record<string, string> = { Mining: "apricot", Flying: "sky", You: "teal", Warnings: "rose" };
+  const BESIDE = [
+    { value: "keep", label: "Stays up beside other windows" },
+    { value: "hide", label: "Hides behind other windows" },
+  ];
+  const MODES: { value: OverlayDebugMode; label: string }[] = [
+    { value: "off", label: "Over the game" },
+    { value: "always", label: "Always" },
+    { value: "follow", label: "Over a program" },
+  ];
+  /** How it knows, where that is not plain. */
+  const HOW: Partial<Record<PieceId, string>> = {
+    course: "Your position is known after a jump to an outpost or on flying into one, and gets less sure on the way.",
+    stops: "With your ship's own thrusters, without boost. Fly straight at full thrust in space, once forward and once back, and it counts what you carry outside too.",
+    needs: "The minutes count down to 25%, by how fast it falls right now. It goes again after 15 seconds.",
+    air: "The game says what you breathe. Not checked in poisonous air.",
+    pull: "With or without a target. A mountain ahead counts while your position is read off the screen.",
+    brake: "For your ship with its own thrusters, without cargo or boost. Heavily loaded, brake earlier.",
+  };
 
   const settings = $derived(settingsStore.current);
-  const mining = $derived(settings?.overlay_mining);
+  let picked = $state<PieceId>("course");
+  const piece = $derived(GROUPS.flatMap((g) => g.pieces).find((p) => p.id === picked)!);
+  const spot = $derived(spotFor(picked));
+  const mining = $derived(picked === "rock" || picked === "laser");
+  const telemetry = $derived(!!settings?.telemetry_enabled);
+
   let error = $state("");
-  let exeInput = $state("");
-
-  type LayerId = "mining" | "nav" | "needs" | "air" | "qt";
-  // Page-local UI state (frontend rule 1): the open layer and the zoom.
-  let layer = $state<LayerId>("mining");
-  let zoom = $state<"whole" | "close">("whole");
-
-  onMount(async () => {
-    await loadSettings();
-    exeInput = settingsStore.current?.overlay_debug.exe ?? "";
+  let exe = $state("");
+  onMount(() => {
+    void loadMiningState();
+    void loadPictures();
+    // The ships' names; without the game's data they go by their class.
+    void ensureChannel().then((c) => (c && !shipsStore.ships ? loadShips(c) : undefined));
+    void loadSettings().then(() => (exe = settingsStore.current?.overlay_debug.exe ?? ""));
+    const reads = followOverlayReads();
+    return () => void reads.then((stop) => stop());
   });
 
   async function apply(patch: Parameters<typeof applySettings>[0]) {
@@ -43,591 +80,427 @@
     const err = await applySettings(patch);
     if (err) error = err.message;
   }
-  function applyMining(patch: Partial<OverlayMiningSettings>) {
-    if (!mining) return;
-    void apply({ overlay_mining: { ...mining, ...patch } });
+  /** `null`: put back, to where it is in every ship or stood first. */
+  async function place(id: SpotId, to: OverlayPlace | null) {
+    if (settings) await apply(put(settings, ship, id, to));
   }
-  function toggleFact(list: "rock_facts" | "live_facts", id: string) {
-    if (!mining) return;
-    const now = mining[list];
-    applyMining({ [list]: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] });
-  }
-  function toggleLayer(id: string, on: boolean) {
-    if (!settings) return;
-    const rest = (settings.overlay_layers ?? []).filter((l) => l !== id);
-    void apply({ overlay_layers: on ? [...rest, id] : rest });
+  /** A piece of the picture; the warnings' sign is the picked one's. */
+  function pickSpot(id: SpotId) {
+    if (id !== "warnings") picked = id;
   }
 
-  // The ship you sit in, for the note on what is checked: the telemetry
-  // store, followed only while its opt-in is on (no poll of its own).
+  // What is spoken, also without the overlay.
+  const voice = $derived(picked === "pull" ? settings?.pull_up : picked === "air" ? settings?.no_air : undefined);
+  function say(patch: { on?: boolean; volume?: number }) {
+    if (!settings) return;
+    void apply(picked === "pull" ? { pull_up: { ...settings.pull_up, ...patch } } : { no_air: { ...settings.no_air, ...patch } });
+  }
+  let playing = $state(false);
+  async function hear() {
+    if (!voice) return;
+    playing = true;
+    error = "";
+    const res = await (picked === "pull" ? commands.pullUpTest : commands.noAirTest)(voice.volume);
+    playing = false;
+    if (res.status === "error") error = res.error.message;
+  }
+
+  // The rocks are solved with the Calculator's lasers.
+  const lasers = $derived(miningStore.loadout.lasers.length);
+  const based = $derived(miningStore.state?.saved.find((s) => s.id === miningStore.state?.basedOn && s.owner === null)?.name ?? "");
+  const status = $derived(overlayTabStore.status);
+
+  // The ship you sit in, for the note on what is checked: followed only while
+  // its opt-in is on (no poll of its own).
   $effect(() => {
-    if (settings?.telemetry_enabled) return watchTelemetry();
+    if (telemetry) return watchTelemetry();
   });
   const seat = $derived.by((): Seat => {
-    if (!settings?.telemetry_enabled) return { kind: "unknown" };
+    if (!telemetry) return { kind: "unknown" };
     const snap = telemetryStore.status === "connected" ? telemetryStore.snapshot : null;
     const vehicle = snap?.actor?.locomotion === "seated" ? snap.vehicle : null;
     return vehicle ? { kind: "ship", ship: vehicle.class_name } : { kind: "none" };
   });
-  const note = $derived(checkedNote(seat));
+  const checked = $derived(checkedNote(seat));
 
-  const miningOn = $derived(!!settings?.overlay_layers?.includes("mining"));
-  const navOn = $derived(!!settings?.overlay_layers?.includes("nav"));
-  const needsOn = $derived(!!settings?.overlay_layers?.includes("needs"));
-  const airOn = $derived(!!settings?.overlay_layers?.includes("air"));
-  /** The layers that draw something. */
-  const shown = $derived({
-    mining: !!settings?.overlay_enabled && miningOn,
-    nav: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && navOn,
-    needs: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && needsOn,
-    air: !!settings?.overlay_enabled && !!settings?.telemetry_enabled && airOn,
-    qt: false,
-  });
-  const nav = $derived(settings?.overlay_nav);
-  function toggleNavFact(id: string) {
-    const now = nav?.hidden ?? [];
-    void apply({ overlay_nav: { hidden: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
-  }
-
-  const needs = $derived(settings?.overlay_needs);
-  function toggleNeedsPart(id: string) {
-    const now = needs?.hidden ?? [];
-    void apply({ overlay_needs: { keep: needs?.keep ?? false, hidden: now.includes(id) ? now.filter((f) => f !== id) : [...now, id] } });
-  }
-
-  const pullUp = $derived(settings?.pull_up);
-  function applyPullUp(patch: Partial<PullUpSettings>) {
-    if (pullUp) void apply({ pull_up: { ...pullUp, ...patch } });
-  }
-  let playing = $state(false);
-  async function hear(test: (volume: number) => ReturnType<typeof commands.pullUpTest>, volume: number) {
-    playing = true;
-    error = "";
-    const res = await test(volume);
-    playing = false;
-    if (res.status === "error") error = res.error.message;
-  }
-  const hearPullUp = () => void hear(commands.pullUpTest, pullUp?.volume ?? 70);
-
-  const noAir = $derived(settings?.no_air);
-  function applyNoAir(patch: Partial<NoAirSettings>) {
-    if (noAir) void apply({ no_air: { ...noAir, ...patch } });
-  }
-  const hearNoAir = () => void hear(commands.noAirTest, noAir?.volume ?? 70);
-
-  const BESIDE = [
-    { value: "keep", label: "Keep it up" },
-    { value: "hide", label: "Hide it" },
-  ];
-  const ZOOMS = [
-    { value: "whole", label: "Whole screen" },
-    { value: "close", label: "Close up" },
-  ];
-  const MODES: { value: OverlayDebugMode; label: string }[] = [
-    { value: "off", label: "Over the game" },
-    { value: "always", label: "Always" },
-    { value: "follow", label: "Over a program" },
-  ];
-  const LAYERS: { id: LayerId; label: string; later: boolean }[] = [
-    { id: "mining", label: "Mining", later: false },
-    { id: "nav", label: "Navigation", later: false },
-    { id: "needs", label: "Thirst and hunger", later: false },
-    { id: "air", label: "No air", later: false },
-    { id: "qt", label: "Quantum exits", later: true },
-  ];
+  // Which ship is arranged: the one you sit in when it has its own places, as
+  // those are the ones over the game then, until you pick.
+  const inShip = $derived(seat.kind === "ship" ? seat.ship : null);
+  const withOwn = $derived(settings ? ownSetups(settings, overlayPictures.all) : []);
+  let asked = $state<SetupId | undefined>(undefined);
+  const ship = $derived(asked !== undefined ? asked : inShip && withOwn.includes(inShip) ? inShip : null);
+  const setups = $derived(setupOptions(shipsStore.ships, inShip, withOwn, ship));
+  const places = $derived(settings ? placesIn(settings, ship) : {});
+  const at = $derived(places[spot]);
+  const own = $derived(!!settings && isOwn(settings, ship, spot));
 </script>
 
-{#snippet volume(value: number, set: (volume: number) => void, test: () => void)}
-  <label class="volume">
-    <span>Volume</span>
-    <input type="range" min="10" max="100" step="5" {value} onchange={(e) => set(e.currentTarget.valueAsNumber)} />
-    <output>{value} %</output>
-  </label>
-  <button class="btn" disabled={playing} onclick={test}>Hear it</button>
+{#snippet toggle(label: string, on: boolean, set: (on: boolean) => void, hint = "")}
+  <div class="row">
+    <span><b>{label}</b>{#if hint}<small>{hint}</small>{/if}</span>
+    <Switch {label} checked={on} onchange={set} />
+  </div>
 {/snippet}
 
-<div class="ov-page">
-  <header class="ov-head">
-    <h1>Overlay</h1>
+<PageBar title="Overlay">
+  {#snippet start()}
     {#if settings}
-      <span class="ov-mark" class:on={settings.overlay_enabled}><i></i>{settings.overlay_enabled ? "Shows over the game" : "Off"}</span>
+      <span class="all">
+        <Switch label="Show over the game" checked={settings.overlay_enabled} onchange={(v) => void apply({ overlay_enabled: v })} />
+        Show over the game
+      </span>
     {/if}
-  </header>
+  {/snippet}
+  {#if settings}
+    <span class="all light" data-tip="Over a bright sky or snow the shade behind the text gets darker, so that it stays readable">
+      <Switch label="Darker where the game is bright" checked={settings.overlay_dark} onchange={(v) => void apply({ overlay_dark: v })} />
+      Darker where the game is bright
+    </span>
+    <Select
+      label="When another window is in front"
+      options={BESIDE}
+      value={settings.overlay_keep_beside ? "keep" : "hide"}
+      onchange={(v) => void apply({ overlay_keep_beside: v === "keep" })}
+    />
+  {/if}
+</PageBar>
 
-  {#if settings && mining}
-    <Settings.Section>
-      <Settings.Row
-        label="Show over the game"
-        hint="A click-through layer over Star Citizen while you can see the game. It closes when the game ends."
-      >
-        <Switch label="Show over the game" checked={settings.overlay_enabled} onchange={(v) => apply({ overlay_enabled: v })} />
-      </Settings.Row>
-      <Settings.Row
-        label="When another window is in front"
-        hint="On your other screen or beside the game. A window over the plates always hides them, and so does the game minimised."
-      >
-        <Segmented
-          options={BESIDE}
-          value={settings.overlay_keep_beside ? "keep" : "hide"}
-          onchange={(v) => apply({ overlay_keep_beside: v === "keep" })}
+{#if settings}
+  <div class="page">
+    <div class="cols">
+      <nav aria-label="What the overlay shows">
+        {#each GROUPS as g (g.name)}
+          <h3>{g.name}</h3>
+          {#each g.pieces as p (p.id)}
+            {@const Icon = ICONS[p.id]}
+            {@const on = isOn(p.id, settings)}
+            {@const lacks = !telemetry && g.name !== "Mining"}
+            <div class="item" class:picked={picked === p.id} class:off={!on}>
+              <button type="button" aria-pressed={picked === p.id} onclick={() => (picked = p.id)}>
+                <span class="tile" style:--hue="var(--hue-{HUES[g.name]})"><Icon size={16} /></span>
+                <span><b>{p.name}</b><small class:lacks>{lacks ? "Needs the game's telemetry" : p.when}</small></span>
+              </button>
+              <Switch label="{p.name} over the game" checked={on} onchange={(v) => void apply(turn(p.id, v, settings))} />
+            </div>
+          {/each}
+        {/each}
+      </nav>
+
+      <div class="middle">
+        <SetupBar {ship} options={setups} onpick={(s) => ((asked = s), (error = ""))} onerror={(m) => (error = m)} />
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <Pictures
+          piece={picked}
+          {settings}
+          saved={places}
+          picture={pictureOf(overlayPictures.all, ship)}
+          onpick={pickSpot}
+          onplace={(id, at) => place(id, { at, size: places[id]?.size ?? "normal" })}
         />
-      </Settings.Row>
-    </Settings.Section>
-
-    <div class="tabs" role="tablist" aria-label="Layers">
-      {#each LAYERS as l (l.id)}
-        <button role="tab" class="tab" class:active={layer === l.id} aria-selected={layer === l.id} onclick={() => (layer = l.id)}>
-          <i class="dot" class:on={shown[l.id]}></i>{l.label}{#if l.later}<span class="later">later</span>{/if}
-        </button>
-      {/each}
-    </div>
-
-    {#if layer === "mining"}
-      <div class="layer-head">
-        <span class="txt">
-          <b>Mining</b>
-          <span>Reads the game's scan panel and the charge, and solves the rock with your Calculator loadout.</span>
-        </span>
-        <button
-          class="btn"
-          onclick={() => {
-            miningUi.view = "calc";
-            void goto("/mining");
-          }}>Open the Calculator</button
-        >
-        <Switch label="Mining layer" checked={miningOn} onchange={(v) => toggleLayer("mining", v)} />
       </div>
 
-      <div class="prev-bar">
-        <span class="label">Preview, a Golem on a 13,481 t copper rock</span>
-        <Segmented options={ZOOMS} value={zoom} onchange={(v) => (zoom = v as "whole" | "close")} />
-      </div>
-      <OverlayPreview settings={mining} on={shown.mining} {zoom} />
-
-      <div class="parts">
-        <section class="part">
-          <div class="part-head">
-            <span class="txt"><b>Rock plate</b><span>Right of SCAN RESULTS. Changes once a scan.</span></span>
-            <Switch label="Rock plate" checked={mining.rock} onchange={(v) => applyMining({ rock: v })} />
-          </div>
-          <div class="facts">
-            <span class="fact on fixed">Status</span>
-            {#each ROCK_FACTS as f (f.id)}
-              <button class="fact" class:on={mining.rock_facts.includes(f.id)} aria-pressed={mining.rock_facts.includes(f.id)} onclick={() => toggleFact("rock_facts", f.id)}>{f.label}</button>
-            {/each}
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt"><b>Live plate</b><span>Under the LASER readout, where you look while breaking.</span></span>
-            <Switch label="Live plate" checked={mining.live} onchange={(v) => applyMining({ live: v })} />
-          </div>
-          <div class="facts">
-            <span class="fact on fixed">What to do now</span>
-            {#each LIVE_FACTS as f (f.id)}
-              <button class="fact" class:on={mining.live_facts.includes(f.id)} aria-pressed={mining.live_facts.includes(f.id)} onclick={() => toggleFact("live_facts", f.id)}>{f.label}</button>
-            {/each}
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt"><b>Where the plates sit</b><span>Beside the game's scan panel and laser readout, scaled to your screen.</span></span>
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>Only in mining ships</b>
-              <span>
-                {#if settings.telemetry_enabled}
-                  The game's telemetry tells it which ship you sit in.
-                {:else}
-                  Needs the game's telemetry, which is off: it reads in every vehicle.
-                {/if}
-              </span>
-            </span>
-            {#if settings.telemetry_enabled}
-              <Switch label="Only in mining ships" checked={mining.ships_only} onchange={(v) => applyMining({ ships_only: v })} />
-            {:else}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
-            {/if}
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>What is checked</b>
-              {#each note as line (line)}<span>{line}</span>{/each}
-            </span>
-          </div>
-        </section>
-      </div>
-    {:else if layer === "nav" && nav}
-      <div class="layer-head">
-        <span class="txt">
-          <b>Navigation</b>
-          <span>The way to the point you fly to. Pick one on the Map: open an outpost, or right-click the ground.</span>
-        </span>
-        <a class="btn" href="/map">Open the Map</a>
-        <Switch label="Navigation layer" checked={navOn} onchange={(v) => toggleLayer("nav", v)} />
-      </div>
-      <NavPreview settings={nav} on={shown.nav} />
-      <div class="parts">
-        <section class="part">
-          <div class="part-head">
-            <span class="txt"><b>On the plate</b><span>Low in the middle of the screen. When to brake shows up shortly before, the ground only when you fly into it. The plate goes once you have landed there. Without a target it only shows the travel height, while you fly lower than that in navigation mode.</span></span>
-          </div>
-          <div class="facts">
-            <span class="fact on fixed">Turn</span>
-            <span class="fact on fixed">Distance</span>
-            <span class="fact on fixed">How far off it may be</span>
-            {#each NAV_FACTS as f (f.id)}
-              <button class="fact" class:on={!nav.hidden?.includes(f.id)} aria-pressed={!nav.hidden?.includes(f.id)} onclick={() => toggleNavFact(f.id)}>{f.label}</button>
-            {/each}
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>Your ship's position</b>
-              <span>
-                {#if settings.telemetry_enabled}
-                  Worked out from the game's telemetry: it is known after a jump to an outpost or on flying into one, and gets less sure on the way.
-                {:else}
-                  Needs the game's telemetry, which is off.
-                {/if}
-              </span>
-            </span>
-            {#if !settings.telemetry_enabled}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
-            {/if}
-          </div>
-          {#if settings.telemetry_enabled}
-            <div class="part-head">
-              <span class="txt">
-                <b>Read it off the screen</b>
-                <span>Exact, for the Map too, while <code>r_DisplayInfo 1</code> is on in the game's console. Starlume looks at the top right corner of the game about once a second and keeps no picture of it.</span>
-              </span>
-              <Switch label="Read the position off the screen" checked={settings.nav_display} onchange={(v) => void apply({ nav_display: v })} />
+      <aside aria-label={piece.name}>
+        {#if piece.facts.length}
+          <section>
+            <h3>What it shows</h3>
+            <div class="box">
+              {#each piece.facts as f (f.id)}
+                {@render toggle(f.label, shows(picked, f.id, settings), (v) => void apply(show(picked, f.id, v, settings)))}
+              {/each}
             </div>
-          {/if}
-        </section>
-        {#if pullUp}
-          <section class="part">
-            <div class="part-head">
-              <span class="txt">
-                <b>Pull up</b>
-                <span>
-                  {#if settings.telemetry_enabled}
-                    Spoken when you are about to hit the ground hard, with or without a target, also while the overlay is off. Too fast in nav mode, it says SCM first: that brakes hardest. A mountain ahead counts too while your position is read off the screen.
-                  {:else}
-                    Needs the game's telemetry, which is off.
-                  {/if}
-                </span>
-              </span>
-              {#if settings.telemetry_enabled}
-                <Switch label="Say pull up" checked={pullUp.on} onchange={(v) => applyPullUp({ on: v })} />
-              {:else}
-                <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
-              {/if}
-            </div>
-            {#if settings.telemetry_enabled}
-              <div class="part-head">
-                {@render volume(pullUp.volume, (v) => applyPullUp({ volume: v }), hearPullUp)}
-              </div>
-            {/if}
           </section>
         {/if}
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>When to brake</b>
-              <span>For your ship with its stock thrusters, without cargo or boost. Heavily loaded, brake earlier.</span>
-            </span>
-          </div>
-        </section>
-      </div>
-    {:else if layer === "needs" && needs}
-      <div class="layer-head">
-        <span class="txt">
-          <b>Thirst and hunger</b>
-          <span>How full you are while you drink or eat, and a reminder before the game shows it in red.</span>
-        </span>
-        <Switch label="Thirst and hunger layer" checked={needsOn} onchange={(v) => toggleLayer("needs", v)} />
-      </div>
-      <NeedsPreview on={shown.needs} />
-      <div class="parts">
-        <section class="part">
-          <div class="part-head">
-            <span class="txt"><b>When it shows</b><span>Small, below the game's own status cards, and gone again after 15 seconds.</span></span>
-          </div>
-          <div class="facts">
-            {#each NEEDS_PARTS as p (p.id)}
-              <button class="fact" class:on={!needs.hidden?.includes(p.id)} aria-pressed={!needs.hidden?.includes(p.id)} disabled={needs.keep} onclick={() => toggleNeedsPart(p.id)}>{p.label}</button>
-            {/each}
-          </div>
-          <div class="part-head">
-            <span class="txt"><b>Keep it up</b><span>Always there, not only for a moment.</span></span>
-            <Switch label="Keep it up" checked={needs.keep ?? false} onchange={(v) => void apply({ overlay_needs: { hidden: needs.hidden ?? [], keep: v } })} />
-          </div>
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>The minutes</b>
-              <span>
-                {#if settings.telemetry_enabled}
-                  About, until the game shows it in red at 25 %, by how fast it falls right now. Sitting lasts longer than walking.
-                {:else}
-                  Needs the game's telemetry, which is off.
-                {/if}
-              </span>
-            </span>
-            {#if !settings.telemetry_enabled}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
-            {/if}
-          </div>
-        </section>
-      </div>
-    {:else if layer === "air" && noAir}
-      <div class="layer-head">
-        <span class="txt">
-          <b>No air</b>
-          <span>A sign in front of you while there is nothing to breathe, most often with the helmet off, and your health with it.</span>
-        </span>
-        <Switch label="No air layer" checked={airOn} onchange={(v) => toggleLayer("air", v)} />
-      </div>
-      <NoAirPreview on={shown.air} />
-      <div class="parts">
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>Say it</b>
-              <span>
-                {#if settings.telemetry_enabled}
-                  Spoken until you can breathe again, also while the overlay is off. Without air you often hear nothing of the game.
-                {:else}
-                  Needs the game's telemetry, which is off.
-                {/if}
-              </span>
-            </span>
-            {#if settings.telemetry_enabled}
-              <Switch label="Say no air" checked={noAir.on} onchange={(v) => applyNoAir({ on: v })} />
-            {:else}
-              <button class="btn" onclick={() => void apply({ telemetry_enabled: true })}>Turn on telemetry</button>
-            {/if}
-          </div>
-          {#if settings.telemetry_enabled}
-            <div class="part-head">{@render volume(noAir.volume, (v) => applyNoAir({ volume: v }), hearNoAir)}</div>
-          {/if}
-        </section>
-        <section class="part">
-          <div class="part-head">
-            <span class="txt">
-              <b>How it knows</b>
-              <span>The game says what you breathe. With the helmet on that stays full, without air it is gone within a second, or bit by bit in a ship that loses its air. Not checked in poisonous air.</span>
-            </span>
-          </div>
-        </section>
-      </div>
-    {:else}
-      <div class="soon">
-        <b>Quantum exits</b>
-        <span>Its own preview and parts come with the layer.</span>
-      </div>
-    {/if}
 
-    {#if import.meta.env.DEV}
-      <Settings.Section title="Debug (dev builds)">
-        <Settings.Row label="Show it" hint="Where the overlay shows instead of over the game.">
-          <Segmented
-            options={MODES}
-            value={settings.overlay_debug.mode}
-            onchange={(v) => apply({ overlay_debug: { ...settings.overlay_debug, mode: v as OverlayDebugMode } })}
-          />
-        </Settings.Row>
-        {#if settings.overlay_debug.mode === "follow"}
-          <Settings.Row label="Program" hint="Shown while this program's window is in front.">
-            <input
-              class="input"
-              placeholder="notepad.exe"
-              bind:value={exeInput}
-              onchange={() => apply({ overlay_debug: { ...settings.overlay_debug, exe: exeInput.trim() } })}
-            />
-          </Settings.Row>
+        {#if voice}
+          <section>
+            <h3>Voice</h3>
+            <div class="box">
+              {@render toggle("Say it too", voice.on, (on) => say({ on }), "Also while the overlay is off")}
+              <div class="row">
+                <Slider class="flex-1" label="Volume" min={10} max={100} step={5} value={voice.volume} text={(v) => `${v}%`} onsettle={(volume) => say({ volume })} />
+                <Button variant="secondary" disabled={playing} onclick={hear}>Hear it</Button>
+              </div>
+            </div>
+          </section>
         {/if}
-      </Settings.Section>
-    {/if}
 
-    {#if error}<p class="error">{error}</p>{/if}
-  {/if}
-</div>
+        <section>
+          <h3>Size</h3>
+          <Segmented label="Size" options={SIZES} value={at?.size ?? "normal"} onchange={(v) => void place(spot, { at: at?.at ?? null, size: v as OverlaySize })} />
+        </section>
+
+        <section>
+          <h3>Place</h3>
+          <div class="box">
+            <div class="row place">
+              <small>{isWarning(picked) ? "All warnings share one place and size. " : ""}Drag it in the picture, or click it and use the arrow keys.</small>
+              {#if ship === null}
+                <Button variant="secondary" disabled={!at?.at} onclick={() => void place(spot, { at: null, size: at?.size ?? "normal" })}>Put it back</Button>
+              {/if}
+            </div>
+            {#if ship !== null}
+              <div class="row">
+                <span>
+                  <b>{own ? "Its own in this ship" : "As in every ship"}</b>
+                  <small>{own ? `Place and size, in the ${shipName(ship, shipsStore.ships)}` : "Until you move it or change its size here"}</small>
+                </span>
+                {#if own}<Button variant="secondary" onclick={() => void place(spot, null)}>As in every ship</Button>{/if}
+              </div>
+              {#if !telemetry}
+                <div class="row">
+                  <span><b>The game's telemetry</b><small class="lacks">Without it, the overlay can't tell which ship you are in</small></span>
+                  <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on</Button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        </section>
+
+        <section>
+          <h3>What it needs</h3>
+          <div class="box">
+            <div class="row">
+              <span>
+                <b>The game's telemetry</b>
+                {#if mining && !telemetry}<small>Without it, it reads in every vehicle</small>{/if}
+              </span>
+              {#if telemetry}<span class="ok">On</span>{:else}<Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on</Button>{/if}
+            </div>
+            {#if mining}
+              {#if telemetry}
+                {@render toggle("Only in mining ships", settings.overlay_mining.ships_only, (v) => void apply({ overlay_mining: { ...settings.overlay_mining, ships_only: v } }))}
+              {/if}
+              <div class="row">
+                <span>
+                  <b>Your Calculator loadout</b>
+                  <small class:lacks={!lasers}>{!lasers ? "No laser in it" : based || (lasers === 1 ? "1 laser" : `${lasers} lasers`)}</small>
+                </span>
+                <Button variant="secondary" href="/mining">Change</Button>
+              </div>
+              {#if status?.problem}
+                <div class="row"><span><b>Can't read scans</b><small class="lacks">{status.problem}</small></span></div>
+              {/if}
+            {:else if picked === "course" || picked === "brake" || picked === "down"}
+              <div class="row"><b>A target on the Map</b><Button variant="secondary" href="/map">Open the Map</Button></div>
+            {/if}
+            {#if telemetry && (picked === "course" || picked === "pull" || picked === "brake" || picked === "down")}
+              <div class="row">
+                <span>
+                  <b>Exact position off the screen</b>
+                  <small>With <code>r_DisplayInfo 1</code> on in the game's console. It looks at the top right corner about once a second and keeps no picture.</small>
+                </span>
+                <Switch label="Read the position off the screen" checked={settings.nav_display} onchange={(v) => void apply({ nav_display: v })} />
+              </div>
+            {/if}
+          </div>
+          {#if HOW[picked]}<p>{HOW[picked]}</p>{/if}
+          {#if mining}{#each checked as line (line)}<p>{line}</p>{/each}{/if}
+        </section>
+
+        {#if import.meta.env.DEV}
+          <section>
+            <h3>Debug, dev builds</h3>
+            <div class="box">
+              <Select
+                label="Where it shows"
+                options={MODES}
+                value={settings.overlay_debug.mode}
+                onchange={(v) => void apply({ overlay_debug: { ...settings.overlay_debug, mode: v as OverlayDebugMode } })}
+              />
+              {#if settings.overlay_debug.mode === "follow"}
+                <input
+                  class="input"
+                  aria-label="Program"
+                  placeholder="notepad.exe"
+                  bind:value={exe}
+                  onchange={() => void apply({ overlay_debug: { ...settings.overlay_debug, exe: exe.trim() } })}
+                />
+              {/if}
+              {#if status && status.reads.panels > 0}
+                <div class="row">
+                  <span><b>{status.reads.confirmed} of {status.reads.panels} scans confirmed</b><small>{status.reads.kept} kept to label</small></span>
+                  <Button variant="secondary" disabled={!status.reads.kept} onclick={() => void commands.overlayCapturesReveal()}>Open them</Button>
+                </div>
+              {/if}
+              {#if status?.recording}<small>Recording every read to {status.recording}</small>{/if}
+            </div>
+          </section>
+        {/if}
+      </aside>
+    </div>
+  </div>
+{/if}
 
 <style>
-  .ov-page {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    max-width: 1040px;
-  }
-  .ov-head {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 26px;
-  }
-  .ov-head h1 {
-    margin: 0;
-    line-height: 1;
-    letter-spacing: 0.02em;
-  }
-  .ov-mark {
+  .all {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-small);
+    gap: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .all.light {
+    margin-right: 8px;
+    font-weight: 400;
     color: var(--text-dim);
   }
-  .ov-mark i,
-  .tab .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--text-faint);
+  .page {
+    height: calc(100% - var(--bar) - 8px);
+    min-height: 0;
+    container-type: size;
   }
-  .ov-mark.on i,
-  .tab .dot.on {
-    background: var(--good);
+  .cols {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(250px, 330px) minmax(0, 1fr) minmax(280px, 360px);
+    gap: 32px;
+    height: 100%;
   }
-  .tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
+  nav,
+  aside {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
-  .later {
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    color: var(--text-faint);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    padding: 0 7px;
-  }
-  .layer-head,
-  .part-head {
+  .middle {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-  .txt {
-    flex: 1;
+    flex-direction: column;
+    gap: 8px;
     min-width: 0;
+    min-height: 0;
+    padding-top: 8px;
+  }
+  h3 {
+    margin: 0;
+  }
+  nav {
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
-  .txt b {
+  nav h3 {
+    padding: 16px 0 8px;
+  }
+  nav h3:first-child {
+    padding-top: 8px;
+  }
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-right: 14px;
+    border-radius: var(--radius-lg);
+  }
+  .item:hover {
+    background: var(--secondary);
+  }
+  .item.picked {
+    background: var(--accent);
+  }
+  .item button:not([role]) {
+    all: unset;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px 9px 14px;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+  }
+  .item button:not([role]):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  .item.off button:not([role]) {
+    opacity: 0.55;
+  }
+  .tile {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--hue) 14%, transparent);
+    color: var(--hue);
+  }
+  b {
+    display: block;
     font-weight: 500;
     color: var(--text-strong);
   }
-  .txt span {
-    font-size: var(--text-small);
+  small {
+    display: block;
+    font-size: 0.75rem;
     color: var(--text-dim);
   }
-  .prev-bar {
+  small.lacks {
+    color: var(--warning-text);
+  }
+  aside {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 22px;
+    padding: 8px 0 24px;
   }
-  .prev-bar .label {
-    flex: 1;
-    margin: 0;
-  }
-  .parts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 12px;
-    align-items: start;
-  }
-  .part {
+  .box {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 16px;
-    border: 1px solid var(--border);
+    margin-top: 10px;
+    padding: 14px;
     border-radius: var(--radius-lg);
+    background: var(--card);
   }
-  .volume {
-    flex: 1;
-    min-width: 0;
+  section > :global([role="radiogroup"]),
+  section > :global([role="group"]) {
+    margin-top: 10px;
+  }
+  .row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: var(--text-small);
-    color: var(--text-dim);
+    justify-content: space-between;
+    gap: 12px;
   }
-  .part-head .btn {
+  .row > :global(:last-child:not(:first-child)) {
     flex: none;
-    white-space: nowrap;
   }
-  .volume input {
-    flex: 1;
-    min-width: 0;
+  .place small {
+    font-size: 0.8125rem;
   }
-  .volume output {
-    min-width: 5ch;
-    text-align: right;
-    font-family: var(--font-mono);
+  .ok {
+    color: var(--success-text);
   }
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+  p {
+    margin: 10px 0 0;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
   }
-  .fact {
-    all: unset;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 10px;
+  /* Over the picture: nothing moves for it. */
+  p.error {
+    position: absolute;
+    z-index: 1;
+    top: 56px;
+    left: 8px;
+    margin: 0;
+    padding: 8px 12px;
     border-radius: var(--radius);
-    border: 1px solid var(--border);
-    font-size: var(--text-small);
-    color: var(--text-dim);
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    color: var(--destructive-text);
   }
-  .fact.on {
-    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-    background: var(--accent-fill-faint);
-    color: var(--text-strong);
-  }
-  .fact:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-  .fact.fixed {
-    cursor: default;
-    opacity: 0.8;
-  }
-  .fact:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .soon {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 280px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-lg);
-    color: var(--text-dim);
-  }
-  .soon b {
-    font-family: var(--font-display);
-    color: var(--text-strong);
-  }
-  .error {
-    color: var(--bad);
+  /* A narrower window: the settings stand under the pictures, and it scrolls. */
+  @container (max-width: 1180px) {
+    .cols {
+      grid-template: max-content max-content / minmax(240px, 280px) minmax(0, 1fr);
+      gap: 0 24px;
+      overflow-y: auto;
+    }
+    nav {
+      grid-row: 1 / 3;
+      overflow: visible;
+    }
+    aside {
+      overflow: visible;
+      padding-top: 22px;
+    }
   }
 </style>

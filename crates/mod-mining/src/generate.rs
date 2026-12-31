@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use svc_data::mining::{
     Composition, Elements, Entry, ModifiedRock, QualityRoll, QualitySource, Rock, RockType,
-    Ruleset, Setup, Shape, SimConfig, Spawn, Spawner,
+    Ruleset, Setup, Shape, Spawn, Spawner,
 };
 use svc_data::{
     GatheringMode, Guid, LocaleMap, LocationKind, Locations, MiningIndex, ProviderLocations,
@@ -26,7 +26,10 @@ use svc_data::{
 
 use crate::catalog::Catalog;
 use crate::lagrange::{self, Points, Role};
-use crate::solve::{EntryInput, LoadoutInput, RockInput, SolveError, Superseded, setup_of};
+use crate::player::Environment;
+use crate::solve::{
+    Crew, EntryInput, LoadoutInput, RockInput, SolveError, Superseded, lead_of, setup_of,
+};
 
 /// Rolls per rock type and area: shares to about a percent, and the median,
 /// smallest and largest of a real spread.
@@ -821,12 +824,8 @@ pub fn place_tree(src: &Sources<'_>, catalog: &Catalog) -> Vec<PlaceSystem> {
                 }
             } else {
                 PlaceGroup {
-                    title: Some(format!(
-                        "{} · {}",
-                        lagrange::claim_label(&record_for(&area)),
-                        names.len()
-                    )),
-                    detail: Some(names.join(" · ")),
+                    title: Some(lagrange::claim_label(&record_for(&area))),
+                    detail: Some(names.join(", ")),
                     areas: vec![area],
                 }
             };
@@ -1089,7 +1088,7 @@ fn point_area_name(src: &Sources<'_>, points: &Points, provider: &Guid) -> Optio
                 .into_iter()
                 .map(|(planet, ns)| format!("{planet} {}", lagrange::ranges(ns)))
                 .collect::<Vec<_>>()
-                .join(" · "),
+                .join(", "),
         );
     }
     // Claims, with any pockets or points it also spawns at counted on
@@ -1200,6 +1199,17 @@ fn by_mass(mut pool: Vec<&Rolled>) -> Vec<&Rolled> {
     pool
 }
 
+/// Where a rock of `shape` is: ship rocks in space use the asteroid meshes,
+/// on planets and moons mining_rock_01 (inferred from the meshes;
+/// sc-holotable is tracing what tells them apart).
+fn place_of(shape: &Shape) -> Environment {
+    if shape.path.to_ascii_lowercase().contains("asteroid") {
+        Environment::Space
+    } else {
+        Environment::Surface
+    }
+}
+
 fn parse_guid(s: &str) -> Option<Guid> {
     s.parse().ok()
 }
@@ -1228,8 +1238,8 @@ pub fn by_share(controlled: f32) -> RockClass {
 
 /// How a rock goes for a setup: [`RockClass`], our player model over
 /// `runs` tries where breakability and power do not decide it.
-pub fn grade(ruleset: &Ruleset, rock: &Rock, setup: &Setup, runs: u32) -> RockClass {
-    grade_share(ruleset, rock, setup, runs).0
+pub fn grade(ruleset: &Ruleset, rock: &Rock, setup: &Setup, crew: Crew, runs: u32) -> RockClass {
+    grade_share(ruleset, rock, setup, crew, runs).0
 }
 
 /// [`grade`] and, where the player model decided it, the share of tries
@@ -1239,14 +1249,14 @@ pub fn grade_share(
     ruleset: &Ruleset,
     rock: &Rock,
     setup: &Setup,
+    crew: Crew,
     runs: u32,
 ) -> (RockClass, Option<f32>) {
     let m = ModifiedRock::new(ruleset, rock, setup);
     if let Some(class) = decided(ruleset, &m) {
         return (class, None);
     }
-    let beam_off = crate::player::beam_off(ruleset, rock, setup);
-    let d = crate::player::difficulty(&m, &beam_off, ruleset, &SimConfig::default(), runs);
+    let d = crate::solve::rate(ruleset, rock, setup, &m, crew, &[], runs).difficulty;
     let class = match by_share(d.controlled) {
         RockClass::Easy if crate::player::narrow_window(&m) => RockClass::Manageable,
         class => class,
@@ -1279,19 +1289,20 @@ fn classes_of(
     elements: &Elements,
     rocks: &[&Rock],
     setup: &Setup,
+    crew: Crew,
     superseded: Superseded<'_>,
 ) -> Vec<RockClass> {
-    let mut best = classes_with(ruleset, elements, rocks, setup, superseded);
+    let mut best = classes_with(ruleset, elements, rocks, setup, crew, superseded);
     let n = setup.lasers.len().min(4);
     if n < 2 || !best.contains(&RockClass::TooMuchPower) {
         return best;
     }
     for mask in 1..(1u32 << n) - 1 {
+        let firing: Vec<usize> = (0..n).filter(|i| mask & (1 << i) != 0).collect();
+        // The lead keeps leading while they fire; else the first head does.
+        let lead = firing.iter().position(|i| *i == crew.lead).unwrap_or(0);
         let fewer = Setup {
-            lasers: (0..n)
-                .filter(|i| mask & (1 << i) != 0)
-                .map(|i| setup.lasers[i].clone())
-                .collect(),
+            lasers: firing.iter().map(|&i| setup.lasers[i].clone()).collect(),
             gadgets: setup.gadgets.clone(),
             activations: vec![],
         };
@@ -1302,7 +1313,14 @@ fn classes_of(
             break;
         }
         let subset: Vec<&Rock> = over.iter().map(|&i| rocks[i]).collect();
-        let classes = classes_with(ruleset, elements, &subset, &fewer, superseded);
+        let classes = classes_with(
+            ruleset,
+            elements,
+            &subset,
+            &fewer,
+            Crew { lead, ..crew },
+            superseded,
+        );
         if superseded() {
             return vec![];
         }
@@ -1320,6 +1338,7 @@ fn classes_with(
     elements: &Elements,
     rocks: &[&Rock],
     setup: &Setup,
+    crew: Crew,
     superseded: Superseded<'_>,
 ) -> Vec<RockClass> {
     let mut by_mass: Vec<&Rock> = rocks.to_vec();
@@ -1339,7 +1358,7 @@ fn classes_with(
             // Only simulated grades stand in for other rocks.
             decided(ruleset, &m)
                 .is_none()
-                .then(|| (mass, grade(ruleset, &rock, setup, GRADE_RUNS)))
+                .then(|| (mass, grade(ruleset, &rock, setup, crew, GRADE_RUNS)))
         })
         .collect();
     if superseded() {
@@ -1359,7 +1378,7 @@ fn classes_with(
                             .total_cmp(&(b.0 / r.mass).ln().abs())
                     })
                     .map(|g| g.1)
-                    .unwrap_or_else(|| grade(ruleset, r, setup, GRADE_RUNS))
+                    .unwrap_or_else(|| grade(ruleset, r, setup, crew, GRADE_RUNS))
             })
         })
         .collect()
@@ -1423,6 +1442,7 @@ pub fn comfort(
         gadgets,
         activations: vec![],
     };
+    let lead = lead_of(&loadout.firing());
     let rs = &catalog.ruleset;
     let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut work = Vec::new();
@@ -1457,7 +1477,11 @@ pub fn comfort(
                     .filter_map(|seed| spawner.spawn(seed))
                     .collect();
                 let rocks: Vec<&Rock> = spawns.iter().map(|sp| &sp.rock).collect();
-                let classes = classes_of(rs, &catalog.elements, &rocks, &setup, superseded);
+                let crew = Crew {
+                    lead,
+                    environment: place_of(shapes[0]),
+                };
+                let classes = classes_of(rs, &catalog.elements, &rocks, &setup, crew, superseded);
                 (!classes.is_empty()).then(|| Comfort {
                     classes: shares_of(&classes),
                     bars: comfort_bars(&rocks, &classes),
@@ -1926,9 +1950,13 @@ pub fn generate(
         None => None,
     };
     let rs = &catalog.ruleset;
+    let crew = Crew {
+        lead: loadout.map_or(0, |l| lead_of(&l.firing())),
+        environment: place_of(&rolled[0].spawn.shape),
+    };
     let classes: Option<Vec<RockClass>> = setup.as_ref().map(|s| {
         let rocks: Vec<&Rock> = rolled.iter().map(|r| &r.spawn.rock).collect();
-        classes_of(rs, &catalog.elements, &rocks, s, superseded)
+        classes_of(rs, &catalog.elements, &rocks, s, crew, superseded)
     });
     if superseded() {
         return Err(GenerateError::Superseded);
@@ -1997,17 +2025,7 @@ pub fn generate(
 
     Ok(Generated {
         rock: RockInput {
-            // Ship rocks in space use the asteroid meshes, on planets and
-            // moons mining_rock_01 (inferred from the meshes; sc-holotable
-            // is tracing what tells them apart).
-            surface: Some(
-                !chosen
-                    .spawn
-                    .shape
-                    .path
-                    .to_ascii_lowercase()
-                    .contains("asteroid"),
-            ),
+            surface: Some(place_of(&chosen.spawn.shape) == Environment::Surface),
             mass: chosen.spawn.rock.mass,
             entries: chosen
                 .entries

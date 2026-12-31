@@ -281,7 +281,7 @@
     z-index: 3;
   }
   .mark:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   svg {
@@ -310,7 +310,7 @@
   .mark.on {
     z-index: 2;
     border-color: var(--bg-sunk);
-    background: var(--accent);
+    background: var(--primary);
     color: var(--on-accent);
   }
   .name,

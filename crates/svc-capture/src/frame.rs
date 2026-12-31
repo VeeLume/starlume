@@ -50,6 +50,11 @@ impl Frame {
         Ok(Self(img.into_rgba8()))
     }
 
+    /// How large a screenshot file is, from its head alone.
+    pub fn size_of(path: &Path) -> Result<(u32, u32), FrameError> {
+        image::image_dimensions(path).map_err(|e| FrameError::Decode(e.to_string()))
+    }
+
     /// An encoded image in memory (PNG or JPEG).
     pub fn decode(bytes: &[u8]) -> Result<Self, FrameError> {
         let img = image::load_from_memory(bytes).map_err(|e| FrameError::Decode(e.to_string()))?;
@@ -75,6 +80,16 @@ impl Frame {
         let x1 = (r.x + r.w).min(self.width());
         let y1 = (r.y + r.h).min(self.height());
         Frame(image::imageops::crop_imm(&self.0, x0, y0, x1 - x0, y1 - y0).to_image())
+    }
+
+    /// JPEG bytes, for a picture that is only looked at.
+    pub fn to_jpeg(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let rgb = image::DynamicImage::ImageRgba8(self.0.clone()).into_rgb8();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88)
+            .encode_image(&rgb)
+            .expect("JPEG encoding into memory");
+        out
     }
 
     /// PNG bytes (debug views, saved captures).

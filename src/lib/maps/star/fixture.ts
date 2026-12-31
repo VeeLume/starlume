@@ -28,9 +28,9 @@ export const MAP: StarMap = {
     {
       name: "One",
       bodies: [
-        { id: "Rock", name: "Rock", code: "one1", moonOf: null, position: [10, 0, 0], radius: R, air: true },
-        { id: "Pebble", name: "Pebble", code: "one1a", moonOf: "Rock", position: [10.05, 0, 0], radius: 200, air: false },
-        { id: "Ice", name: "Ice", code: "one2", moonOf: null, position: [0, 40, 0], radius: 900, air: true },
+        { id: "Rock", name: "Rock", code: "one1", moonOf: null, position: [10, 0, 0], radius: R, air: true, day: 2.5 },
+        { id: "Pebble", name: "Pebble", code: "one1a", moonOf: "Rock", position: [10.05, 0, 0], radius: 200, air: false, day: 2.5 },
+        { id: "Ice", name: "Ice", code: "one2", moonOf: null, position: [0, 40, 0], radius: 900, air: true, day: 2.5 },
       ],
       places: [
         on("Town", [0, -1, 0]),

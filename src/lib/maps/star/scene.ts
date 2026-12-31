@@ -9,6 +9,7 @@ import type { OutpostKind } from "$lib/bindings";
 import { MARKERS, gm, isBody, isMoon, nextTo, shortName, upOf, type Atlas, type Node, type System } from "./atlas";
 import { EYE, NEAR, drawnSize, inSight, rimOf, seenFrom, trueSize, turner, type View } from "./camera";
 import { rocksOf } from "./glyphs";
+import type { Way } from "./flight";
 import type { Mark } from "./layers";
 import { add, len, lerp, ramp, sub, unit, type Vec } from "./vec";
 
@@ -54,6 +55,8 @@ export interface Label {
   title: string;
   /** Planets 1, what matters in a system 2, the rest 3, numbers 4. */
   weight: 1 | 2 | 3 | 4;
+  /** Something to do is there: its name stands out. */
+  lit: boolean;
   /** `null`: under the cursor only. */
   side: Side | null;
   /** From the button's edge to the name, px. */
@@ -92,8 +95,12 @@ export interface Scene {
   /** From a station to the ground below it. */
   drops: Line[];
   legs: Line[];
-  /** The ways one went before. */
-  trail: Line[];
+  /** Where something is there for you. */
+  glows: { x: number; y: number; r: number; hue: string; strong: boolean }[];
+  /** The ways one went before, how often and how long ago. */
+  trail: { line: Line; times: number; ago: number }[];
+  /** The places one was at. */
+  haunts: { x: number; y: number; r: number }[];
 }
 
 export interface Wish {
@@ -111,8 +118,17 @@ export interface Wish {
   keep: Set<string> | null;
   marks: Map<string, Mark[]>;
   legs: [Node, Node][];
+  /** The jump the ship is on, from where to where: names keep off it. */
+  course?: [Vec, Vec] | null;
+  /** The place the ship is at: it is drawn below, and no name is there. */
+  ship?: Node | null;
+  /** What glows, by place: in which hue, and how much. The first counts
+   *  where several share one symbol. */
+  glows?: { id: string; hue: string; strong: boolean }[];
   /** The ways one went before: lines without a direction. */
-  went?: [Node, Node][];
+  went?: Way[];
+  /** How often one was at a place. */
+  been?: ReadonlyMap<string, number>;
   /** Panels names keep clear of. */
   blocked: Box[];
   /** Where what is farther out waits. */
@@ -404,10 +420,8 @@ export function sceneOf(o: Wish): Scene {
     return [[p.x + ux * (p.r + 9), p.y + uy * (p.r + 9), q.x - ux * (q.r + 9), q.y - uy * (q.r + 9)]];
   };
   const legs = o.legs.flatMap(([a, b]) => wayOf(a, b));
-  // Flown there and back is one line. On a globe the flown ways are there
-  // themselves.
-  const pairs = new Map((globe ? [] : (o.went ?? [])).map(([a, b]): [string, [Node, Node]] => (a.id < b.id ? [`${a.id}|${b.id}`, [a, b]] : [`${b.id}|${a.id}`, [b, a]])));
-  const trail = [...pairs.values()].flatMap(([a, b]) => wayOf(a, b));
+  // On a globe the flown ways are there themselves.
+  const trail = (globe ? [] : (o.went ?? [])).flatMap(({ a, b, times, ago }) => wayOf(a, b).map((line) => ({ line, times, ago })));
   const marks = new Map<string, (Mark & { of: Node })[]>();
   for (const [id, list] of o.marks) {
     const n = atlas.nodes.get(id);
@@ -415,9 +429,7 @@ export function sceneOf(o: Wish): Scene {
     // On a globe, what is behind or around it has no spot to show at; only a
     // trip still says there is a stop.
     if (n && q && globe && q.node.id === globe.id && n !== globe && !list.some((m) => m.stop)) continue;
-    // That one was on the body whose globe this is, its places say better.
-    const here = n === globe ? list.filter((m) => m.layer !== "trail") : list;
-    if (n && q && here.length) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...here.map((m) => ({ ...m, of: n }))]);
+    if (n && q) marks.set(q.node.id, [...(marks.get(q.node.id) ?? []), ...list.map((m) => ({ ...m, of: n }))]);
   }
 
   const dots = [...seen.values()];
@@ -426,8 +438,23 @@ export function sceneOf(o: Wish): Scene {
     const wide = q.out && q.out.to[0] > 0.6 && widthOf(tagsOf(marks.get(q.node.id) ?? []));
     if (q.out && wide) q.out.reach = (cornerOf(q, sel) + wide + 5) / q.out.to[0];
   }
-  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, trail };
-  const labels = labelsOf(o, dots, marks, legs, far > 0.02 ? project([0, 0, 0]) : null);
+  const lit = new Map<Dot, Scene["glows"][number]>();
+  for (const g of o.glows ?? []) {
+    const n = system.nodes.get(g.id);
+    const q = n && standIn(dots, system, n);
+    if (q && q.r <= GLOBE && !lit.has(q)) lit.set(q, { x: q.x, y: q.y, r: Math.max(30, q.r + 24), hue: g.hue, strong: g.strong });
+  }
+  const glows = [...lit.values()];
+  const often = new Map<Dot, number>();
+  for (const [id, times] of o.been ?? []) {
+    const n = system.nodes.get(id);
+    const q = n && stands(n);
+    if (q && q.r <= GLOBE) often.set(q, (often.get(q) ?? 0) + times);
+  }
+  const haunts = [...often].map(([q, times]) => ({ x: q.x, y: q.y, r: q.r + Math.min(9 + 6 * Math.sqrt(times), 36) }));
+  const scene = { system, view, w, h, project, place, globe, down, far, close, docks, lifts, drops, legs, glows, haunts, trail };
+  const course = (o.course && !globe ? [o.course.map((p) => project(p))] : []).map(([a, b]): Line => [a.x, a.y, b.x, b.y]);
+  const labels = labelsOf(o, dots, lit, marks, [...legs, ...course], far > 0.02 ? project([0, 0, 0]) : null);
   return { ...scene, dots: dots.sort((a, b) => b.z - a.z), labels };
 }
 
@@ -532,7 +559,20 @@ function stripsOf(o: Wish, order: Dot[], marked: Map<string, Mark[]>, symbols: {
   return strips;
 }
 
-function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node })[]>, legs: Line[], sun: Spot | null): Label[] {
+/** What stands for a node in the picture: itself, a heap it is in, or the
+ *  body it is at. */
+export function standIn(dots: Dot[], system: System, n: Node): Dot | null {
+  for (let x: Node | null = n; x; x = (x.up && system.nodes.get(x.up)) || null) {
+    const { id } = x;
+    const dot = dots.find((d) => !d.out && (d.node.id === id || d.node.group?.some((g) => g.id === id)));
+    if (dot) return dot;
+  }
+  return null;
+}
+/** How far below a symbol the ship is that is there, px. */
+export const underneath = (q: Dot): number => (q.r ? q.r + 22 : 28);
+
+function labelsOf(o: Wish, dots: Dot[], glows: Map<Dot, Scene["glows"][number]>, marked: Map<string, (Mark & { of: Node })[]>, legs: Line[], sun: Spot | null): Label[] {
   const { sel, w, h } = o;
   // A name may cover a base or a bare Lagrange point that has no marks: that
   // one moves.
@@ -553,7 +593,10 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       a.z - b.z,
   );
   const strips = stripsOf(o, order, marked, symbols, soft);
+  const at = o.ship && standIn(dots, o.system, o.ship);
+  const ship = at && at.r <= GLOBE ? [at.x, at.y + underneath(at)] : null;
   const taken: { box: Box; id: string }[] = [
+    ...(ship ? [{ box: [ship[0] - 14, ship[1] - 14, ship[0] + 14, ship[1] + 14] as Box, id: "" }] : []),
     ...symbols,
     ...[...strips].map(([id, { box }]) => ({ box, id })),
     ...dots.flatMap(({ x, y, out }) => {
@@ -589,16 +632,17 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
     const planet = q.out && nextTo(o.system, n);
     const note = planet ? gm(len(sub(n.pos, planet.pos))) : stop ? shortName(stop.of) : "";
     const weight = heap || kind === "marker" || kind === "array" ? 4 : kind === "planet" ? 1 : kind === "moon" || kind === "city" || kind === "gateway" ? 2 : 3;
+    const lit = !!glows.get(q)?.strong;
     const strip = strips.get(n.id);
     const tags = strip?.tags ?? [];
 
     const r = (picked && !body ? 16 : body ? 8 : kind === "gateway" ? 13 : kind === "outpost" || kind === "rock" || kind === "marker" ? 9 : 11) + q.r;
-    const wide = Math.max(name.length * (weight === 1 ? 8 : 6.9), note.length * 6.6) + 6;
+    const wide = Math.max(name.length * (weight === 1 ? 8 : lit ? 7.4 : 6.9), note.length * 6.6) + 6;
     const high = note ? 32 : 18;
     const quiet =
       q.r > GLOBE ||
       q.alpha < 0.4 ||
-      (kind === "rock" && !heap && !picked && !o.keep?.has(n.id)) ||
+      (kind === "rock" && !heap && !picked && !lit && !o.keep?.has(n.id)) ||
       (kind === "array" && !picked) ||
       (kind === "outpost" && !picked && !heap && named-- <= 0);
     /** How far off the name starts on each side: past the tags where they are. */
@@ -658,6 +702,7 @@ function labelsOf(o: Wish, dots: Dot[], marked: Map<string, (Mark & { of: Node }
       name,
       note,
       away: !!q.out,
+      lit,
       title: heap ? `${heap} ${kind === "rock" ? rocksOf(n.system).toLowerCase() : "places"}` : n.name,
       weight,
       side,

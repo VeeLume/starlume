@@ -27,6 +27,8 @@ use crate::time::Millis;
 /// Most timeline entries one session keeps; the oldest are dropped first
 /// and counted in [`Session::timeline_dropped`].
 pub const MAX_TIMELINE: usize = 2000;
+/// How many marks of objectives are kept, the newest.
+pub const MAX_MARKS: usize = 100;
 /// Most balance changes one session keeps (oldest dropped first, counted
 /// in [`Wallet::changes_dropped`]). Opening, latest and net stay right.
 pub const MAX_WALLET_CHANGES: usize = 1000;
@@ -99,9 +101,23 @@ pub struct Session {
     /// Every area one came into, in order. The map's trail; not on the
     /// timeline, where a flight alone would add five rows.
     pub areas: Vec<AreaVisit>,
+    /// Where the objectives of the missions still open are.
+    pub marks: Vec<Mark>,
     pub wallet: Wallet,
     /// The next [`Entry::seq`].
     pub next_seq: u32,
+}
+
+/// Where an objective is.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default)]
+pub struct Mark {
+    pub mission_id: String,
+    pub objective_id: String,
+    /// In metres: seen from the star, or in the turning frame of a planet or
+    /// moon. The log does not say which; the size tells.
+    pub at: [f64; 3],
 }
 
 /// Which sources fed a session.
@@ -197,6 +213,8 @@ pub enum EntryKind {
     Objective {
         change: ObjectiveChange,
         mission_id: Option<String>,
+        #[serde(default)]
+        objective_id: Option<String>,
         text: String,
     },
     /// A mission is over. Recorded once per mission, from the HUD
@@ -307,7 +325,10 @@ pub enum EntryKind {
         /// Where the route started, as the game names it for display
         /// (`Nyx Gateway`): shown as it is, never looked up.
         from: Option<String>,
-        /// The destination's internal name (`Orison_LOC`).
+        /// The destination's internal name (`Orison_LOC`, `pyro3`). A bare
+        /// entity id (all digits) when the log gave nothing else and never
+        /// said what it is: it means nothing off that server, so it is
+        /// never shown. [`Session::areas`] after the arrival may tell.
         to: String,
         /// The ship's class, when the log named one.
         vehicle: Option<String>,

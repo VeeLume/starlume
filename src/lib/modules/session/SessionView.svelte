@@ -17,20 +17,23 @@
   // the page never shows one of the game's internal names. Search, filter
   // and sort are in the URL (rule 7), as is the session (the page's);
   // expansion is page-local. The folding itself is `readSession` (model.ts, tested).
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import {
+    Button,
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
+    sampleRows,
     type FacetDef,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import type { Session } from "$lib/bindings";
   import GraphTip from "./GraphTip.svelte";
-  import { channelHue } from "$lib/channels";
+  import { channelTone } from "$lib/channels";
   import {
     loadNames,
     openSession,
@@ -67,6 +70,10 @@
     sort: { kind: "one", default: "", narrows: false },
   });
   const expanded = createExpansion("many");
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(8).map(
+    ({ key, title }): LogRow => ({ key, title, at: 0, kind: "other", meta: [], took: null, running: false, amount: null, facets: [], steps: [], facts: [], sources: [], search: [] }),
+  );
 
   const pastId = $derived(id ?? "");
   /** `undefined` = not read yet, `null` = none. */
@@ -246,7 +253,7 @@
           <span>{count(shown.shards.length, "shard")}</span>
         {/if}
         {#if shown.channel}
-          <span class="hue-chip" style:--hue={channelHue(shown.channel)}>{shown.channel}</span>
+          <Pill label={shown.channel} tone={channelTone(shown.channel)} />
         {/if}
       </span>
     {:else if shown === null}
@@ -257,19 +264,19 @@
         <span class="ss-note">{rereadNote}</span>
       {/if}
       {#if pastId && shown && shown.sources.log}
-        <button
-          class="btn subtle ss-reread"
+        <Button
+          variant="ghost"
           disabled={rereading}
           title="Read this session's Game.log again, with what this version of Starlume reads"
           onclick={() => reread(shown.id)}
         >
           {rereading ? "Reading Game.log…" : "Read Game.log again"}
-        </button>
+        </Button>
       {/if}
       {#if dev && pastId && shown && shown.timeline.length > 0}
-        <button class="btn subtle ss-reread" title="Play this session back as the live one, step by step (dev builds)" onclick={() => startReplay(shown.id)}>
+        <Button variant="ghost" title="Play this session back as the live one, step by step (dev builds)" onclick={() => startReplay(shown.id)}>
           Replay
-        </button>
+        </Button>
       {/if}
     </span>
   </header>
@@ -277,25 +284,31 @@
   {#if replay}
     <div class="ss-replay" role="group" aria-label="Replay">
       <span class="ss-replay-lab">Replay</span>
-      <button class="btn subtle" title="Back 10 (Shift+Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 10)}>«</button>
-      <button class="btn subtle" title="Back one (Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 1)}>‹</button>
+      <Button variant="ghost" size="icon" title="Back 10 (Shift+Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 10)}>«</Button>
+      <Button variant="ghost" size="icon" title="Back one (Left)" disabled={replay.step === 0} onclick={() => stepTo(replay.step - 1)}>‹</Button>
       <span class="ss-replay-at mono">{replay.step} of {replay.total}</span>
-      <button class="btn subtle" title="Forward one (Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 1)}>›</button>
-      <button class="btn subtle" title="Forward 10 (Shift+Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 10)}>»</button>
+      <Button variant="ghost" size="icon" title="Forward one (Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 1)}>›</Button>
+      <Button variant="ghost" size="icon" title="Forward 10 (Shift+Right)" disabled={replay.step >= replay.total} onclick={() => stepTo(replay.step + 10)}>»</Button>
       <span class="ss-replay-what">
         {#if replay.kind}{replay.kind.replaceAll("_", " ")}{#if replay.at != null}<span>at {clock(replay.at)}</span>{/if}{:else}before the first entry{/if}
       </span>
       {#if replayError}<span class="ss-note">{replayError}</span>{/if}
-      <button class="btn subtle ss-replay-stop" onclick={stopReplay}>Stop</button>
+      <Button variant="ghost" class="ml-auto" onclick={stopReplay}>Stop</Button>
     </div>
   {/if}
 
   <div class="ss-strip">
     <section class="ss-box" aria-label="Where">
-      <div class="ss-lab"><p class="label">Where</p></div>
+      <div class="ss-lab"><p class="card-title">Where</p></div>
       {#if st?.where}
-        {#if st.where.leftAt != null}
-          <!-- Left the last place; the log says where only at the next one. -->
+        {#if st.where.name === null}
+          <div class="ss-big">{st.where.system}</div>
+          <div class="ss-bottom">
+            <span class="ss-sm"><span>open space</span></span>
+            <span class="ss-sm f"><span>since {clock(st.where.arrivedAt)}</span></span>
+          </div>
+        {:else if st.where.leftAt != null}
+          <!-- Left the last place, for open space or for where no line says yet. -->
           <div class="ss-big">{st.where.system ?? "Under way"}</div>
           <div class="ss-bottom">
             <span class="ss-sm"><span>left {st.where.name}</span></span>
@@ -329,7 +342,7 @@
     </section>
 
     <section class="ss-box" aria-label="Ship">
-      <div class="ss-lab"><p class="label">Ship</p></div>
+      <div class="ss-lab"><p class="card-title">Ship</p></div>
       {#if st?.ship.aboard}
         <div class="ss-big">{st.ship.aboard.name}</div>
         <div class="ss-bottom">
@@ -366,7 +379,7 @@
 
     <section class="ss-box" aria-label="Mission">
       <div class="ss-lab">
-        <p class="label">Mission</p>
+        <p class="card-title">Mission</p>
         {#if st?.mission.running}
           {#if st.mission.running.objectiveNo > 0}
             <span class="ss-r">objective {st.mission.running.objectiveNo}</span>
@@ -408,9 +421,9 @@
 
     <section class="ss-box b-wallet" aria-label="Wallet">
       <div class="ss-lab">
-        <p class="label">Wallet</p>
+        <p class="card-title">Wallet</p>
         {#if walletNote}
-          <span class="ss-note" title={walletNote.title}>{walletNote.text}</span>
+          <span class="ss-note" data-tip={walletNote.title}>{walletNote.text}</span>
         {/if}
         {#if wallet?.opening}
           <span class="ss-r mono">net {signed(wallet.net)}</span>
@@ -468,7 +481,7 @@
   {/if}
 
   <Surface.Root {descriptor} {browse} class="min-h-0 flex-1">
-    <Surface.List {status}>
+    <Surface.List {status} sample={SAMPLE}>
       {#snippet headerLeading()}
         <div class="pills ss-pills" role="group" aria-label="Show">
           <button
@@ -633,7 +646,7 @@
   }
   .ss-replay-lab {
     font-weight: var(--weight-semibold);
-    color: var(--accent);
+    color: var(--primary-text);
     margin-right: 6px;
   }
   .ss-replay-at {
@@ -648,12 +661,6 @@
   }
   .ss-replay-what span {
     color: var(--text-dim);
-  }
-  .ss-replay-stop {
-    margin-left: auto;
-  }
-  .ss-reread {
-    font-size: var(--text-small);
   }
   .ss-note {
     font-size: var(--text-small);
@@ -678,8 +685,8 @@
     background: var(--text-faint);
   }
   .ss-mark.on i {
-    background: var(--good);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent);
+    background: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   }
   .ss-now {
     flex-wrap: wrap;
@@ -724,7 +731,7 @@
     gap: 8px;
     min-height: 18px;
   }
-  .ss-lab .label {
+  .ss-lab .card-title {
     flex: none;
     margin: 0;
   }
@@ -742,7 +749,7 @@
   .ss-note {
     min-width: 0;
     font-size: 0.72rem;
-    color: var(--warn);
+    color: var(--warning-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -809,7 +816,7 @@
   }
   a.ss-sm,
   .ss-wal a.unit {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .ss-wal {
     display: flex;
@@ -854,11 +861,11 @@
     vector-effect: non-scaling-stroke;
   }
   .ss-graph .area {
-    fill: color-mix(in srgb, var(--accent) 9%, transparent);
+    fill: color-mix(in srgb, var(--primary) 9%, transparent);
   }
   .ss-graph .step {
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+    stroke: color-mix(in srgb, var(--primary) 70%, transparent);
     stroke-width: 1.5;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
@@ -944,14 +951,14 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--good);
+    background: var(--success);
   }
   .ss-v {
     font-size: 0.84rem;
     color: var(--text);
   }
   .ss-v.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .ss-detail {
     display: flex;

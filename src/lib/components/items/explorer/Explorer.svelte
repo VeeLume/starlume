@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The explorer, three views over one tree: Items (containers browse by
+  // The explorer, one tree on three pages: Items (containers browse by
   // category), Ships (where every ship is; a ship opens on its loadout) and
   // Resources (every material below the place, by quality).
   //
@@ -33,6 +33,7 @@
     type Tree,
   } from "../model/tree";
   import type { ItemsBrowse } from "./browse";
+  import BarLead from "$lib/components/BarLead.svelte";
   import Browse from "./Browse.svelte";
   import ChipButton from "./ChipButton.svelte";
   import Detail from "./Detail.svelte";
@@ -47,10 +48,9 @@
   import ShipView from "./ShipView.svelte";
   import { fmtN, nodeIcon, type View } from "./ui";
 
-  let { tree, browse }: { tree: Tree; browse: ItemsBrowse } = $props();
+  let { tree, view, browse }: { tree: Tree; view: View; browse: ItemsBrowse } = $props();
 
   const v = $derived(browse.values);
-  const view = $derived<View>(v.view === "ships" || v.view === "res" ? v.view : "items");
   const shipsMode = $derived(view === "ships");
   const resMode = $derived(view === "res");
   const at = $derived<Node>(tree.byId.get(v.at) ?? tree.root);
@@ -145,11 +145,6 @@
     if (t?.closest("input, textarea, select")) return;
     if (sel) closeSheet();
   }
-  function setView(next: View) {
-    if (next === view) return;
-    const leaveGroup = next !== "ships" && ancestors(at).some((a) => a.type === "place" && a.level === "group");
-    browse.setMany({ view: next, sel: "", ...(leaveGroup ? { at: "" } : {}) });
-  }
 
   // ── The body ─────────────────────────────────────────────────────────────
   const viewNode = $derived(soleArea(at) ?? at);
@@ -217,9 +212,12 @@
         )?.nodes ?? [])
       : [],
   );
+  /** Everywhere counts the ships that are out or in no place, too: the page
+   *  lists them. */
+  const shipCount = $derived(at === tree.root ? shipGroups.reduce((n, g) => n + g.list.length, 0) : count(at));
   const summary = $derived(
     shipsMode
-      ? `${fmtN(count(at))} ${count(at) === 1 ? "ship" : "ships"}`
+      ? `${fmtN(shipCount)} ${shipCount === 1 ? "ship" : "ships"}`
       : resMode
         ? `${fmtN(count(at))} ${count(at) === 1 ? "material" : "materials"}`
         : `${fmtN(count(at))} ${count(at) === 1 ? "item" : "items"}`,
@@ -255,7 +253,7 @@
 <svelte:window {onkeydown} />
 
 <div class="explorer">
-  <div class="navrow">
+  <BarLead>
     <ScopeField
       {tree}
       {view}
@@ -282,7 +280,7 @@
     {#if !resMode}
       <ChipButton on={bricked} onclick={() => browse.set("bricked", bricked ? "" : "1")}>Show bricked</ChipButton>
     {/if}
-  </div>
+  </BarLead>
 
   <div class="title-row">
     <h2>{at.name}</h2>
@@ -373,7 +371,7 @@
     </section>
     {#if shown}
       <aside class="sheet" aria-label="Details">
-        <button type="button" class="close" title="Close (Esc)" aria-label="Close the details" onclick={closeSheet}>
+        <button type="button" class="close" data-tip="Close (Esc)" aria-label="Close the details" onclick={closeSheet}>
           <X size={16} />
         </button>
         <Detail node={shown} {tree} showBricked={bricked} {here} ongo={go} />
@@ -386,15 +384,9 @@
   .explorer {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
     flex: 1;
     min-height: 0;
-  }
-  .navrow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
   }
   .title-row {
     display: flex;
@@ -404,10 +396,6 @@
   }
   h2 {
     margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: var(--weight-bold);
-    line-height: 1.1;
     color: var(--text-strong);
   }
   .summary {
@@ -469,7 +457,7 @@
     padding: 2px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--primary-text);
     font: inherit;
     font-size: var(--text-small);
     cursor: pointer;

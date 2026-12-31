@@ -1,77 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { moveCard, resolveLayout, toPrefs, type CardSlot } from "./layout";
+import { toArrangement, toPrefs, type CardSlot } from "./layout";
 
-const card = (key: string, defaultVisible = true): CardSlot => ({ key, defaultVisible });
+const cards: CardSlot[] = [
+  { key: "shell:a", sizes: ["4x2", "2x2"] },
+  { key: "m:b", sizes: ["1x2", "2x2"] },
+  { key: "n:c", sizes: ["2x1"] },
+];
 
-describe("resolveLayout", () => {
-  it("uses registry order and default visibility without a saved layout", () => {
-    const placed = resolveLayout([card("shell:a"), card("m:b", false)], []);
-    expect(placed.map((c) => [c.key, c.visible])).toEqual([
-      ["shell:a", true],
-      ["m:b", false],
+describe("toArrangement", () => {
+  it("is the usual arrangement while nothing is saved", () => {
+    expect(toArrangement([], cards)).toBeNull();
+  });
+
+  it("gives a layout from before cards had sizes the usual ones", () => {
+    const saved = [
+      { id: "m:b", visible: false },
+      { id: "shell:a", visible: true, size: null },
+    ];
+    expect(toArrangement(saved, cards)).toEqual([
+      { key: "m:b", size: "1x2", hidden: true },
+      { key: "shell:a", size: "4x2" },
     ]);
   });
 
-  it("puts saved cards first, then unknown ones at their default", () => {
-    const placed = resolveLayout(
-      [card("shell:a"), card("m:b"), card("n:c")],
-      [
-        { id: "m:b", visible: false },
-        { id: "shell:a", visible: true },
-      ],
-    );
-    expect(placed.map((c) => [c.key, c.visible])).toEqual([
-      ["m:b", false],
-      ["shell:a", true],
-      ["n:c", true],
+  it("keeps a saved size, and replaces one the card no longer has", () => {
+    const saved = [
+      { id: "m:b", visible: true, size: "2x2" },
+      { id: "n:c", visible: true, size: "4x4" },
+    ];
+    expect(toArrangement(saved, cards)).toEqual([
+      { key: "m:b", size: "2x2" },
+      { key: "n:c", size: "2x1" },
     ]);
   });
 
-  it("skips saved ids that are not available, and duplicates", () => {
-    const placed = resolveLayout(
-      [card("shell:a")],
-      [
-        { id: "gone:x", visible: true },
-        { id: "shell:a", visible: false },
-        { id: "shell:a", visible: true },
-      ],
-    );
-    expect(placed.map((c) => [c.key, c.visible])).toEqual([["shell:a", false]]);
+  it("leaves out cards whose module is off", () => {
+    expect(toArrangement([{ id: "x:gone", visible: true }], cards)).toEqual([]);
   });
 });
 
 describe("toPrefs", () => {
-  it("keeps unavailable cards after the card they followed", () => {
-    const previous = [
-      { id: "shell:a", visible: true },
-      { id: "off:x", visible: false },
-      { id: "m:b", visible: true },
-    ];
-    const placed = resolveLayout([card("shell:a"), card("m:b")], previous);
-    // The user moves b above a while module "off" is disabled.
-    const moved = moveCard(placed, 1, -1);
-    expect(toPrefs(moved, previous)).toEqual([
-      { id: "m:b", visible: true },
-      { id: "shell:a", visible: true },
-      { id: "off:x", visible: false },
+  it("saves order, size and what is hidden", () => {
+    expect(
+      toPrefs(
+        [
+          { key: "m:b", size: "2x2" },
+          { key: "shell:a", size: "4x2", hidden: true },
+        ],
+        [],
+      ),
+    ).toEqual([
+      { id: "m:b", visible: true, size: "2x2" },
+      { id: "shell:a", visible: false, size: "4x2" },
     ]);
   });
 
-  it("keeps a leading unavailable card at the front", () => {
+  it("keeps a disabled module's card after the one it followed", () => {
     const previous = [
-      { id: "off:x", visible: true },
       { id: "shell:a", visible: true },
+      { id: "x:gone", visible: false, size: "1x1" },
+      { id: "m:b", visible: true },
     ];
-    const placed = resolveLayout([card("shell:a")], previous);
-    expect(toPrefs(placed, previous)).toEqual(previous);
+    const next = toPrefs(
+      [
+        { key: "m:b", size: "1x2" },
+        { key: "shell:a", size: "4x2" },
+      ],
+      previous,
+    );
+    expect(next.map((p) => p.id)).toEqual(["m:b", "shell:a", "x:gone"]);
+    expect(next[2]).toEqual({ id: "x:gone", visible: false, size: "1x1" });
   });
-});
 
-describe("moveCard", () => {
-  it("ignores moves past either end", () => {
-    const xs = ["a", "b"];
-    expect(moveCard(xs, 0, -1)).toBe(xs);
-    expect(moveCard(xs, 1, 1)).toBe(xs);
-    expect(moveCard(xs, 0, 1)).toEqual(["b", "a"]);
+  it("forgets everything when the usual arrangement is asked for", () => {
+    expect(toPrefs(null, [{ id: "x:gone", visible: false }])).toEqual([]);
   });
 });

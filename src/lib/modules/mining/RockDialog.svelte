@@ -1,7 +1,7 @@
 <script lang="ts">
   // The scan in the editor: mass and the composition rows. The draft is the
   // store's, so the calculator solves as you type.
-  import { Dialog } from "@veelume/ui";
+  import { Button, Dialog } from "@veelume/ui";
   import type { MiningCatalogView } from "$lib/bindings";
   import RockEditor from "./RockEditor.svelte";
 
@@ -11,7 +11,7 @@
 <Dialog {open} {onclose} title="Scan" class="max-w-lg!">
   <div class="body">
     <RockEditor {catalog} />
-    <div class="foot"><button class="btn primary" onclick={onclose}>Done</button></div>
+    <div class="foot"><Button onclick={onclose}>Done</Button></div>
   </div>
 </Dialog>
 

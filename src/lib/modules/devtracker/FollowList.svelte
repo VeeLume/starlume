@@ -57,7 +57,7 @@
     }}
   >
     <input class="input" placeholder="Spectrum handle" bind:value={handle} disabled={adding} />
-    <Button variant="outline" type="submit" disabled={adding || !handle.trim()}>
+    <Button variant="secondary" type="submit" disabled={adding || !handle.trim()}>
       <Plus size={14} /> Add
     </Button>
   </form>
@@ -110,7 +110,7 @@
             <td class="num mono">{a.kept}</td>
             <td class="actions">
               <Button variant="ghost" onclick={() => onview(a.id, a.nickname)}>Posts</Button>
-              <Button variant="outline" onclick={() => void follow(a.id, a.nickname)}>
+              <Button variant="secondary" onclick={() => void follow(a.id, a.nickname)}>
                 <Plus size={14} /> Follow
               </Button>
             </td>
@@ -150,12 +150,9 @@
     white-space: nowrap;
   }
   h3 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 20px 0 4px;
-    font-size: var(--text-small);
-    color: var(--text-faint);
-    font-family: var(--font-display);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
   }
   .foot {
     margin-top: 12px;

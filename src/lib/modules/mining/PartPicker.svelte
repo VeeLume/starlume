@@ -9,15 +9,11 @@
   // a click outside closes. A head's laser a blueprint makes can be tried as
   // crafted at a quality (one for every material): the solver gives it the
   // recipe's power, and Plans takes it from here.
-  import { Segmented } from "@veelume/ui";
-  import PlanPair from "$lib/components/PlanPair.svelte";
-  import { addCraftPlan, loadPlans, plansStore } from "$lib/state/plans.svelte";
-  import { settingsStore } from "$lib/state/settings.svelte";
-  import type { Snippet } from "svelte";
   import { X } from "lucide-svelte";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView } from "$lib/bindings";
   import { compareOnRock } from "$lib/state/mining.svelte";
   import CrackCell from "./CrackCell.svelte";
+  import CraftStrip from "./CraftStrip.svelte";
   import { FX_COLUMNS, familyOf, fxOf, helps, laserShort, signed } from "./format";
   import { withPart } from "./parts";
 
@@ -27,11 +23,9 @@
     target,
     lasers,
     build,
-    minus = null,
     onpick,
     oncraft,
     onclose,
-    views,
   }: {
     catalog: MiningCatalogView;
     channel: string;
@@ -41,15 +35,11 @@
     lasers: LaserInputView[];
     /** The whole setup on the rock for some heads (crew mates, gadget). */
     build: (lasers: LaserInputView[]) => LoadoutView;
-    /** Subtracted from every crack: a crew mate's options read as what they add. */
-    minus?: number | null;
     onpick: (next: LaserInputView[]) => void;
     /** The heads with the open laser's crafted mark changed; the picker
      *  stays open. Left out: the change goes through `onpick`. */
     oncraft?: (next: LaserInputView[]) => void;
     onclose: () => void;
-    /** A switch to another view of the same choice (Loadouts' sweep). */
-    views?: Snippet;
   } = $props();
 
   let q = $state("");
@@ -107,7 +97,7 @@
   const crackOf = (id: string | null) => {
     if (!cracks) return undefined;
     const v = cracks.get(id ?? "");
-    return v === undefined || v === null ? null : v - (minus ?? 0);
+    return v === undefined || v === null ? null : v;
   };
   const deltaOf = (id: string | null) => {
     const a = crackOf(id);
@@ -120,31 +110,9 @@
     onpick(withOption(id));
   }
 
-  // ── The head's laser as crafted ──
-  const fitted = $derived(isLaser && current ? (catalog.lasers.find((l) => l.id === current.laser) ?? null) : null);
-  const crafted = $derived(current?.quality ?? null);
-  /** The quality "Crafted" sets: the last one tried, the best to start. */
-  let tried = $state(1000);
-  $effect(() => {
-    if (crafted !== null) tried = crafted;
-  });
   function setCraft(quality: number | null) {
-    const next = lasers.map((l, i) => (i === head ? { ...l, quality } : l));
-    (oncraft ?? onpick)(next);
+    (oncraft ?? onpick)(lasers.map((l, i) => (i === head ? { ...l, quality } : l)));
   }
-  function setQuality(raw: string) {
-    const v = Math.round(Number(raw));
-    if (!Number.isFinite(v)) return;
-    tried = Math.min(Math.max(v, 0), 1000);
-    setCraft(tried);
-  }
-  const plansOn = $derived(settingsStore.current?.enabled_modules.includes("plans") ?? false);
-  $effect(() => {
-    if (plansOn && plansStore.plans === null) void loadPlans();
-  });
-  const planOf = $derived(fitted?.blueprint ? plansStore.craftOf(fitted.blueprint) : undefined);
-  const plan = (parked: boolean) =>
-    fitted?.blueprint ? addCraftPlan(fitted.blueprint, 1, crafted ?? tried, parked) : Promise.resolve(false);
 
   function outside(e: MouseEvent) {
     const t = e.target as HTMLElement;
@@ -167,42 +135,13 @@
     <!-- svelte-ignore a11y_autofocus -->
     <input class="input" bind:value={q} placeholder={isLaser ? "Find a laser" : "Find a module"} aria-label="Find" autofocus />
     <span class="grow"></span>
-    {@render views?.()}
     <button type="button" class="x" onclick={onclose} aria-label="Close"><X size={15} /></button>
   </div>
 
-  {#if fitted?.blueprint}
-    <!-- The same controls in both states, so nothing moves as it toggles. -->
-    <div class="craft">
-      <span class="clbl">{laserName}</span>
-      <Segmented
-        options={[
-          { value: "sold", label: "As sold" },
-          { value: "crafted", label: "Crafted" },
-        ]}
-        value={crafted === null ? "sold" : "crafted"}
-        onchange={(v) => setCraft(v === "sold" ? null : tried)}
-      />
-      <label class="cq" class:dim={crafted === null} title="The quality every material reaches; 500 is stock"
-        >Quality
-        <input
-          class="input"
-          type="number"
-          min="0"
-          max="1000"
-          step="50"
-          value={crafted ?? tried}
-          disabled={crafted === null}
-          onchange={(e) => setQuality(e.currentTarget.value)}
-        /></label
-      >
-      <span class="grow"></span>
-      <PlanPair plan={planOf} add={plan} what={crafted !== null ? `it, crafted at Q${crafted}` : ""} blocked={crafted !== null ? "" : "Mark it crafted to plan it"} />
-    </div>
-  {/if}
+  {#if isLaser}<CraftStrip {catalog} head={current} onchange={setCraft} />{/if}
 
   {#if isLaser}
-    <div class="row h lz"><span>Laser</span><span>power</span><span>range</span><span>resist.</span><span>instab.</span><span>window</span><span>{minus === null ? "crack here" : "adds"}</span></div>
+    <div class="row h lz"><span>Laser</span><span>power</span><span>range</span><span>resist.</span><span>instab.</span><span>window</span><span>crack here</span></div>
     {#each lasersBySize as g (g.size)}
       <div class="grp"><p class="label">Size {g.size}</p></div>
       <div class="fam">
@@ -213,17 +152,17 @@
             <span class="v">{Math.round(l.power).toLocaleString("en-US")}</span>
             <span class="v">{l.optimalRangeM !== null && l.maxRangeM !== null ? `${l.optimalRangeM.toFixed(0)}–${l.maxRangeM.toFixed(0)} m` : ""}</span>
             {@render cell("resistance", fx.resistance)}{@render cell("instability", fx.instability)}{@render cell("window", fx.window)}
-            <CrackCell value={crackOf(l.id)} delta={deltaOf(l.id)} adds={minus !== null} />
+            <CrackCell value={crackOf(l.id)} delta={deltaOf(l.id)} />
           </button>
         {/each}
       </div>
     {/each}
   {:else}
-    <div class="row h"><span>Module</span>{#each FX_COLUMNS as c (c.key)}<span>{c.label}</span>{/each}<span>{minus === null ? "crack here" : "adds"}</span></div>
+    <div class="row h"><span>Module</span>{#each FX_COLUMNS as c (c.key)}<span>{c.label}</span>{/each}<span>crack here</span></div>
     {#if !query}
       <button type="button" class="row" class:cur={currentId === null} onclick={() => pick(null)}>
         <span class="nm"><b class="faint">Empty slot</b></span>{#each FX_COLUMNS as c (c.key)}<span class="v z">·</span>{/each}
-        <CrackCell value={crackOf(null)} delta={deltaOf(null)} adds={minus !== null} />
+        <CrackCell value={crackOf(null)} delta={deltaOf(null)} />
       </button>
     {/if}
     {#each [["Passive", "always on", modules.passive], ["Active", "switched on while mining, uses × duration", modules.active]] as const as [label, sub, fams] (label)}
@@ -238,7 +177,7 @@
                   >{/if}</span
               >
               {#each FX_COLUMNS as c (c.key)}{@render cell(c.key, r.fx[c.key])}{/each}
-              <CrackCell value={crackOf(r.m.id)} delta={deltaOf(r.m.id)} adds={minus !== null} />
+              <CrackCell value={crackOf(r.m.id)} delta={deltaOf(r.m.id)} />
             </button>
           {/each}
         </div>
@@ -257,7 +196,7 @@
     padding: 12px 16px 14px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--border));
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg-sunk) 85%, transparent);
   }
   .ph {
@@ -266,34 +205,6 @@
     gap: 10px;
     flex-wrap: wrap;
     margin-bottom: 8px;
-  }
-  /* The head's laser as crafted: a quiet strip under the header. */
-  .craft {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    border-radius: var(--radius);
-    background: var(--accent-fill-faint);
-    font-size: var(--text-small);
-  }
-  .clbl {
-    color: var(--text-dim);
-  }
-  .cq {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-dim);
-  }
-  .cq.dim {
-    opacity: 0.5;
-  }
-  .cq .input {
-    width: 72px;
-    font-size: var(--text-small);
-    padding-block: 3px;
   }
   .ttl {
     font-weight: var(--weight-semibold);
@@ -347,12 +258,10 @@
     box-shadow: inset 0 0 0 1px var(--accent-border);
   }
   .row.h {
+    font: var(--font-caption);
     cursor: default;
     padding-block: 0 4px;
-    font-size: 0.64rem;
-    letter-spacing: 0.03em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row.h:hover {
     background: none;
@@ -377,16 +286,16 @@
     color: var(--text-faint);
   }
   .v {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .z {
     color: var(--text-faint);

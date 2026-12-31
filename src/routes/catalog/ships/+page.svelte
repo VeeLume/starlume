@@ -3,9 +3,10 @@
   // board "Item Catalog", 2026-12-22). A place to find parts no shop sells,
   // so the ships with the most of those lead. The game's data says a mission
   // can spawn a ship, never how likely.
-  import { Placeholder, Surface, createBrowseState, type Status } from "@veelume/ui";
+  import { Placeholder, Surface, createBrowseState, sampleRows, type Status } from "@veelume/ui";
   import ShipPane from "$lib/components/catalog/ShipPane.svelte";
   import ShipRow from "$lib/components/catalog/ShipRow.svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
   import WordField from "$lib/components/WordField.svelte";
   import { findShips, type Ship } from "$lib/catalog/ships";
   import { itemCatalog } from "$lib/state/itemCatalog.svelte";
@@ -28,6 +29,10 @@
 
   /** A ship as the kit's list knows its rows. */
   type ShipLine = Ship & { key: string; title: string };
+  /** What the list draws while its first rows are on their way. */
+  const SAMPLE = sampleRows(12).map(
+    ({ key, title }): ShipLine => ({ key, title, name: title, role: "nnnnnnnnnnnn", loadouts: 0, parts: [], unsold: [], missions: [], text: "" }),
+  );
   const descriptor = $derived({
     sources: () => shown.map((s): ShipLine => ({ ...s, key: s.name, title: s.name })),
     derive: (list: ShipLine[]) => list,
@@ -59,16 +64,16 @@
   <p class="nothing">Nothing matches.</p>
 {/snippet}
 
-<div class="fieldrow">
+<BarLead>
   <WordField words={[]} q={v.q} placeholder="Ship, part or mission" suggestions={[]} onq={(text) => browse.set("q", text)} onback={() => {}} />
-</div>
+</BarLead>
 
 <div class="work">
   <Surface.Supporting title="Ship" open={sheetOpen} onopen={(next) => (sheetOpen = next)} width={sheetWidth} onresize={(w) => (sheetWidth = w)}>
     {#snippet main()}
       <div class="listbox">
         <Surface.Root {descriptor} {browse} selected={opened?.name ?? null} class="min-h-0 flex-1">
-          <Surface.List {status} header={columns} empty={nothing}>
+          <Surface.List {status} sample={SAMPLE} header={columns} empty={nothing}>
             {#snippet row(s: ShipLine)}
               <ShipRow bind:width={rowWidth} ship={s} selected={s.name === opened?.name} onclick={() => pick(s)} />
             {/snippet}
@@ -87,9 +92,6 @@
 </div>
 
 <style>
-  .fieldrow {
-    display: flex;
-  }
   .work {
     flex: 1;
     min-height: 0;
@@ -112,12 +114,9 @@
     border-bottom: 1px solid var(--border);
   }
   .work :global(.ship-grid.cols) {
+    font: var(--font-caption);
     box-sizing: border-box;
     height: 30px;
-    font-family: var(--font-display);
-    font-size: 0.7rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     white-space: nowrap;
     color: var(--text-dim);
   }

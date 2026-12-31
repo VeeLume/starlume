@@ -8,8 +8,8 @@
 //      onboarding steps).
 // The `id` must match between the two halves.
 
-import type { Component } from "svelte";
-import type { NavIcon } from "@veelume/ui";
+import type { Component, Snippet } from "svelte";
+import type { DashboardCard, NavIcon, NavItem } from "@veelume/ui";
 
 /** Props every onboarding step component receives, a module's setup included. */
 export interface OnboardingStepProps {
@@ -54,6 +54,9 @@ export interface NavEntry {
   /** A count at the row's end (friends online); read reactively, so it may
    *  read a store. `null` = none. */
   badge?: () => number | null;
+  /** Its pages, listed under it in the sidebar while one is in it. The first
+   *  is the entry's own. */
+  pages?: NavItem[];
 }
 
 /** A section a module contributes to the Me page — the unified place for
@@ -72,25 +75,21 @@ export interface MeSection {
  *  glance and link to their feature page for the rest. A card reads stores
  *  only: Home never fetches and never starts polling (data-lifecycle rules
  *  1–2; the tray idle footprint). Loading its store's cache on mount is
- *  fine — that is a local read. */
+ *  fine: that is a local read.
+ *
+ *  The kit's `Dashboard` gives the card its place; the component draws all of
+ *  it, on the kit's `Card`, and hands itself over as the snippet `card`. What it
+ *  shows says what it is, so it has no title row, and a list's last line leads
+ *  to its page. */
 export interface HomeCard {
-  /** Unique within the owner (module, or the shell). */
+  /** Unique within the owner (module, or the shell). Stored with the
+   *  arrangement, so it never changes. */
   id: string;
-  /** Card heading; also the label in Home's customize mode. */
+  /** Its name while the cards are arranged. */
   title: string;
-  component: Component;
-  /** Shown until the user hides it. Default true. */
-  defaultVisible?: boolean;
-  /** Spans the full row of the card grid. */
-  wide?: boolean;
-  /** The feature page; the card header links there. */
-  href?: string;
-  /** Draws its own frame and heading (Game status's hero); Home adds only
-   *  the customize controls. */
-  frameless?: boolean;
-  /** A short count beside the heading ("29 new"); read reactively, so it
-   *  may read a store. `null` = none. */
-  badge?: () => string | null;
+  content: Snippet;
+  /** Columns by rows it reads well at, the usual one first. */
+  sizes: DashboardCard["sizes"];
 }
 
 /** Props of a module's per-install decoration on the Game status card. */

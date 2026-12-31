@@ -33,8 +33,8 @@ use std::collections::{HashMap, HashSet};
 use svc_log::{ContractChange, LogEvent, LogEventKind, MoneyChange, TradeSide};
 
 use crate::model::{
-    AreaVisit, AttachedItem, Entry, EntryKind, MAX_AREAS, MAX_TIMELINE, MissionOutcome,
-    RequestOutcome, Session, ShardStay, Source,
+    AreaVisit, AttachedItem, Entry, EntryKind, MAX_AREAS, MAX_MARKS, MAX_TIMELINE, Mark,
+    MissionOutcome, RequestOutcome, Session, ShardStay, Source,
 };
 use crate::time::{Millis, parse_ts, session_id};
 use crate::wallet::{Ledger, TERMINAL_REACH};
@@ -129,6 +129,7 @@ struct Trip {
     /// The `seq` of its `QuantumTravel` entry.
     seq: u32,
     set_at: Millis,
+    /// As the log gave it: what its route lines say again.
     to: String,
     vehicle: Option<String>,
 }
@@ -185,6 +186,9 @@ pub struct Reducer {
     last_jurisdiction: Option<String>,
     /// The quantum destination set last, until the drive arrives.
     trip: Option<Trip>,
+    /// The planets and moons of the shard one is on: entity id to internal
+    /// name. A shard's ids are its own, so joining one starts it anew.
+    bodies: HashMap<String, String>,
     /// What sits in each weapon and tool slot (port to item class), as the
     /// log last said: names the weapon an attachment goes on.
     held: HashMap<String, String>,
@@ -264,6 +268,11 @@ fn seated_in(session: &Session) -> Option<Vehicle> {
             _ => None,
         })
         .flatten()
+}
+
+/// Not in a hangar's or a wreck's own little zone, where a place says nothing.
+fn far_out([x, y, z]: [f64; 3]) -> bool {
+    (x * x + y * y + z * z).sqrt() > 100_000.0
 }
 
 fn finish(session: &mut Session, ended_at: Millis) -> Session {
@@ -426,6 +435,7 @@ impl Reducer {
         self.last_location = None;
         self.last_jurisdiction = None;
         self.trip = None;
+        self.bodies.clear();
         self.held.clear();
         self.attach_run = None;
         self.quit_at = None;
@@ -482,6 +492,7 @@ impl Reducer {
                 session.last_activity_at = session.last_activity_at.max(at);
             }
             E::ShardJoined { shard } => {
+                self.bodies.clear();
                 if let Some(stay) = session.shards.last_mut()
                     && stay.left_at.is_none()
                 {
@@ -597,8 +608,8 @@ impl Reducer {
             E::Objective {
                 change,
                 mission_id,
+                objective_id,
                 text,
-                ..
             } => {
                 log(
                     session,
@@ -606,6 +617,7 @@ impl Reducer {
                     EntryKind::Objective {
                         change: *change,
                         mission_id: mission_id.clone(),
+                        objective_id: objective_id.clone(),
                         text: text.clone(),
                     },
                 );
@@ -613,13 +625,30 @@ impl Reducer {
             // The server's objective pushes repeat the HUD's and add the
             // hidden ones: too many for a timeline.
             E::ObjectiveUpserted { .. } => return false,
+            // For the map, which knows how far places are.
+            E::QuantumFuelEstimated { .. } => return false,
             E::MissionMarkerCreated {
                 mission_id,
                 contract,
+                objective_id,
+                position,
                 ..
             } => {
                 self.mission(mission_id).contract = Some(contract.clone());
-                return false;
+                let Some(at) = position.filter(|p| far_out(*p)) else {
+                    return false;
+                };
+                let mark = Mark {
+                    mission_id: mission_id.clone(),
+                    objective_id: objective_id.clone(),
+                    at,
+                };
+                if session.marks.contains(&mark) {
+                    return false;
+                }
+                session.marks.push(mark);
+                let over = session.marks.len().saturating_sub(MAX_MARKS);
+                session.marks.drain(..over);
             }
             // You left: the mission is over for you, abandoned. A party
             // member leaving a shared mission is not your end.
@@ -738,6 +767,10 @@ impl Reducer {
                     _ => return false,
                 }
             }
+            E::BodyLoaded { entity, body } => {
+                self.bodies.insert(entity.clone(), body.clone());
+                return false;
+            }
             E::QuantumTargetSelected {
                 vehicle_class,
                 destination,
@@ -749,12 +782,13 @@ impl Reducer {
                 {
                     session.timeline.remove(pos);
                 }
+                let to = self.bodies.get(destination).unwrap_or(destination);
                 let seq = log(
                     session,
                     false,
                     EntryKind::QuantumTravel {
                         from: None,
-                        to: destination.clone(),
+                        to: to.clone(),
                         vehicle: vehicle_class.clone(),
                         arrived_at: None,
                     },
@@ -1051,6 +1085,9 @@ impl Reducer {
         outcome: MissionOutcome,
         locale: bool,
     ) -> bool {
+        session
+            .marks
+            .retain(|m| Some(m.mission_id.as_str()) != mission_id);
         let known = mission_id.and_then(|id| self.missions.get(id));
         if let Some(seq) = known.and_then(|m| m.ended) {
             let Some(entry) = session.timeline.iter_mut().rev().find(|e| e.seq == seq) else {
@@ -1518,6 +1555,7 @@ mod tests {
                 &EntryKind::Objective {
                     change: ObjectiveChange::New,
                     mission_id: Some(MISSION.into()),
+                    objective_id: Some("obj-1".into()),
                     text: "Collect the package".into(),
                 },
                 &EntryKind::MissionEnded {
@@ -1839,6 +1877,39 @@ mod tests {
     }
 
     #[test]
+    fn where_an_objective_is_lasts_as_long_as_its_mission() {
+        let mark = |mission: &str, at: [f64; 3]| {
+            ev(
+                "2026-11-13T16:30:05.000Z",
+                LogEventKind::MissionMarkerCreated {
+                    mission_id: mission.into(),
+                    generator: "Covalex_Delivery".into(),
+                    contract: "Covalex_LocalDelivery_Small".into(),
+                    contract_definition_id: "9f8e7d6c-0000-4111-8222-333344445555".into(),
+                    objective_id: "obj-1".into(),
+                    position: Some(at),
+                },
+            )
+        };
+        let mut events = header();
+        events.extend([
+            mark(MISSION, [295_000.0, 0.0, 0.0]),
+            // The game says it again, and once inside a hangar.
+            mark(MISSION, [295_000.0, 0.0, 0.0]),
+            mark(MISSION, [40.0, 0.0, 2.0]),
+            mark("another", [0.0, 1.9e10, 0.0]),
+        ]);
+        let marks = |events: &[LogEvent]| -> Vec<f64> {
+            let r = started(events, false);
+            let s = r.current().unwrap();
+            s.marks.iter().map(|m| m.at[0] + m.at[1]).collect()
+        };
+        assert_eq!(marks(&events), [295_000.0, 1.9e10]);
+        events.push(engine_end("2026-11-13T16:45:00.000Z", "Complete"));
+        assert_eq!(marks(&events), [1.9e10]);
+    }
+
+    #[test]
     fn a_mission_ends_without_english_hud_text() {
         // A translated game: only engine lines fire.
         let mut events = header();
@@ -1851,6 +1922,7 @@ mod tests {
                     contract: "Covalex_LocalDelivery_Small".into(),
                     contract_definition_id: "9f8e7d6c-0000-4111-8222-333344445555".into(),
                     objective_id: "obj-1".into(),
+                    position: None,
                 },
             ),
             engine_end("2026-11-13T16:45:00.000Z", "Abandon"),
@@ -2736,6 +2808,59 @@ mod tests {
         assert!(
             !r.log_events(&[arrived("2026-11-13T16:24:31.000Z")], false)
                 .changed
+        );
+    }
+
+    fn body(ts: &str, entity: &str, body: &str) -> LogEvent {
+        ev(
+            ts,
+            LogEventKind::BodyLoaded {
+                entity: entity.into(),
+                body: body.into(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_destination_id_is_named_by_the_body_the_log_loaded_as_it() {
+        let mut events = header();
+        events.extend([
+            joined("2026-11-13T16:13:05.561Z", "pub_euw1b_13165946_100"),
+            body(
+                "2026-11-13T16:14:00.000Z",
+                "930000000003",
+                "OOC_Vega_3b_Brell",
+            ),
+            target("2026-11-13T16:20:00.000Z", "930000000003"),
+            route("2026-11-13T16:20:00.001Z", "Tarn Gateway", "930000000003"),
+            arrived("2026-11-13T16:24:30.000Z"),
+            // No line says what this one is: it stays the id.
+            target("2026-11-13T16:30:00.000Z", "930000000009"),
+        ]);
+        let mut r = started(&events, false);
+        assert_eq!(
+            kinds(r.current().unwrap())[1..],
+            [
+                &trip(
+                    Some("Tarn Gateway"),
+                    "OOC_Vega_3b_Brell",
+                    Some("2026-11-13T16:24:30.000Z")
+                ),
+                &trip(None, "930000000009", None),
+            ]
+        );
+        // Another shard has its own ids: the old ones say nothing there.
+        r.log_events(
+            &[
+                arrived("2026-11-13T16:31:00.000Z"),
+                joined("2026-11-13T17:00:00.000Z", "pub_euw1b_13165946_200"),
+                target("2026-11-13T17:05:00.000Z", "930000000003"),
+            ],
+            false,
+        );
+        assert_eq!(
+            r.current().unwrap().timeline.last().unwrap().kind,
+            trip(None, "930000000003", None)
         );
     }
 

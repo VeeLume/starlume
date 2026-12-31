@@ -4,7 +4,7 @@ import { EXAMPLE, needsOf } from "./needs";
 describe("the thirst and hunger chips", () => {
   it("says how full a drink made, and when the other turns red", () => {
     const [thirst, hunger] = needsOf(EXAMPLE);
-    expect(thirst).toMatchObject({ figure: "69 %", tone: "calm", was: 31, came: 38 });
+    expect(thirst).toMatchObject({ figure: "69%", tone: "calm", was: 31, came: 38 });
     expect(hunger).toMatchObject({ figure: "30 min", tone: "low", was: 38, came: 0 });
   });
 

@@ -108,13 +108,9 @@
     gap: 10px;
   }
   h4 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 0;
-    font-family: var(--font-display);
-    font-size: 0.74rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: color-mix(in srgb, var(--hue-sky) 60%, var(--text-strong));
   }
   table {
     width: 100%;
@@ -150,7 +146,7 @@
     color: var(--text-faint);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .pick {
     display: flex;

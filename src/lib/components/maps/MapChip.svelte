@@ -40,7 +40,7 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .chip:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .chip.on {

@@ -25,7 +25,7 @@
   class="quote"
   class:open
   class:mention={quote.kind === "mention"}
-  title={open ? "Collapse" : "Show all"}
+  data-tip={open ? "Collapse" : "Show all"}
   onclick={() => (open = !open)}
 >
   <span class="who">

@@ -86,7 +86,7 @@
           <span class="fh"><span>Ship</span><span>Role</span><span>Crew</span><span>Cargo</span></span>
           {#each found as s (s.guid)}
             <button type="button" class="hull row" class:sel={s.guid === value} onclick={() => pick(s.guid)}>
-              <span>{s.name}</span><small>{s.role ?? ""}</small><b title={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "—"}</b>
+              <span>{s.name}</span><small>{s.role ?? ""}</small><b data-tip={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "—"}</b>
             </button>
           {:else}
             <p class="none">No ship matches.</p>
@@ -127,7 +127,8 @@
     align-items: center;
     gap: 8px;
     min-width: 280px;
-    padding: 7px 12px;
+    height: var(--control);
+    padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-raised);
@@ -186,7 +187,7 @@
     display: grid;
     grid-template-columns: 250px 470px;
     gap: 6px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .makers,
   .hulls,
@@ -203,7 +204,7 @@
   }
   .flat {
     width: 726px;
-    height: min(820px, calc(100vh - 220px));
+    height: min(820px, calc(100vh - var(--window-bar) - 180px));
   }
   .fh,
   .hull.row {
@@ -255,7 +256,7 @@
   }
   .hull.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .hull.pic {
     justify-content: flex-start;

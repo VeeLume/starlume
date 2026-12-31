@@ -12,18 +12,22 @@
   // qualities that material comes in ($lib/quality). `?tab=` and `?plan=`
   // open a tab on a plan: Plan and Bookmark elsewhere link here.
   // Which plan is in view and which session choice is open are page-local.
+  import { ago, sentence } from "$lib/text";
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { Button, ConfirmDialog, Dialog, Picker } from "@veelume/ui";
+  import { Figure, Figures, Tag, Button, ConfirmDialog, Dialog, Picker } from "@veelume/ui";
   import { ArrowRight, ArrowUpRight, Bookmark, GripVertical, Pencil, Plus, Target, Trash2 } from "lucide-svelte";
   import type { BlueprintRowView, PartChoice, PartSource, PlanBoard, PlanCraft, PlanSlot, RepFilter, StepKind, TrackKind } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
-  import { KIND_TEXT, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
+  import { KIND_TEXT, KIND_TONE, TRACKS, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
+  import { whenAsked } from "$lib/search/open.svelte";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { loadMarks } from "$lib/state/crafting.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -66,6 +70,12 @@
   /** A link's plan (`?plan=` on the Active tab) opens as the focus. */
   const linked = asked !== "bookmarks" && asked !== "done" ? page.url.searchParams.get("plan") : null;
   let focus = $state<Focus | null>(linked ? { kind: "plan", plan: linked } : null);
+  whenAsked((address) => {
+    const [to, plan] = [address.get("tab"), address.get("plan")];
+    tab = to === "bookmarks" || to === "done" ? to : "active";
+    picked = plan;
+    if (plan && tab === "active") focus = { kind: "plan", plan };
+  });
   let adding = $state(false);
   /** The project a craft is being picked for. */
   let addingTo = $state<PlanBoard | null>(null);
@@ -345,14 +355,14 @@
   );
 
   const PLAN_LOOK: Record<PlanBoard["kind"], { shape: GlyphShape; chip: string }> = {
-    loadout: { shape: "ship", chip: "LOADOUT" },
-    craft: { shape: "craft", chip: "CRAFT" },
-    project: { shape: "blueprint", chip: "PROJECT" },
-    rank: { shape: "mission", chip: "RANK" },
-    mission: { shape: "mission", chip: "MISSION" },
-    blueprint: { shape: "blueprint", chip: "BLUEPRINT" },
-    item: { shape: "crate", chip: "ITEM" },
-    unknown: { shape: "blueprint", chip: "PLAN" },
+    loadout: { shape: "ship", chip: "Loadout" },
+    craft: { shape: "craft", chip: "Craft" },
+    project: { shape: "blueprint", chip: "Project" },
+    rank: { shape: "mission", chip: "Rank" },
+    mission: { shape: "mission", chip: "Mission" },
+    blueprint: { shape: "blueprint", chip: "Blueprint" },
+    item: { shape: "crate", chip: "Item" },
+    unknown: { shape: "blueprint", chip: "Plan" },
   };
   const STEP_SHAPE: Record<StepKind, GlyphShape> = {
     fit: "crate",
@@ -409,7 +419,7 @@
     if (target?.ship && target.loadout) {
       openShip(target.ship);
       shipsUi.wanted = { ship: target.ship, id: target.loadout };
-      void goto("/ships?tab=build");
+      void goto("/ships/build");
     } else if (target?.family) {
       void goto(`/crafting?sel=${encodeURIComponent(target.family)}`);
     }
@@ -489,7 +499,7 @@
     <button
       type="button"
       class="grip"
-      title="Drag the row to reorder it, or use the arrow keys here"
+      data-tip="Drag the row to reorder it, or use the arrow keys here"
       aria-label="Move {p.name}: arrow up or down"
       onkeydown={(e) => {
         if (e.key === "ArrowUp" && n > 0) {
@@ -575,8 +585,8 @@
               onblur={(e) => rename(d, e.currentTarget.value)}
             />
           {:else}
-            <h2 class="band-name" title={d.name}>{d.name}</h2>
-            <button type="button" class="tool pen" title="Rename it" aria-label="Rename this plan" onclick={() => (renaming = true)}
+            <h2 class="band-name" data-tip={d.name}>{d.name}</h2>
+            <button type="button" class="tool pen" data-tip="Rename it" aria-label="Rename this plan" onclick={() => (renaming = true)}
               ><Pencil size={14} /></button
             >
           {/if}
@@ -588,21 +598,21 @@
           <button
             type="button"
             class="tool"
-            title={d.parked ? "Plan it: it reserves materials and parts again" : "Move it to your bookmarks: it reserves nothing"}
+            data-tip={d.parked ? "Plan it: it reserves materials and parts again" : "Move it to your bookmarks: it reserves nothing"}
             aria-label={d.parked ? "Plan it" : "Move to bookmarks"}
             onclick={() => void parkPlan(d.id, !d.parked)}
             >{#if d.parked}<Target size={15} />{:else}<Bookmark size={15} />{/if}</button
           >
         {/if}
         {#if (target?.ship && on("ships")) || (target?.family && on("crafting"))}
-          <button type="button" class="tool" title={target.ship ? "Open the ship" : "Open the recipe"} aria-label={target.ship ? "Open the ship" : "Open the recipe"} onclick={open}
+          <button type="button" class="tool" data-tip={target.ship ? "Open the ship" : "Open the recipe"} aria-label={target.ship ? "Open the ship" : "Open the recipe"} onclick={open}
             ><ArrowUpRight size={15} /></button
           >
         {/if}
         {#if itemLink}
-          <a class="tool" title="Open the item" aria-label="Open the item" href={itemLink}><ArrowUpRight size={15} /></a>
+          <a class="tool" data-tip="Open the item" aria-label="Open the item" href={itemLink}><ArrowUpRight size={15} /></a>
         {/if}
-        <button type="button" class="tool bad" title="Remove the plan" aria-label="Remove the plan" onclick={() => (removing = d)}><Trash2 size={15} /></button>
+        <button type="button" class="tool bad" data-tip="Remove the plan" aria-label="Remove the plan" onclick={() => (removing = d)}><Trash2 size={15} /></button>
       </div>
     </div>
     <div class="band-meta">
@@ -619,7 +629,7 @@
         value={d.notes}
         placeholder="Add a note"
         aria-label="Notes"
-        title="Your own words about this plan"
+        data-tip="Your own words about this plan"
         onchange={(e) => void setPlanNotes(d.id, e.currentTarget.value)}
       ></textarea>
     </div>
@@ -646,7 +656,7 @@
         <div class="band-sec">
           <span class="band-lab">Crafts in this project</span>
           <span class="grow"></span>
-          <Button variant="outline" onclick={() => (addingTo = d)}><Plus size={14} /> Add a craft</Button>
+          <Button variant="secondary" onclick={() => (addingTo = d)}><Plus size={14} /> Add a craft</Button>
         </div>
       {/if}
       {#each d.crafts as c (c.blueprint)}
@@ -675,9 +685,9 @@
           <div class="slots">
             {#each c.slots as s, i (i)}
               {@const choice = slotChoice(s)}
-              <div class="slot" title={s.moves.length ? `Moves ${s.moves.join(", ")}` : "Moves no stat"}>
+              <div class="slot" data-tip={s.moves.length ? `Moves ${s.moves.join(", ")}` : "Moves no stat"}>
                 <span class="slot-mat"
-                  ><i class:held={s.held} title={s.held ? "Your stock covers it" : "Not covered by your stock"}></i>{s.material}<span
+                  ><i class:held={s.held} data-tip={s.held ? "Your stock covers it" : "Not covered by your stock"} role="img" aria-label={s.held ? "Your stock covers it" : "Not covered by your stock"}></i>{s.material}<span
                     class="dim mono">{slotAmount(s)}</span
                   ></span
                 >
@@ -691,29 +701,33 @@
   </section>
 {/snippet}
 
-<div class="plans">
-  <!-- Active and Done are the page's views: the tab row Ships uses (a
-       Segmented is an input, not navigation; Valerie, 2026-11-17). -->
-  <header class="tabs" role="tablist" aria-label="Plans">
+<!-- Active and Done are the page's views, so tabs: a Segmented is an input, not
+     navigation (Valerie, 2026-11-17). -->
+{#snippet views()}
+  <div class="tabs" role="tablist" aria-label="Plans">
     {#each TABS as [id, label] (id)}
       <button type="button" role="tab" class="tab" class:active={tab === id} aria-selected={tab === id} onclick={() => (tab = id)}
         >{label}{#if board}<span class="n">{counts[id]}</span>{/if}</button
       >
     {/each}
-    <span class="grow"></span>
+  </div>
+{/snippet}
+
+<div class="plans">
+  <PageBar title="Plans" start={views}>
     {#if board}
       {#if board.inventoryAt != null}
-        <span class="dim small side">Read from the game {ago(board.inventoryAt, now)}</span>
+        <span class="dim small">Read from the game {ago(board.inventoryAt, now)}</span>
       {:else}
         {#if on("items")}
-          <a class="dim small side" href="/items">Your inventory was never read, so nothing you hold is counted</a>
+          <a class="dim small" href="/items">Your inventory was never read, so nothing you hold is counted</a>
         {:else}
-          <span class="dim small side">Your inventory was never read, so nothing you hold is counted</span>
+          <span class="dim small">Your inventory was never read, so nothing you hold is counted</span>
         {/if}
       {/if}
     {/if}
-    <span class="side"><Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button></span>
-  </header>
+    <Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button>
+  </PageBar>
 
   {#if board && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
 
@@ -729,8 +743,8 @@
         </p>
         <div class="empty-actions">
           <Button onclick={() => (adding = true)}><Plus size={15} /> New plan</Button>
-          {#if on("ships")}<Button variant="outline" href="/ships">Save a loadout on Ships</Button>{/if}
-          {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+          {#if on("ships")}<Button variant="secondary" href="/ships">Save a loadout on Ships</Button>{/if}
+          {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
         </div>
       </section>
     {:else}
@@ -744,7 +758,7 @@
           <NowCard
             size="wide"
             hue={shownFocus.kind === "plan" ? "var(--hue-rose)" : FOCUS_HUE[shownFocus.track]}
-            chip="NEXT SESSION"
+            chip="Next session"
             version={view.card.distance}
             name={view.card.what}
             date={board.from ? `from ${board.from}` : "last place not known"}
@@ -777,19 +791,19 @@
                       class:on
                       style:--hue="var(--hue-rose)"
                       aria-checked={on}
-                      title={p.name}
+                      data-tip={p.name}
                       onclick={() => pickPlan(p.id)}>{short(p.id)}</button
                     >
                   {/each}
                 </div>
               </div>
             {/snippet}
-            <div class="stat-tiles focus-tiles">
+            <Figures class="max-w-170">
               {#each view.card.tiles as t (t.label)}
-                <div class="stat-tile"><b>{t.value}</b><span>{t.label}</span></div>
+                <Figure label={sentence(t.label)} value={String(t.value)} />
               {/each}
-            </div>
-            <p class="route-line" title={view.card.route}>{view.card.route}</p>
+            </Figures>
+            <p class="route-line" data-tip={view.card.route}>{view.card.route}</p>
           </NowCard>
           </div>
 
@@ -822,7 +836,7 @@
                     <span class="text">
                       <span class="step-title">{s.title}</span>
                       <span class="step-sub">
-                        <span class="hue-chip" class:wait={s.blocked}>{s.blocked ? "waits" : KIND_TEXT[s.kind]}</span>
+                        <Pill label={s.blocked ? "waits" : KIND_TEXT[s.kind]} tone={s.blocked ? "destructive" : KIND_TONE[s.kind]} />
                         <span>{s.detail}</span>
                         {#if s.kind === "earn" && s.id.startsWith("earn:") && on("contracts")}
                           <!-- The step's id carries the blueprint; Contracts scopes its catalog to it.
@@ -842,7 +856,7 @@
                           <a class="earn-lk" href="/contracts?q={encodeURIComponent(s.mission.title)}&open={encodeURIComponent(s.mission.id)}">Mission</a>
                         {/if}
                         {#if shownFocus.kind === "plan" ? other : s.plans.length > 1}
-                          {#each s.plans as p (p)}<span class="tag" title={names.get(p) ?? p}>{short(p)}</span>{/each}
+                          {#each s.plans as p (p)}<span data-tip={names.get(p) ?? p}><Tag label={short(p)} /></span>{/each}
                         {/if}
                       </span>
                     </span>
@@ -924,9 +938,9 @@
               {#each board.parts as c (c.item)}
                 <div class="part">
                   <span class="part-text"
-                    ><span class="part-name" title={c.name}>{c.count > 1 ? `${c.count} × ${c.name}` : c.name}</span><span
+                    ><span class="part-name" data-tip={c.name}>{c.count > 1 ? `${c.count} × ${c.name}` : c.name}</span><span
                       class="part-plans"
-                      title={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).filter((n) => n !== c.name).join(", ")}</span
+                      data-tip={c.plans.map((p) => names.get(p) ?? p).join(", ")}>{c.plans.map(short).filter((n) => n !== c.name).join(", ")}</span
                     ></span
                   >
                   <span class="src" role="radiogroup" aria-label="{c.name} from">
@@ -939,7 +953,7 @@
                         class:on={c.chosen === id}
                         aria-checked={c.chosen === id}
                         disabled={!has}
-                        title={c.mission && c.chosen === id ? "Take it from the mission again" : undefined}
+                        data-tip={c.mission && c.chosen === id ? "Take it from the mission again" : undefined}
                         onclick={() => void setPartSource(c.item, c.mission && c.chosen === id ? null : id)}>{short}</button
                       >
                     {/each}
@@ -956,7 +970,7 @@
               <p class="dim none">No open plan needs materials.</p>
             {/if}
             {#each board.ledger as m, i (`${m.material}:${m.minQuality}:${m.bulk}`)}
-              <div class="mat" title={m.plans.map((p) => names.get(p) ?? p).join("\n")}>
+              <div class="mat" data-tip={m.plans.map((p) => names.get(p) ?? p).join("\n")}>
                 <span class="mat-name"><span>{m.material}</span><span class="dim mono">{m.minQuality > 1 ? `Q${m.minQuality}+` : "any quality"}</span></span>
                 <span class="need"><i class="wanted" style:width="{bars[i].need}%"></i><i class="held" style:width="{bars[i].held}%"></i></span>
                 <span class="mat-figure mono"><span class={bars[i].state}>{amount(m, m.held)}</span><span class="unit">/ {amount(m, m.need)} {m.bulk ? "SCU" : "pcs"}</span></span>
@@ -989,10 +1003,10 @@
       </p>
     {/if}
     <div class="new-foot">
-      <Button variant="outline" onclick={() => void newProject()}>New project</Button>
+      <Button variant="secondary" onclick={() => void newProject()}>New project</Button>
       <span class="grow"></span>
-      {#if on("ships")}<Button variant="outline" href="/ships">Save a loadout on Ships</Button>{/if}
-      {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+      {#if on("ships")}<Button variant="secondary" href="/ships">Save a loadout on Ships</Button>{/if}
+      {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
     </div>
   </div>
 </Dialog>
@@ -1015,7 +1029,7 @@
       </p>
     {/if}
     <div class="new-foot">
-      {#if on("crafting")}<Button variant="outline" href="/crafting">Pick a recipe on Crafting</Button>{/if}
+      {#if on("crafting")}<Button variant="secondary" href="/crafting">Pick a recipe on Crafting</Button>{/if}
     </div>
   </div>
 </Dialog>
@@ -1034,7 +1048,8 @@
   .plans {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    --page-gap: 14px;
+    gap: var(--page-gap);
   }
   .bar {
     display: flex;
@@ -1118,9 +1133,6 @@
     opacity: 0.9;
   }
 
-  .stat-tiles {
-    max-width: 680px;
-  }
   .craft {
     display: flex;
     flex-direction: column;
@@ -1163,11 +1175,8 @@
     min-width: 0;
   }
   .slot-name {
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .slot-mat {
     display: flex;
@@ -1181,22 +1190,15 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--bad);
+    background: var(--destructive);
     transform: translateY(-1px);
   }
   .slot-mat i.held {
-    background: var(--good);
+    background: var(--success);
   }
   .slot-mat .mono {
     font-size: var(--text-small);
     font-weight: 400;
-  }
-
-  /* The tab row's other pieces sit on its middle, like the ship picker on
-   * Ships'. */
-  .tabs .side {
-    align-self: center;
-    margin: 0 0 6px 10px;
   }
 
   /* The session card keeps its height whatever the focus: the tiles and
@@ -1237,7 +1239,7 @@
     color: var(--text);
   }
   .opt:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .opt.on {
@@ -1393,16 +1395,12 @@
     container-type: inline-size;
   }
   .sec-h {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 8px 0 10px;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: var(--label-tracking);
-    color: var(--text-faint);
   }
   .none {
     margin: 0;
@@ -1431,7 +1429,7 @@
     min-width: 0;
   }
   .earn-lk {
-    color: var(--accent);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .earn-lk:hover {
@@ -1450,9 +1448,6 @@
     margin-top: 3px;
     font-size: var(--text-small);
     color: var(--text-faint);
-  }
-  .hue-chip.wait {
-    --hue: var(--bad);
   }
   .pright {
     display: flex;
@@ -1474,7 +1469,7 @@
 
   .sheet {
     position: sticky;
-    top: 16px;
+    top: calc(var(--bar) + 8px);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -1541,7 +1536,7 @@
     color: var(--text);
   }
   .grip:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   [data-list] {
     touch-action: pan-x;
@@ -1565,8 +1560,6 @@
   .wide-list .sub {
     margin-left: 10px;
     font-family: var(--font-sans);
-    text-transform: none;
-    letter-spacing: 0;
   }
   .wide-row {
     display: grid;
@@ -1693,7 +1686,7 @@
     text-overflow: ellipsis;
   }
   .plan-note.waits {
-    color: var(--warn);
+    color: var(--warning-text);
   }
 
   .mat {
@@ -1739,13 +1732,13 @@
     white-space: nowrap;
   }
   .mat-figure .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .mat-figure .warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .mat-figure .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .unit {
     margin-left: 4px;
@@ -1825,10 +1818,7 @@
     min-width: 0;
   }
   .kick {
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
+    font: var(--font-caption);
     color: color-mix(in srgb, var(--hue) 80%, var(--text));
   }
   /* The name: a heading, and the app's field in the same 34 px box while
@@ -1907,10 +1897,10 @@
     background: color-mix(in srgb, var(--text) 8%, transparent);
   }
   .tool.bad:hover {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .tool:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .band-meta {
     display: flex;
@@ -1932,7 +1922,7 @@
     color: color-mix(in srgb, var(--hue) 80%, var(--text));
   }
   .next.waits {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .note-row {
     display: flex;
@@ -1988,11 +1978,8 @@
     min-height: 28px;
   }
   .band-lab {
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .count {
     display: inline-flex;
@@ -2058,10 +2045,10 @@
   .side-tab.active {
     color: var(--text-strong);
     font-weight: var(--weight-semibold);
-    border-bottom-color: var(--accent);
+    border-bottom-color: var(--primary);
   }
   .side-tab:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .side-tab .n {
     font-family: var(--font-mono);

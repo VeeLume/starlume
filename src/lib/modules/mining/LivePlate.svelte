@@ -1,140 +1,112 @@
 <script lang="ts">
-  // The mining layer's live plate (decision 01a21715): what to do now, and
-  // the parts the player picked (plates.ts): the charge, the steps as a thin
-  // bar with the charge on it, what changes next. Sized in px of a
-  // 2560x1440 screen times --s, which the host sets.
-  import { type LivePlateData, nextChange } from "./plates";
+  // The laser over the game, under its LASER readout: what to set it to now,
+  // the charge, the steps as a thin bar and what comes next. Sizes as in
+  // $lib/overlay/glass.css.
+  import { type LivePlateData, nextChange, settingWord } from "./plates";
 
   let { data }: { data: LivePlateData } = $props();
 
   const pct = (v: number) => Math.round(v * 100);
   const next = $derived(data.charge === null ? null : nextChange(data.rows, data.over, data.charge));
+  const tone = $derived({ up: "", good: "ov-green", warn: "ov-red" }[data.todo.hue]);
 </script>
 
-<div class="now">
-  <span class="do h-{data.todo.hue}">
-    {#if data.todo.dir === "up"}<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M9 0 18 14H0z" /></svg>{/if}
-    {data.todo.value}
-    {#if data.todo.dir === "down"}<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M9 14 0 0h18z" /></svg>{/if}
-    {#if data.todo.word}<small>{data.todo.word}</small>{/if}
-  </span>
-  {#if data.show.charge}
-    <span class="charge"><b>{data.charge === null ? "–" : pct(data.charge)}</b><span>charge</span></span>
-  {/if}
-</div>
-{#if data.show.bar && !data.lost}
-  <div class="bar">
-    {#each data.rows as r (r.from)}
-      <i class="t-{r.tone}" style:left="{r.from * 100}%" style:width="{(r.to - r.from) * 100}%"></i>
-    {/each}
-    {#if data.over < 1}<i class="t-bad" style:left="{data.over * 100}%" style:width="{(1 - data.over) * 100}%"></i>{/if}
-    {#if data.charge !== null}<span class="ptr" style:left="{data.charge * 100}%"></span>{/if}
-  </div>
-{/if}
-{#if data.lost}
-  <div class="next">charge not read</div>
-{:else if data.show.next && next}
-  <div class="next">
-    {#if "overcharge" in next}
-      overcharge at charge <b>{pct(next.overcharge)}</b>
-    {:else}
-      next <b>{next.value}</b> at charge <b>{pct(next.at)}</b>
+<div class="plate">
+  <div class="top">
+    <span class="ov-lead small {tone}">
+      {#if data.todo.dir !== "hold"}<svg class:turned={data.todo.dir === "down"} viewBox="0 0 18 14" aria-hidden="true"><path d="M9 0 18 14H0z" /></svg>{/if}
+      {settingWord(data.todo.value)}{#if data.todo.word}<small class={tone}>{data.todo.word}</small>{/if}
+    </span>
+    {#if data.show.charge}
+      <span class="ov-f"><b>{data.charge === null ? "–" : pct(data.charge)}</b><small>charge</small></span>
     {/if}
   </div>
-{/if}
+  {#if data.show.bar && !data.lost}
+    <div class="bar">
+      {#each data.rows as r (r.from)}
+        <i class="ov-{r.tone}" style:left="{r.from * 100}%" style:width="calc({(r.to - r.from) * 100}% - 1px)"></i>
+      {/each}
+      {#if data.over < 1}<i class="ov-bad" style:left="{data.over * 100}%" style:width="{(1 - data.over) * 100}%"></i>{/if}
+      {#if data.charge !== null}<em style:left="{data.charge * 100}%"></em>{/if}
+    </div>
+  {/if}
+  {#if data.lost}
+    <p>charge not read</p>
+  {:else if data.show.next && next}
+    <p>
+      {#if "overcharge" in next}
+        overcharge at <b>{pct(next.overcharge)}</b>
+      {:else}
+        then <b>{settingWord(next.value)}</b> at <b>{pct(next.at)}</b>
+      {/if}
+    </p>
+  {/if}
+</div>
 
 <style>
-  .now {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 10px);
-  }
-  .do {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 8px);
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: calc(var(--s) * 34px);
-    line-height: 1;
-    color: var(--h);
-  }
-  .do small {
-    font-size: calc(var(--s) * 16px);
-  }
-  .do svg {
-    width: calc(var(--s) * 18px);
-    height: calc(var(--s) * 14px);
-    fill: currentColor;
-  }
-  .h-up {
-    --h: color-mix(in srgb, var(--text-strong) 90%, var(--warn) 10%);
-  }
-  .h-good {
-    --h: var(--good);
-  }
-  .h-warn {
-    --h: color-mix(in srgb, var(--bad) 60%, var(--hue-apricot));
-  }
-  .charge {
-    margin-left: auto;
+  .plate {
     display: flex;
     flex-direction: column;
+    gap: calc(var(--s) * 9px);
+    padding: calc(var(--s) * 13px) calc(var(--s) * 14px);
+  }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .top svg {
+    flex: none;
+    width: calc(var(--s) * 19px);
+    height: calc(var(--s) * 16px);
+    fill: currentColor;
+  }
+  .turned {
+    transform: rotate(180deg);
+  }
+  .ov-lead small {
+    font-family: var(--font-body);
+    font-weight: 600;
+  }
+  .ov-lead small.ov-green {
+    color: var(--success-text);
+  }
+  .ov-f {
     align-items: flex-end;
-    font-family: var(--font-mono);
-    line-height: 1.1;
+    gap: 0;
   }
-  .charge b {
-    font-size: calc(var(--s) * 18px);
-    font-weight: 500;
-    color: var(--text-strong);
-  }
-  .charge span {
-    font-size: calc(var(--s) * 11px);
-    color: var(--text-dim);
+  .ov-f b {
+    font-size: calc(var(--s) * 22px);
   }
   .bar {
     position: relative;
-    height: calc(var(--s) * 8px);
-    margin-top: calc(var(--s) * 3px);
+    height: calc(var(--s) * 5px);
+    margin-block: calc(var(--s) * 2px);
   }
   .bar i {
     position: absolute;
     top: 0;
     height: 100%;
-    background: var(--tone);
-    box-shadow: inset calc(var(--s) * -1px) 0 0 color-mix(in srgb, var(--bg) 84%, transparent);
+    background: var(--c);
+    box-shadow: 0 0 calc(var(--s) * 7px) var(--c);
   }
-  .bar .ptr {
+  .bar em {
     position: absolute;
-    top: calc(var(--s) * -3px);
-    width: calc(var(--s) * 2px);
-    height: calc(var(--s) * 14px);
-    background: var(--text-strong);
-    box-shadow: 0 0 calc(var(--s) * 4px) var(--text-strong);
+    top: calc(var(--s) * -6px);
+    width: calc(var(--s) * 3px);
+    height: calc(var(--s) * 17px);
+    margin-left: calc(var(--s) * -1px);
+    border-radius: calc(var(--s) * 2px);
+    background: var(--foreground);
+    box-shadow: 0 0 calc(var(--s) * 4px) var(--sunk);
   }
-  .next {
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 13px);
-    color: var(--text-dim);
+  p {
+    margin: 0;
+    font-size: calc(var(--s) * 17px);
+    color: color-mix(in srgb, var(--foreground) 82%, transparent);
   }
-  .next b {
-    font-weight: 500;
-    color: var(--text);
-  }
-  .t-climb {
-    --tone: color-mix(in srgb, var(--text) 22%, transparent);
-  }
-  .t-good {
-    --tone: color-mix(in srgb, var(--good) 75%, transparent);
-  }
-  .t-warn1 {
-    --tone: color-mix(in srgb, var(--bad) 40%, transparent);
-  }
-  .t-warn2 {
-    --tone: color-mix(in srgb, var(--bad) 70%, transparent);
-  }
-  .t-bad {
-    --tone: color-mix(in srgb, var(--bad) 90%, transparent);
+  p b {
+    font: 700 calc(var(--s) * 18px) / 1 var(--font-display);
+    color: var(--foreground);
   }
 </style>

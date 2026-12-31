@@ -3,7 +3,7 @@
   // other on the left, and the buttons on top leave one kind of thing on the
   // plan.
   import { untrack } from "svelte";
-  import { Loading } from "@veelume/ui";
+  import { SearchField, pageSearch, Button, Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import { KINDS, LOOK } from "$lib/maps/look";
   import { finds, mainFloor, spotsOf, storeys } from "$lib/maps/model";
@@ -11,6 +11,7 @@
   import type { Box } from "$lib/maps/view";
   import { dataStore } from "$lib/state/data.svelte";
   import { loadMap, mapStore } from "$lib/state/maps.svelte";
+  import BarLead from "$lib/components/BarLead.svelte";
   import FloorPane from "./FloorPane.svelte";
   import FloorStage from "./FloorStage.svelte";
   import MapChip from "./MapChip.svelte";
@@ -89,16 +90,16 @@
 
 <svelte:window {onkeydown} />
 
-<div class="line">
-  <input
-    class="input"
-    type="search"
+<BarLead>
+  <SearchField
+    {@attach pageSearch}
+    class="w-70 flex-none"
     value={v.q}
-    oninput={(e) => url.set("q", e.currentTarget.value)}
+    onsearch={(q) => url.set("q", q)}
     placeholder="Card, fuse, door or terminal"
-    aria-label="Search this place"
+    label="Search this place"
   />
-</div>
+</BarLead>
 
 <div class="chips" role="group" aria-label="Show one kind">
   {#each types as t (t.kind)}
@@ -124,7 +125,7 @@
     <div class="empty">
       {#if error}
         <p class="error">{error}</p>
-        <button type="button" class="btn" onclick={() => loadMap(channel, site.id)}>Try again</button>
+        <Button variant="secondary" onclick={() => loadMap(channel, site.id)}>Try again</Button>
       {:else}
         <Loading label="Drawing the map" detail="It is made from your game files once per patch, in a few seconds." />
       {/if}
@@ -157,8 +158,6 @@
     font-family: var(--font-body);
     font-size: 0.72rem;
     font-weight: normal;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-faint);
   }
   .floors button {
@@ -185,7 +184,7 @@
     color: var(--text-strong);
   }
   .floors button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .floors button span {

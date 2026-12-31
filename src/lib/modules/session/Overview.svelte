@@ -55,6 +55,7 @@
       .sessionNames({
         channel,
         places: [],
+        areas: [],
         shops: [],
         vehicles: unknownShips,
         items: [],
@@ -162,7 +163,7 @@
           <span class="under">
             <span>{tile.under}</span>
             {#if tile.change}
-              <span class="change" title="Against the same time before">
+              <span class="change" data-tip="Against the same time before">
                 {tile.change.up ? "▲" : "▼"} {tile.change.text}
               </span>
             {/if}
@@ -230,7 +231,7 @@
         <section class="box">
           <header><h3>Money in and out</h3><span>aUEC</span></header>
           {#each flows as f (f.cause)}
-            <div class="ln" style:--hue={f.net > 0 ? "var(--good)" : "var(--bad)"}>
+            <div class="ln" style:--hue={f.net > 0 ? "var(--success)" : "var(--destructive)"}>
               <span class="nm">{CAUSE[f.cause]}</span>
               <span class="n v" class:plus={f.net > 0}>{signed(f.net)}</span>
               <i style:width="{(Math.abs(f.net) / widest) * 100}%"></i>
@@ -277,7 +278,7 @@
     background: var(--bg-sunk);
   }
   .tile {
-    --ink: var(--accent);
+    --ink: var(--primary);
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -458,8 +459,7 @@
   }
   .box h3 {
     margin: 0;
-    font-size: var(--text-h3);
-    color: var(--text);
+    color: var(--text-strong);
   }
   .ln {
     padding: 5px 0 7px;
@@ -492,7 +492,7 @@
     color: var(--text);
   }
   .n.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .ln i {
     grid-column: 1 / -1;

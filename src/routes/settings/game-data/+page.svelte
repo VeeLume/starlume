@@ -190,7 +190,7 @@
             <span class="activity-note">Starting…</span>
           {:else}
             <span class="tier-note">{tierNote(status.predicted_tier)}</span>
-            <Button variant="outline" onclick={() => void load(status.channel)}>
+            <Button variant="secondary" onclick={() => void load(status.channel)}>
               {status.loaded ? "Reload" : "Load"}
             </Button>
             {#if status.predicted_tier !== "live"}
@@ -284,7 +284,7 @@
       label="Clear the cache"
       hint={`${megabytes(totalBytes)} in total. Deletes every cached build, the archive included; the next load parses the game files again.`}
     >
-      <Button variant="outline" onclick={() => (confirmWipeAll = true)}>Clear</Button>
+      <Button variant="secondary" onclick={() => (confirmWipeAll = true)}>Clear</Button>
     </Settings.Row>
   </Settings.Section>
 
@@ -325,7 +325,7 @@
         <Settings.Row label="Environment variable (4.10)" hint={telemetryEnvHint}>
           {#if telemetryStore.env === "installed"}
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={envBusy}
               onclick={() => void changeEnv(uninstallTelemetryEnv)}
             >
@@ -333,7 +333,7 @@
             </Button>
           {:else if telemetryStore.env === "not_installed"}
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={envBusy}
               onclick={() => void changeEnv(installTelemetryEnv)}
             >
@@ -361,7 +361,7 @@
               {/if}
               {#if c.cfg === "installed"}
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   disabled={cfgBusy !== null}
                   onclick={() => void changeCfg(c.channel_key, uninstallTelemetryCfg)}
                 >
@@ -369,7 +369,7 @@
                 </Button>
               {:else if c.cfg === "not_installed"}
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   disabled={cfgBusy !== null}
                   onclick={() => void changeCfg(c.channel_key, installTelemetryCfg)}
                 >
@@ -410,7 +410,7 @@
           label={`${captures.sessions} ${captures.sessions === 1 ? "session" : "sessions"} captured`}
           hint={`${megabytes(captures.bytes)} on disk${captures.recording ? ", recording now" : ""}.`}
         >
-          <Button variant="outline" onclick={revealCaptures}>Open folder</Button>
+          <Button variant="secondary" onclick={revealCaptures}>Open folder</Button>
         </Settings.Row>
       {/if}
     </Settings.Section>

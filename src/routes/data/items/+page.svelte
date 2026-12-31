@@ -7,14 +7,15 @@
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { onMount } from "svelte";
   import {
+    Tag,
     Surface,
-    Expand,
     createBrowseState,
     createExpansion,
     type FacetDef,
     type Fact,
     type Status,
   } from "@veelume/ui";
+  import { Expand } from "$lib/components/expand";
   import type { ItemDetailView, ItemRowView } from "$lib/bindings";
   import { dataStore, ensureChannel, itemDetail } from "$lib/state/data.svelte";
   import { getItemsAll } from "$lib/state/catalog.svelte";
@@ -185,8 +186,8 @@
             ontoggle={() => toggleRow(r.guid)}
           >
             {#snippet right()}
-              {#if r.size > 0}<span class="badge">S{r.size}</span>{/if}
-              {#if r.grade > 0}<span class="badge">G{r.grade}</span>{/if}
+              {#if r.size > 0}<Tag label="S{r.size}" />{/if}
+              {#if r.grade > 0}<Tag label="G{r.grade}" />{/if}
             {/snippet}
 
             {#if d}

@@ -15,6 +15,7 @@
   import { moduleRegistry } from "$lib/modules/registry";
   import { settingsStore } from "$lib/state/settings.svelte";
   import { patchNotesStore, refreshPatchNotes, watchPatchNotes } from "$lib/state/patchnotes.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import LiveNow from "$lib/components/patchnotes/LiveNow.svelte";
   import ReleaseList from "$lib/components/patchnotes/ReleaseList.svelte";
   import CommLinkList from "$lib/components/news/CommLinkList.svelte";
@@ -40,18 +41,19 @@
   onDestroy(() => stops.forEach((s) => s()));
 </script>
 
+{#snippet checked()}
+  {#if overview?.fetched_at}
+    <span class="dim small">Checked {postAge(overview.fetched_at * 1000)}</span>
+  {/if}
+  {#if overview?.online}
+    <Button variant="ghost" disabled={checking} onclick={() => void checkNow()}>
+      <RefreshCw size={14} /> Check now
+    </Button>
+  {/if}
+{/snippet}
+
 <div class="page">
-  <header class="bar">
-    <span class="grow"></span>
-    {#if overview?.fetched_at}
-      <span class="dim small">Checked {postAge(overview.fetched_at * 1000)}</span>
-    {/if}
-    {#if overview?.online}
-      <Button variant="ghost" disabled={checking} onclick={() => void checkNow()}>
-        <RefreshCw size={14} /> Check now
-      </Button>
-    {/if}
-  </header>
+  <PageBar title="News" children={overview && !overview.fetched_at && !overview.online ? undefined : checked} />
 
   {#if patchNotesStore.error}<p class="error">{patchNotesStore.error}</p>{/if}
   {#if overview?.last_error}<p class="error">{overview.last_error}</p>{/if}
@@ -80,16 +82,8 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 36px;
-  }
-  .grow {
-    flex: 1;
+    --page-gap: 16px;
+    gap: var(--page-gap);
   }
   .small {
     font-size: var(--text-small);
@@ -110,11 +104,9 @@
     min-width: 0;
   }
   h2 {
+    font: var(--font-title);
+    color: var(--text-strong);
     margin: 8px 0 10px;
-    font-size: 0.75rem;
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
   @container (width < 820px) {
     .columns {

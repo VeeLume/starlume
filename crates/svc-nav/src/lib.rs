@@ -31,12 +31,22 @@ use braking::Air;
 
 mod approach;
 mod braking;
+mod drives;
+mod numbers;
 mod pull_up;
+mod routes;
+mod space;
+mod stops;
 mod travel;
 
 pub use approach::{Approach, Phase};
 pub use braking::{ByHeight, Ship};
+pub use drives::{CourseTrip, Drive, Drives, Seen};
+pub use numbers::{Known, Numbers, Shard, is_number};
 pub use pull_up::{Call, PullUp};
+pub use routes::Routes;
+pub use space::{InSpace, Jump, Place, Places, Space};
+pub use stops::{Load, Stops, Thrust};
 pub use travel::{Go, Height, cruise};
 
 /// About how far around an outpost its area reaches, m.

@@ -1,177 +1,352 @@
 <script lang="ts">
-  // Your saved loadouts, each row compared on the calculator's rock (flown
-  // on their own; your crew's live in the Crew tab). The one on the
-  // calculator is marked. Selecting a row opens a sheet beside it that
-  // edits with the ship card's parts: the same heads, the same picker (laid
-  // over the list), the same try-out against the saved loadout. Nothing
-  // changes until Save; there's no dialog.
+  // Your saved loadouts and the picked one, to improve it: on the left all of
+  // them, in the middle how the picked one does, by weight and by ore, on the
+  // right its parts and what they are worth. A laser or a module opens every
+  // option in place of the ores, each measured. Whatever one picks is a
+  // try-out, drawn against the saved loadout, which changes on Save only.
   //
-  // Measured on every rock (design pass 5): one switch in the list's header
-  // measures your loadouts on every rock that spawns — or one ore's, in one
-  // system — instead of the calculator's rock. Each row then carries the two
-  // scores (Everyday: easy or manageable among the rocks you'd meet; Reach:
-  // how much of what spawns it breaks at all) and its comfort zone; the
-  // sheet draws the try-out above the saved loadout on the same rocks; a
-  // part opens the sweep (every option, measured, best first); a saved
-  // module's tile says what it adds; and the sheet keeps this session's
-  // try-outs. The rows are the comparison: name, scores and comfort zone on
-  // one line each, the parts in the sheet.
-  import { untrack } from "svelte";
-  import { Segmented, Select, type SelectOption } from "@veelume/ui";
-  import { ArrowDown } from "lucide-svelte";
-  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, SavedLoadoutView } from "$lib/bindings";
-  import Monogram from "$lib/components/Monogram.svelte";
-  import NowCard from "$lib/components/NowCard.svelte";
+  // Measured on every rock that spawns, or one ore's, or one system's: what you
+  // crack is the share of the rocks you'd meet that go easy or manageable, what
+  // you can break is how much of all that spawns breaks at all (comfort.ts). Or
+  // measured on the calculator's rock, by its simulated tries. A solve takes
+  // about a second, and what each swap would do takes a hundred and more: they
+  // fill in, the ones on show first.
+  import { onDestroy, untrack } from "svelte";
+  import { Button, Placeholder } from "@veelume/ui";
+  import { Pickaxe } from "lucide-svelte";
+  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView } from "$lib/bindings";
+  import BarLead from "$lib/components/BarLead.svelte";
   import {
     changesFrom,
-    comfortKey,
     comfortOf,
     compareOnRock,
     deleteLoadout,
     miningStore,
     miningUi,
-    requestComfort,
     saveLoadout,
     savedForm,
+    sharesOf,
     useLoadout,
+    wantComfort,
   } from "$lib/state/mining.svelte";
-  import ClassLegend from "./ClassLegend.svelte";
-  import { binsOf, comfortRows, scoresOf, topOf, type ComfortFilter, type Scores } from "./comfort";
+  import { BIN_FILLS, STACK, binsOf, comfortRows, scoresOf, toneOf, topOf, type ComfortFilter, type Scores } from "./comfort";
+  import { choicesOf, craftPart, fittedWith, insteadOf, openPart, pickPart, type OpenPart } from "./choices";
+  import ClassKey, { type KeyPart } from "./ClassKey.svelte";
   import ComfortZone from "./ComfortZone.svelte";
-  import CrackCell from "./CrackCell.svelte";
-  import HeadsEditor from "./HeadsEditor.svelte";
-  import { MASS_SCALE, int, lasersLine, massAt, namesOf, oreName, ownLasers } from "./format";
-  import PartPicker from "./PartPicker.svelte";
-  import PartSweep from "./PartSweep.svelte";
+  import CraftStrip from "./CraftStrip.svelte";
+  import { CLASSES, namesOf, oreName, ownLasers } from "./format";
+  import Headline from "./Headline.svelte";
+  import LoadoutPane, { type SwapList, type Try } from "./LoadoutPane.svelte";
+  import MeasureBar from "./MeasureBar.svelte";
+  import OreTiles from "./OreTiles.svelte";
+  import { spawningOres } from "./ores";
+  import OutcomeBar from "./OutcomeBar.svelte";
+  import PartOptions, { type PartRow } from "./PartOptions.svelte";
+  import { target, withPart } from "./parts";
   import Pending from "./Pending.svelte";
-  import { changeLabel, withPart } from "./parts";
-  import TryOut from "./TryOut.svelte";
+  import { bestSwaps, plain, swapsOf, tryWords, type Figures } from "./swaps";
 
   let { catalog, channel, loadout }: { catalog: MiningCatalogView; channel: string; loadout: LoadoutView } = $props();
 
-  const NEW_MINE = "new:mine";
+  const NEW = "new";
+  /** The big chart, and a row's. */
+  const BIG = 236;
+  const SMALL = 30;
+  const TRIES_KEEP = 8;
+  /** Points a swap has to gain to be worth a card. */
+  const CRACKS_MORE = 2;
+  const BREAKS_MORE = 3;
 
   const names = $derived(namesOf(catalog));
   const mstate = $derived(miningStore.state);
-  const saved = $derived(mstate?.saved ?? []);
-  const mine = $derived(saved.filter((s) => s.owner === null));
+  const mine = $derived((mstate?.saved ?? []).filter((s) => s.owner === null));
   const own = $derived(ownLasers(loadout));
-  const distance = $derived(own.find((l) => l.distanceM !== null)?.distanceM ?? null);
 
-  // ── Selection and the sheet's draft (page-local) ──
+  // ── The picked loadout and its try-out (page-local) ──────────────────────
   let selected = $state("");
-  let draft = $state<LaserInputView[]>([]);
+  let draft = $state.raw<LaserInputView[]>([]);
   let draftName = $state("");
-  let open = $state("");
   let error = $state("");
+  /** The part whose options are open. */
+  let open = $state.raw<OpenPart | null>(null);
 
   const sel = $derived(mine.find((s) => s.id === selected) ?? null);
-  const isNew = $derived(selected === NEW_MINE);
+  const isNew = $derived(selected === NEW);
+  const savedLasers = $derived(sel?.loadout.lasers ?? null);
+  const partsChanged = $derived(savedLasers !== null && changesFrom(savedLasers, draft) > 0);
+  /** Its name or who sits where changed: nothing to measure, but to save. */
+  const renamed = $derived(sel !== null && (draftName.trim() !== sel.name || sel.loadout.lasers.some((l, i) => l.who !== (draft[i]?.who ?? null))));
+  const trying = $derived(partsChanged || renamed);
 
   function select(id: string) {
     selected = id;
-    open = "";
+    open = null;
     error = "";
     const s = mine.find((x) => x.id === id);
-    draft = s ? structuredClone($state.snapshot(s.loadout.lasers)) : [];
+    draft = s?.loadout.lasers ?? [];
     draftName = s?.name ?? "";
   }
   // Open on the loadout on the calculator, else the first one.
   $effect(() => {
     if (selected && (isNew || sel)) return;
     const first = mine.find((s) => s.id === mstate?.basedOn)?.id ?? mine[0]?.id ?? "";
-    if (first) select(first);
+    if (first) untrack(() => select(first));
   });
+  function setHeads(next: LaserInputView[]) {
+    draft = next;
+    open = null;
+  }
 
-  // ── Comparing on the rock ──
-  const alone = (lasers: LaserInputView[]): LoadoutView => ({
-    lasers: lasers.map((l) => ({ ...l, crew: null, distanceM: distance })),
+  const opened = (key: string) => openPart(catalog, savedLasers, draft, key);
+  function pick(id: string | null) {
+    if (!part) return;
+    draft = pickPart(catalog, part, id);
+    open = { ...part, picked: id };
+  }
+  function craft(quality: number | null) {
+    if (part) ({ lasers: draft, open } = craftPart(catalog, savedLasers, draft, part, quality));
+  }
+
+  // ── What it is measured on ───────────────────────────────────────────────
+  const onRock = $derived(miningUi.measure === "rock");
+  const filter = $derived<ComfortFilter>({ ore: miningUi.measureOre, sys: miningUi.measureSys });
+  const rows = $derived(miningStore.areas && miningStore.places ? comfortRows(miningStore.areas.areas, miningStore.places) : []);
+  const oreLabel = $derived(miningUi.measureOre ? oreName(names.get(miningUi.measureOre) ?? "?") : "");
+  const words = $derived(onRock ? { main: "clean cracks", second: "overcharged" } : { main: "you crack", second: "can break" });
+
+  /** The part whose options stand in the middle. On one rock there are no ores
+   *  to show there, so it is the first laser's until one opens another. */
+  const part = $derived(open ?? (onRock && draft.length ? opened("L0") : null));
+
+  /** The ship on its own: no gadget, no distance, no crew. */
+  const shipOf = (lasers: LaserInputView[]): LoadoutView => ({ lasers: plain(lasers), gadget: null, lead: null });
+
+  // Kept per solve, as every figure on the page is asked again when one lands.
+  const scored = $derived.by(() => {
+    const all = rows;
+    const memo = new WeakMap<object, Map<string, Scores>>();
+    return (shares: NonNullable<ReturnType<typeof sharesOf>>, f: ComfortFilter): Scores => {
+      let by = memo.get(shares);
+      if (!by) memo.set(shares, (by = new Map()));
+      const key = `${f.ore}|${f.sys}`;
+      let s = by.get(key);
+      if (!s) by.set(key, (s = scoresOf(shares, all, f)));
+      return s;
+    };
+  });
+  const p100 = (v: number) => Math.round(v * 100);
+  function scoresFor(lasers: LaserInputView[], f = filter): Scores | null | undefined {
+    if (!lasers.length) return null;
+    const shares = sharesOf(channel, shipOf(lasers));
+    return shares && rows.length ? scored(shares, f) : shares === null ? null : undefined;
+  }
+  const zoneOf = (lasers: LaserInputView[]): number[][] | null => {
+    const c = lasers.length ? comfortOf(channel, shipOf(lasers)) : null;
+    return c ? binsOf(c, rows, filter) : null;
+  };
+
+  // ── On the calculator's rock ─────────────────────────────────────────────
+  const distance = $derived(own.find((l) => l.distanceM !== null)?.distanceM ?? null);
+  const setupOf = (lasers: LaserInputView[]): LoadoutView => ({
+    lasers: plain(lasers).map((l) => ({ ...l, distanceM: distance })),
     gadget: loadout.gadget,
     lead: null,
   });
-  const pct = (e: EvalView | null | undefined) => (e === undefined ? undefined : e?.difficulty ? Math.round(e.difficulty.controlled * 100) : null);
+  const rockAt = $derived(miningStore.rockKey ? JSON.stringify([channel, miningStore.rockKey, loadout.gadget, distance]) : "");
+  const headsKey = (lasers: LaserInputView[]) => JSON.stringify(plain(lasers).map((l) => [l.laser, l.modules, l.owner, l.quality ?? null]));
+  let outcomes = $state.raw<{ at: string; by: Map<string, EvalView | null> }>({ at: "", by: new Map() });
+  const outcomeOf = (lasers: LaserInputView[]): EvalView | null | undefined =>
+    outcomes.at === rockAt ? outcomes.by.get(headsKey(lasers)) : undefined;
 
-  // undefined: being worked out; null: no rock to compare on.
-  let rowEvals = $state<Map<string, EvalView | null> | null | undefined>(undefined);
-  $effect(() => {
-    const list = mine.map((s) => alone(s.loadout.lasers));
-    const ids = mine.map((s) => s.id);
-    let live = true;
-    void compareOnRock(channel, list).then((evals) => {
-      if (!live) return;
-      rowEvals = evals ? new Map(ids.map((id, k) => [id, evals[k]])) : null;
-    });
-    return () => (live = false);
-  });
-  const rowCrack = (s: SavedLoadoutView) => (rowEvals ? pct(rowEvals.get(s.id)) : rowEvals);
-  /** Why a row's figure is what it is on the rock: too weak, too strong, or
-   *  how its cracks go (per 100 attempts). */
-  function verdict(e: EvalView | null | undefined): { text: string; tone: string } {
-    if (e === undefined) return { text: "measuring…", tone: "" };
-    if (!e) return { text: "", tone: "" };
-    const d = e.difficulty;
-    if (!d) {
-      const more = e.margin > 0 && e.margin < 1 ? `: needs ${(1 / e.margin).toFixed(1)}× the power` : "";
-      return { text: `can't break it${more}`, tone: "b" };
+  /** What some heads come to; undefined while it is measured, null when there
+   *  is nothing to say. */
+  function figuresOf(lasers: LaserInputView[]): Figures | null | undefined {
+    if (onRock) {
+      const e = outcomeOf(lasers);
+      return e ? { main: p100(e.difficulty?.controlled ?? 0), second: p100(e.difficulty?.overcharged ?? 0) } : e;
     }
-    if (p100(d.controlled) === 0 && d.overcharged >= 0.5) return { text: "too much power: overcharges every time", tone: "b" };
-    const parts = [`${p100(d.controlled)} clean`];
-    if (p100(d.overcharged)) parts.push(`${p100(d.overcharged)} overcharge`);
-    if (p100(d.timedOut)) parts.push(`${p100(d.timedOut)} run out of time`);
-    return { text: `${parts.join(" · ")} in 100`, tone: "" };
+    const s = scoresFor(lasers);
+    return s ? (s.n ? { main: p100(s.everyday), second: p100(s.reach) } : null) : s;
   }
 
-  // The sheet's try-out: the draft against the saved loadout.
-  const build = alone;
-  const changes = $derived(sel ? changesFrom(sel.loadout.lasers, draft) + (draftName.trim() !== sel.name ? 1 : 0) : 0);
-  let wasEval = $state<EvalView | null | undefined>(undefined);
-  let nowEval = $state<EvalView | null | undefined>(undefined);
+  // ── The options of the open part ─────────────────────────────────────────
+  const options = $derived(part ? choicesOf(catalog, savedLasers, part) : []);
+  const optionRows = $derived(options.map((o) => ({ ...o, to: figuresOf(o.lasers) })));
+  const fittedHeads = $derived(part ? fittedWith(catalog, savedLasers, part) : null);
+  const instead = $derived(part ? insteadOf(names, savedLasers, part) : "");
+
+  // ── What the parts are worth ─────────────────────────────────────────────
+  const less = (i: number, s: number) => withPart(catalog, draft, `S${i}:${s}`, null);
+  function adds(i: number, s: number): Figures | null | undefined {
+    const [full, bare] = [figuresOf(draft), figuresOf(less(i, s))];
+    if (!full || !bare) return full === null || bare === null ? null : undefined;
+    return { main: full.main - bare.main, second: full.second - bare.second };
+  }
+  const swaps = $derived(savedLasers ? swapsOf(catalog, savedLasers) : []);
+  const measuredSwaps = $derived(swaps.map((swap) => ({ swap, to: figuresOf(swap.lasers) })));
+  const now = $derived(savedLasers ? figuresOf(savedLasers) : null);
+  const several = $derived((savedLasers?.length ?? 0) > 1);
+  const lists = $derived.by<SwapList[]>(() => {
+    if (!now) return [];
+    const more = bestSwaps(measuredSwaps, now, "main", { least: CRACKS_MORE, most: several ? 2 : 3 });
+    if (onRock) return [{ title: "Would crack it cleaner", by: "main", swaps: more }];
+    return [
+      { title: "Would crack more", by: "main", swaps: more },
+      { title: "Would break more", by: "second", swaps: bestSwaps(measuredSwaps, now, "second", { least: BREAKS_MORE, most: several ? 1 : 2, skip: more }) },
+    ];
+  });
+
+  // This session's try-outs of the picked loadout.
   $effect(() => {
-    if (!sel || !changes) return;
-    const pair = [build(sel.loadout.lasers), build(draft)];
-    wasEval = nowEval = undefined;
+    if (!sel || !partsChanged) return;
+    const lasers = draft;
+    const id = sel.id;
+    untrack(() => {
+      const list = miningUi.tries[id] ?? [];
+      const key = headsKey(lasers);
+      if (!list.some((l) => headsKey(l) === key)) miningUi.tries[id] = [...list, lasers].slice(-TRIES_KEEP);
+    });
+  });
+  const tried = $derived(sel ? ($state.snapshot(miningUi.tries[sel.id] ?? []) as LaserInputView[][]) : []);
+  const tries = $derived<Try[]>(
+    savedLasers
+      ? [savedLasers, ...tried.filter((t) => changesFrom(savedLasers, t) > 0)].map((lasers) => ({
+          lasers,
+          ...tryWords(catalog, savedLasers, lasers),
+          to: figuresOf(lasers),
+          on: changesFrom(lasers, draft) === 0,
+        }))
+      : [],
+  );
+
+  // ── Measuring, what is on show first ─────────────────────────────────────
+  const wanted = $derived.by(() => {
+    const zones = [savedLasers ?? [], draft, ...options.map((o) => o.lasers), ...mine.map((s) => s.loadout.lasers)];
+    const figures = [
+      ...draft.flatMap((l, i) => l.modules.map((_, s) => less(i, s))),
+      ...(fittedHeads ? [fittedHeads] : []),
+      ...tried,
+      ...swaps.map((s) => s.lasers),
+    ];
+    return { zones: zones.filter((l) => l.length), figures: figures.filter((l) => l.length) };
+  });
+  $effect(() => {
+    const { zones, figures } = onRock ? { zones: [], figures: [] } : wanted;
+    const list = [...zones.map((l) => ({ loadout: shipOf(l), masses: true })), ...figures.map((l) => ({ loadout: shipOf(l), masses: false }))];
+    const c = channel;
+    untrack(() => wantComfort(c, list));
+  });
+  onDestroy(() => wantComfort(channel, []));
+  $effect(() => {
+    if (!onRock || !rockAt) return;
+    const at = rockAt;
+    const c = channel;
+    const { zones, figures } = wanted;
     let live = true;
-    void compareOnRock(channel, pair).then((e) => {
-      if (!live) return;
-      wasEval = e?.[0] ?? null;
-      nowEval = e?.[1] ?? null;
+    untrack(async () => {
+      if (outcomes.at !== at) outcomes = { at, by: new Map() };
+      for (const group of [zones, figures]) {
+        const asked = new Map(group.filter((l) => !outcomes.by.has(headsKey(l))).map((l) => [headsKey(l), l]));
+        if (!asked.size) continue;
+        const got = await compareOnRock(c, [...asked.values()].map(setupOf));
+        if (!live) return;
+        const by = new Map(outcomes.by);
+        [...asked.keys()].forEach((k, i) => by.set(k, got?.[i] ?? null));
+        outcomes = { at, by };
+      }
     });
     return () => (live = false);
   });
 
-  const rock = $derived.by(() => {
-    const r = miningStore.report?.rock;
-    if (!r) return "";
-    const src = miningStore.source;
-    const name = src ? oreName(src.rockType) : "the rock";
-    const gadget = loadout.gadget ? catalog.gadgets.find((g) => g.id === loadout.gadget)?.name : null;
-    return `${name}, ${int(r.mass)} t${gadget ? `, ${gadget}` : ""}`;
+  // ── The middle ───────────────────────────────────────────────────────────
+  const cur = $derived(figuresOf(draft));
+  /** What the try-out changed. */
+  const change = (by: keyof Figures) => (partsChanged && cur && now ? cur[by] - now[by] : 0);
+  const scores = $derived(onRock ? null : scoresFor(draft));
+  const zone = $derived(onRock ? null : zoneOf(draft));
+  const savedZone = $derived(!onRock && partsChanged && savedLasers ? zoneOf(savedLasers) : null);
+  const outcome = $derived(onRock ? outcomeOf(draft) : null);
+  const savedOutcome = $derived(onRock && partsChanged && savedLasers ? outcomeOf(savedLasers) : null);
+  /** One scale for every chart on the page: they are the same rocks. */
+  const top = $derived.by(() => {
+    for (const s of mine) {
+      const z = zoneOf(s.loadout.lasers);
+      if (z) return topOf(z);
+    }
+    return zone ? topOf(zone) : 1;
+  });
+  const nothing = $derived(!onRock && scores?.n === 0);
+  const key = $derived.by<KeyPart[]>(() => {
+    if (onRock) {
+      const d = outcome?.difficulty;
+      if (!d) return [];
+      return [
+        { label: "Clean", fill: BIN_FILLS[1], share: d.controlled },
+        { label: "Overcharged", fill: BIN_FILLS[3], share: d.overcharged },
+        { label: "Out of time", fill: BIN_FILLS[4], share: d.timedOut },
+      ];
+    }
+    return STACK.map((c) => {
+      const { label } = CLASSES[c];
+      return { label: label[0].toUpperCase() + label.slice(1), fill: BIN_FILLS[c], share: scores?.mix[c] ?? 0 };
+    });
+  });
+  /** Why the rock does not break. */
+  const tooWeak = $derived.by(() => {
+    if (!outcome || outcome.difficulty) return "";
+    const m = outcome.margin;
+    return m > 0 && m < 1 ? `Can't break it, that takes ${(1 / m).toFixed(1)} times the power` : "Can't break it";
   });
 
-  // ── Actions ──
+  const ores = $derived(spawningOres(miningStore.areas?.areas ?? [], names));
+  const onOre = (lasers: LaserInputView[], ore: string): number | null => {
+    const s = scoresFor(lasers, { ore, sys: miningUi.measureSys });
+    return s?.n ? p100(s.everyday) : null;
+  };
+  // In the saved loadout's order, so a try-out moves none of them.
+  const tiles = $derived(
+    onRock
+      ? []
+      : ores
+          .map((o) => {
+            const v = onOre(draft, o.id);
+            const was = savedLasers ? onOre(savedLasers, o.id) : null;
+            return { ...o, v, was, diff: v !== null && was !== null ? v - was : 0 };
+          })
+          .sort((a, b) => (b.was ?? -1) - (a.was ?? -1)),
+  );
+
+  // ── The list ─────────────────────────────────────────────────────────────
+  const list = $derived(
+    mine
+      .map((s) => ({ s, to: figuresOf(s.loadout.lasers) }))
+      .sort((a, b) => (a.to && b.to ? b.to.main - a.to.main || (b.to.second - a.to.second) * (onRock ? -1 : 1) : Number(!!b.to) - Number(!!a.to))),
+  );
+  const onCalc = (id: string) => id === mstate?.basedOn;
+
+  // ── Actions ──────────────────────────────────────────────────────────────
   async function save(id: string | null, name: string) {
-    const owner = null;
     // The calculator follows a save of its loadout, unless it has a try-out of its own.
-    const follow = sel !== null && id === sel.id && id === mstate?.basedOn && changesFrom(sel.loadout.lasers, own) === 0;
-    error = (await saveLoadout(id, name, owner, savedForm(draft))) ?? "";
+    const follow = sel !== null && id === sel.id && onCalc(id) && changesFrom(sel.loadout.lasers, own) === 0;
+    error = (await saveLoadout(id, name, null, savedForm(draft))) ?? "";
     if (error) return error;
-    const made = miningStore.state?.saved.find((s) => s.owner === owner && s.name.toLowerCase() === name.trim().toLowerCase());
+    const made = miningStore.state?.saved.find((s) => s.owner === null && s.name.toLowerCase() === name.trim().toLowerCase());
     if (made && follow) void useLoadout(made.id);
     if (made) select(made.id);
     return null;
   }
   function startNew() {
-    selected = NEW_MINE;
+    selected = NEW;
     draft = [];
     draftName = "";
-    open = "L0";
     error = "";
+    open = opened("L0");
   }
   async function duplicate() {
     if (!sel) return;
     const name = `${sel.name} copy`;
-    error = (await saveLoadout(null, name, sel.owner, sel.loadout)) ?? "";
-    const made = miningStore.state?.saved.find((s) => s.owner === sel.owner && s.name === name);
+    error = (await saveLoadout(null, name, null, sel.loadout)) ?? "";
+    const made = miningStore.state?.saved.find((s) => s.owner === null && s.name === name);
     if (made) select(made.id);
   }
   async function remove() {
@@ -179,884 +354,328 @@
     await deleteLoadout(sel.id);
     selected = "";
   }
-  const onCalc = (s: SavedLoadoutView) => s.id === mstate?.basedOn;
-
-  // ── Measured on every rock (design pass 5) ──
-  const all = $derived(miningUi.measure === "all");
-  const filter = $derived<ComfortFilter>({ ore: miningUi.measureOre, sys: miningUi.measureSys });
-  const rows = $derived(
-    miningStore.areas && miningStore.places ? comfortRows(miningStore.areas.areas, miningStore.places) : [],
-  );
-  /** The ship on its own: no calculator gadget, no range. */
-  const shipOf = (lasers: LaserInputView[]): LoadoutView => ({
-    lasers: lasers.map((l) => ({ ...l, crew: null, distanceM: null })),
-    gadget: null,
-    lead: null,
-  });
-  type Measured = { s: Scores; bins: number[][] };
-  function measure(lasers: LaserInputView[]): Measured | null {
-    const c = comfortOf(channel, shipOf(lasers));
-    return c ? { s: scoresOf(c, rows, filter), bins: binsOf(c, rows, filter) } : null;
+  function revert() {
+    if (sel) select(sel.id);
+    else selected = "";
   }
-  const measured = $derived(
-    all ? new Map(mine.map((s) => [s.id, measure(s.loadout.lasers)])) : new Map<string, Measured | null>(),
-  );
-  const partsChanged = $derived(sel ? changesFrom(sel.loadout.lasers, draft) : 0);
-  const savedMeasured = $derived(all && sel ? (measured.get(sel.id) ?? null) : null);
-  const drafted = $derived(all && (isNew || partsChanged) && draft.length ? measure(draft) : null);
-  // One scale for every chart on the page: they share an outline (the same rocks).
-  const scale = $derived.by(() => {
-    const any = [...measured.values()].find((m) => m) ?? drafted;
-    return any ? topOf(any.bins) : 1;
-  });
-  let sortBy = $state<"everyday" | "reach">("everyday");
-  const sortedMine = $derived(
-    all
-      ? [...mine].sort((a, b) => {
-          const x = measured.get(a.id)?.s;
-          const y = measured.get(b.id)?.s;
-          if (!x || !y) return x ? -1 : y ? 1 : 0;
-          return sortBy === "reach" ? y.reach - x.reach || y.everyday - x.everyday : y.everyday - x.everyday || y.reach - x.reach;
-        })
-      : mine,
-  );
-  const empty = $derived([...measured.values()].some((m) => m && m.s.n === 0));
-
-  // The list's solves, the sheet's first; what each saved module adds.
-  const without = (i: number, s: number) => withPart(catalog, sel?.loadout.lasers ?? [], `S${i}:${s}`, null);
-  $effect(() => {
-    // The open one's solve also gives the Measured on list its figures.
-    const open = sel ? shipOf(sel.loadout.lasers) : null;
-    if (!all) {
-      const ch = channel;
-      if (open) untrack(() => requestComfort(ch, open));
-      return;
-    }
-    const list = mine.map((s) => shipOf(s.loadout.lasers));
-    const urgent = [...(sel ? [shipOf(sel.loadout.lasers)] : []), ...(draft.length ? [shipOf(draft)] : [])];
-    const parts = sel ? sel.loadout.lasers.flatMap((l, i) => l.modules.map((_, s) => shipOf(without(i, s)))) : [];
-    const ch = channel;
-    untrack(() => {
-      urgent.forEach((l) => requestComfort(ch, l, true));
-      list.forEach((l) => requestComfort(ch, l));
-      parts.forEach((l) => requestComfort(ch, l));
-    });
-  });
-  function adds(i: number, s: number): [string, number][] | null {
-    const base = savedMeasured;
-    const less = measure(without(i, s));
-    if (!base || !less) return null;
-    // mix: too much power, easy, manageable, hard, can't break
-    return [
-      ["clean", base.s.everyday - less.s.everyday],
-      ["power", less.s.mix[4] - base.s.mix[4]],
-      ["control", less.s.mix[3] - base.s.mix[3]],
-      ["less overcharge", less.s.mix[0] - base.s.mix[0]],
-    ];
-  }
-
-  // What to measure on: the calculator's rock, every rock, one ore's.
-  const ores = $derived(
-    [
-      ...new Set(
-        (miningStore.areas?.areas ?? []).flatMap((a) =>
-          a.rocks.filter((r) => r.rollable).flatMap((r) => r.ores.map((o) => o.element)),
-        ),
-      ),
-    ]
-      .map((id) => ({ id, name: oreName(names.get(id) ?? "?") }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  );
-  // Each option carries the open loadout's Everyday there (the finder's ore
-  // figure), so the list reads as where it does well before picking.
-  const figureOf = $derived.by(() => {
-    const c = sel ? comfortOf(channel, shipOf(sel.loadout.lasers)) : null;
-    if (!c) return (_: string) => ({});
-    return (ore: string) => {
-      const s = scoresOf(c, rows, { ore, sys: miningUi.measureSys });
-      if (!s.n) return {};
-      const tone = ({ g: "success", w: "warning", b: "destructive" } as const)[everydayTone(s.everyday)];
-      return { meter: s.everyday, detail: String(p100(s.everyday)), tone };
-    };
-  });
-  const measureOptions = $derived<SelectOption[]>([
-    { value: "rock", label: "The calculator's rock" },
-    { value: "all", label: "Every rock", ...figureOf("") },
-    ...ores.map((o) => ({
-      value: `ore|${o.id}`,
-      label: o.name,
-      group: sel ? `One ore · ${sel.name}'s everyday` : "One ore",
-      ...figureOf(o.id),
-    })),
-  ]);
-  const measureValue = $derived(!all ? "rock" : miningUi.measureOre ? `ore|${miningUi.measureOre}` : "all");
-  function setMeasure(v: string) {
-    open = "";
-    if (v === "rock") {
-      miningUi.measure = "rock";
-      return;
-    }
-    miningUi.measure = "all";
-    miningUi.measureOre = v.startsWith("ore|") ? v.slice(4) : "";
-  }
-  const systemOptions = $derived([
-    { value: "all", label: "All systems" },
-    ...(miningStore.places ?? []).map((s) => ({ value: s.name, label: s.name })),
-  ]);
-  const oreLabel = $derived(miningUi.measureOre ? oreName(names.get(miningUi.measureOre) ?? "?") : "");
-  const scope = $derived(
-    `${oreLabel ? `${oreLabel} rocks` : "every rock"}${miningUi.measureSys === "all" ? "" : ` in ${miningUi.measureSys}`}`,
-  );
-
-  // This session's try-outs of the selected loadout.
-  $effect(() => {
-    if (!all || !sel || !partsChanged) return;
-    const lasers = $state.snapshot(draft) as LaserInputView[];
-    const id = sel.id;
-    untrack(() => {
-      const list = miningUi.tries[id] ?? [];
-      const key = JSON.stringify(lasers);
-      if (!list.some((l) => JSON.stringify(l) === key)) miningUi.tries[id] = [...list, lasers].slice(-12);
-    });
-  });
-  const tries = $derived(all && sel ? (miningUi.tries[sel.id] ?? []) : []);
-  const keyOf = (l: LaserInputView[]) => JSON.stringify(l);
-  function keep() {
-    const k = keyOf($state.snapshot(draft) as LaserInputView[]);
-    miningUi.kept = miningUi.kept.includes(k) ? miningUi.kept.filter((x) => x !== k) : [...miningUi.kept, k];
-  }
-
-  /** Where a waiting solve stands: measuring now, or queued. */
-  const waiting = (lasers: LaserInputView[]) =>
-    miningStore.comfortRunning === comfortKey(channel, shipOf(lasers)) ? "measuring…" : "queued";
-  const p100 = (v: number) => Math.round(v * 100);
-  const sgn = (x: number) => {
-    const r = p100(x);
-    return `${r > 0 ? "+" : r < 0 ? "−" : "±"}${Math.abs(r)}`;
-  };
-  const dTone = (x: number) => (p100(x) > 0 ? "up" : p100(x) < 0 ? "dn" : "z");
-  const everydayTone = (v: number) => (v >= 0.65 ? "g" : v >= 0.4 ? "w" : "b");
-  const reachTone = (v: number) => (v >= 0.995 ? "g" : v >= 0.9 ? "w" : "b");
 </script>
 
-{#snippet fig(a: number | undefined, b: number | undefined, percent: boolean)}
-  {@const v = b ?? a}
-  {#if v === undefined}
-    <span class="n5 z">…</span>
-  {:else}
-    <span class="n5 {percent ? reachTone(v) : everydayTone(v)}"
-      ><span>{p100(v)}{#if percent}<small>%</small>{/if}</span>{#if a !== undefined && b !== undefined && p100(b) !== p100(a)}<small
-          class={dTone(b - a)}>{sgn(b - a)}</small
-        >{/if}</span
-    >
+<BarLead>
+  <MeasureBar {catalog} cracks={(ore) => (savedLasers ? onOre(savedLasers, ore) : null)} onchange={() => (open = null)} />
+  <span class="grow"></span>
+  <Button variant="secondary" onclick={startNew}>New loadout</Button>
+</BarLead>
+
+{#snippet small(lasers: LaserInputView[], height: number)}
+  {@const z = onRock ? null : zoneOf(lasers)}
+  {@const e = onRock ? outcomeOf(lasers) : null}
+  {#if z}
+    <ComfortZone bins={z} {top} {height} />
+  {:else if e}
+    <OutcomeBar d={e.difficulty} height={10} />
+  {:else if figuresOf(lasers) !== null}
+    <Pending {height} />
   {/if}
 {/snippet}
-
-{#snippet allRow(s: SavedLoadoutView)}
-  {@const m = measured.get(s.id) ?? null}
-  {@const tried = s.id === selected && partsChanged ? drafted : null}
-  {@const shown = tried ?? m}
-  <div class="arow" class:sel={s.id === selected}>
-    <button type="button" class="nmb" onclick={() => select(s.id)}>
-      <b>{s.name}</b>{#if onCalc(s)}<span class="on">on the calculator</span>{/if}{#if tried}<span class="try">try-out</span>{/if}
-    </button>
-    {@render fig(m?.s.everyday, tried?.s.everyday, false)}
-    {@render fig(m?.s.reach, tried?.s.reach, true)}
-    <span class="zone">
-      {#if shown}<ComfortZone bins={shown.bins} top={scale} height={38} />{:else}<Pending height={38} label={waiting(s.loadout.lasers)} />{/if}
-    </span>
-  </div>
+{#snippet optionFigure(r: PartRow)}
+  {@render small(options.find((o) => o.id === r.id)?.lasers ?? [], 40)}
+{/snippet}
+{#snippet craftStrip()}
+  {#if part && target(part.key).laser}<div class="craft"><CraftStrip {catalog} head={draft[target(part.key).head] ?? null} onchange={craft} /></div>{/if}
 {/snippet}
 
-{#snippet num(label: string, a: number | undefined, b: number | undefined, percent: boolean)}
-  {@const v = b ?? a}
-  <span class="nu">
-    <small>{label}</small>
-    {#if v === undefined}<b class="z">…</b>{:else}<b class={percent ? reachTone(v) : everydayTone(v)}>{p100(v)}{percent ? "%" : ""}</b
-      >{#if a !== undefined && b !== undefined && p100(b) !== p100(a)}<i class={dTone(b - a)}>{sgn(b - a)}</i><em
-          >saved {p100(a)}{percent ? "%" : ""}</em
-        >{/if}{/if}
-  </span>
-{/snippet}
+{#if onRock && !miningStore.rockKey}
+  <Placeholder>There is no rock on the calculator. Read, type or roll one to measure on it.</Placeholder>
+{:else if !sel && !isNew}
+  <Placeholder>No loadouts yet. A new one starts with its laser.</Placeholder>
+{:else}
+  <div class="lo">
+    <nav aria-label="Your loadouts">
+      {#each list as { s, to } (s.id)}
+        <button type="button" class="ship" class:on={s.id === selected} aria-pressed={s.id === selected} onclick={() => select(s.id)}>
+          <b>{s.name}{#if onCalc(s.id)}<i data-tip="On the calculator"><Pickaxe size={14} /></i>{/if}</b>
+          <strong class={to ? toneOf(to.main) : ""}>{to ? `${to.main}%` : ""}</strong>
+          <span class="fig">{@render small(s.loadout.lasers, SMALL)}</span>
+        </button>
+      {/each}
+    </nav>
 
-{#snippet tryFigure()}
-  <div class="nums">
-    {@render num("Everyday", savedMeasured?.s.everyday, drafted?.s.everyday, false)}
-    {@render num("Reach", savedMeasured?.s.reach, drafted?.s.reach, true)}
-  </div>
-  {#if savedMeasured && drafted}
-    <div class="mi">
-      <span class="ml"><b>try-out</b><b>saved</b></span>
-      <ComfortZone bins={drafted.bins} mirror={savedMeasured.bins} top={scale} height={50} axis label="Try-out above the line, saved below" />
-    </div>
-    <ClassLegend />
-  {:else}
-    <Pending height={101} label="{waiting(draft)}: the try-out on {scope}" />
-  {/if}
-{/snippet}
+    <section class="mid" aria-label={draftName || "New loadout"}>
+      <Headline
+        main={{ value: cur ? `${cur.main}%` : "", tone: cur ? toneOf(cur.main) : "", diff: change("main"), better: change("main") > 0, label: onRock ? "clean cracks" : `of ${oreLabel || "rocks"} you crack` }}
+        second={{ value: cur ? `${cur.second}%` : "", diff: change("second"), better: change("second") > 0 !== onRock, label: onRock ? "of tries overcharge" : "you can break at all" }}
+      >
+        <input class="name" bind:value={draftName} placeholder="Name it" aria-label="Loadout name" />
+      </Headline>
 
-<!-- The part overlay's two views: every option measured on the rocks you'd
-     meet, or the picker's stat table (what each changes on the laser). -->
-{#snippet views()}
-  <Segmented
-    options={[
-      { value: "measured", label: "Measured" },
-      { value: "stats", label: "Stats" },
-    ]}
-    value={miningUi.partView}
-    onchange={(v) => (miningUi.partView = v as typeof miningUi.partView)}
-  />
-{/snippet}
-
-{#snippet slotNote(i: number, s: number)}
-  {@const items = adds(i, s)}
-  {#if items}
-    <span class="adds">{#each items as [l, x] (l)}<span><b class={dTone(x)}>{sgn(x)}</b> {l}</span>{/each}</span>
-  {/if}
-{/snippet}
-
-{#snippet row(s: SavedLoadoutView)}
-  {@const v = verdict(rowEvals === undefined ? undefined : (rowEvals?.get(s.id) ?? null))}
-  <button type="button" class="row" class:sel={s.id === selected} onclick={() => select(s.id)}>
-    <Monogram name={s.name} hue="var(--hue-sky)" size={30} />
-    <span class="nm">
-      <b>{s.name}{#if onCalc(s)}<span class="on">on the calculator</span>{/if}</b>
-      <small class:bad={v.tone === "b"}>{v.text}</small>
-    </span>
-    <CrackCell value={rowCrack(s)} adds={false} />
-  </button>
-{/snippet}
-
-<div class="lo">
-  <div class="list">
-    {#if open && all && miningUi.partView === "measured"}
-      <div class="over">
-        <PartSweep
-          {views}
-          {catalog}
-          {channel}
-          target={open}
-          lasers={draft}
-          loadoutOf={shipOf}
-          {rows}
-          {filter}
-          top={scale}
-          onpick={(next) => {
-            open = "";
-            draft = next;
-          }}
-          onclose={() => (open = "")}
-        />
-      </div>
-    {:else if open}
-      <div class="over">
-        <PartPicker
-          views={all ? views : undefined}
-          {catalog}
-          {channel}
-          target={open}
-          lasers={draft}
-          {build}
-          minus={null}
-          onpick={(next) => {
-            open = "";
-            draft = next;
-          }}
-          oncraft={(next) => (draft = next)}
-          onclose={() => (open = "")}
-        />
-      </div>
-    {/if}
-    <section>
-      <div class="gh">
-        <p class="label">Yours</p>
-        <span class="mo">
-          <span class="label">Measured on</span>
-          <Select label="Measured on" options={measureOptions} value={measureValue} onchange={setMeasure} />
-          {#if all}<Select label="System" options={systemOptions} value={miningUi.measureSys} onchange={(v) => (miningUi.measureSys = v)} />{/if}
-        </span>
-        <span class="grow"></span>
-        <button type="button" class="btn" onclick={startNew}>+ Loadout</button>
-      </div>
-      {#if all}
-        <div class="arow h">
-          <span class="srt">{mine.length} loadouts</span>
-          <!-- The figures' headers sort the list (best first). -->
-          {#each [["everyday", "Everyday", "Easy or manageable among the rocks you'd meet, per 100"], ["reach", "Reach", "How much of what spawns it breaks at all"]] as const as [k, label, hint] (k)}
-            <button
-              type="button"
-              class="hh sort"
-              class:on={sortBy === k}
-              aria-pressed={sortBy === k}
-              title="{hint} · sort by it"
-              onclick={() => (sortBy = k)}>{label}<ArrowDown size={11} strokeWidth={2.25} /></button
-            >
-          {/each}
-          <span class="hh zh" title="Comfort zone: every rock you'd meet by mass, coloured by the class it has">
-            {#each MASS_SCALE.ticks as [m, l] (m)}<span style:left="{massAt(m)}%">{l}</span>{/each}
-          </span>
+      {#if !draft.length}
+        <div class="blank"><Placeholder>Pick a laser to see what it cracks.</Placeholder></div>
+      {:else if nothing}
+        <div class="blank"><Placeholder>No {oreLabel} in {miningUi.measureSys}.</Placeholder></div>
+      {:else if onRock}
+        <div class="tries">
+          <span class="bar"><OutcomeBar d={outcome?.difficulty ?? null} height={partsChanged ? 26 : 56} />{#if partsChanged}<small>Try-out</small>{/if}</span>
+          {#if partsChanged}<span class="bar"><OutcomeBar d={savedOutcome?.difficulty ?? null} height={26} /><small>Saved</small></span>{/if}
         </div>
-        {#if empty}<p class="faint none">No {oreLabel} rocks in {miningUi.measureSys}.</p>{/if}
-        {#each sortedMine as s (s.id)}{@render allRow(s)}{:else}<p class="faint none">None yet.</p>{/each}
-        {#if sortedMine.length}<div class="lg"><ClassLegend /></div>{/if}
+      {:else if zone && (!partsChanged || savedZone)}
+        <ComfortZone bins={zone} mirror={savedZone} {top} height={BIG} axis />
       {:else}
-        <small class="faint sub">{rock ? `crack on the calculator's rock: ${rock}` : "scan or roll a rock to compare them"}</small>
-        {#each mine as s (s.id)}{@render row(s)}{:else}<p class="faint none">None yet.</p>{/each}
+        <div class="waiting"><Pending height={BIG} label="Measuring" /></div>
       {/if}
-    </section>
-  </div>
+      {#if tooWeak}<p class="weak">{tooWeak}</p>{:else}<ClassKey parts={key} />{/if}
 
-  {#if sel || isNew}
-    <div class="sheet">
-      <NowCard hue="var(--hue-sky)" chip="● YOURS" version="">
-        {#snippet top()}{#if sel && onCalc(sel)}<span class="on">on the calculator</span>{/if}{/snippet}
-        <div class="nf">
-          <input class="nmi" bind:value={draftName} placeholder="Name it" aria-label="Loadout name" />
-          {#if changes && !isNew}<span class="mod">modified</span>{/if}
-        </div>
-        {#if all}
-          <small class="faint scope">on {scope}</small>
+      <div class="under">
+        {#if part}
+          {#key part.key}
+            <PartOptions
+              title={target(part.key).laser ? "Laser" : "Module"}
+              {instead}
+              rows={optionRows}
+              now={fittedHeads ? (figuresOf(fittedHeads) ?? null) : null}
+              picked={part.picked}
+              {words}
+              fewer={onRock}
+              figure={optionFigure}
+              extra={craftStrip}
+              onpick={pick}
+              onclose={open ? () => (open = null) : undefined}
+            />
+          {/key}
+        {:else}
+          <OreTiles {tiles} />
         {/if}
-        {#if sel && changes}
-          <TryOut
-            was={wasEval}
-            now={nowEval}
-            {changes}
-            minus={null}
-            name={`${draftName} 2`}
-            onrevert={() => select(sel.id)}
-            onsave={() => void save(sel.id, draftName)}
-            onsaveas={(n) => save(null, n)}
-            figure={all && partsChanged ? tryFigure : undefined}
-          />
-        {:else if all}
-          {@const m = sel ? savedMeasured : drafted}
-          <div class="measured">
-            {#if draft.length}
-              <div class="nums">
-                {@render num("Everyday", m?.s.everyday, undefined, false)}
-                {@render num("Reach", m?.s.reach, undefined, true)}
-              </div>
-              {#if m}
-                <ComfortZone bins={m.bins} top={scale} height={60} axis />
-                <ClassLegend />
-              {:else}
-                <Pending height={60} label="{waiting(sel?.loadout.lasers ?? draft)} on {scope}" />
-              {/if}
-            {:else}
-              <p class="pending">Pick a laser to measure it on {scope}.</p>
-            {/if}
-          </div>
-        {/if}
-        <HeadsEditor
+      </div>
+    </section>
+
+    <div class="pane">
+      {#key selected}
+        <LoadoutPane
           {catalog}
           lasers={draft}
-          base={sel?.loadout.lasers ?? null}
-          {open}
-          onopen={(k) => (open = open === k ? "" : k)}
-          onchange={(next) => (draft = next)}
-          structure
-          slotNote={all && sel && !partsChanged ? slotNote : undefined}
+          saved={savedLasers}
+          open={open?.key ?? ""}
+          {words}
+          fewer={onRock}
+          {now}
+          {adds}
+          {lists}
+          most={several ? 1 : 2}
+          measured={{ done: measuredSwaps.filter((s) => s.to !== undefined).length, of: swaps.length }}
+          {tries}
+          name={draftName}
+          {trying}
+          onCalculator={sel !== null && onCalc(sel.id)}
+          {error}
+          onopen={(k) => (open = open?.key === k ? null : opened(k))}
+          onchange={setHeads}
+          onswap={(s) => savedLasers && setHeads(changesFrom(s.lasers, draft) === 0 ? savedLasers : s.lasers)}
+          ontry={setHeads}
+          onrevert={revert}
+          onsave={() => void save(sel?.id ?? null, draftName)}
+          onsaveas={(n) => save(null, n)}
+          ondelete={() => void remove()}
+          onduplicate={() => void duplicate()}
+          onuse={() => sel && void useLoadout(sel.id)}
         />
-        {#if tries.length}
-          <div class="tried">
-            <div class="th">
-              <p class="label">Tried this session</p>
-              <span class="grow"></span>
-              {#if partsChanged}<button type="button" class="btn subtle" onclick={keep}
-                  >{miningUi.kept.includes(keyOf($state.snapshot(draft) as LaserInputView[])) ? "★ kept" : "☆ keep"}</button
-                >{/if}
-            </div>
-            {#each [sel?.loadout.lasers ?? [], ...tries] as t, k (k)}
-              {@const tm = measure(t)}
-              {@const here = keyOf($state.snapshot(draft) as LaserInputView[]) === keyOf(t)}
-              <button type="button" class="tr" class:here onclick={() => (draft = structuredClone(t))}>
-                <span class="tn">{miningUi.kept.includes(keyOf(t)) ? "★ " : ""}{k === 0 ? "as saved" : changeLabel(catalog, sel?.loadout.lasers ?? [], t)}</span>
-                <span class="tv">{tm ? `${p100(tm.s.everyday)} · ${p100(tm.s.reach)}%` : "…"}</span>
-                {#if tm}<ComfortZone bins={tm.bins} top={scale} height={16} />{:else}<span></span>{/if}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if error}<p class="error">{error}</p>{/if}
-        {#snippet action()}
-          {#if isNew}
-            <button type="button" class="btn subtle" onclick={() => (selected = "")}>Cancel</button>
-            <button type="button" class="btn primary" disabled={!draftName.trim() || !draft.length} onclick={() => void save(null, draftName)}>Save</button>
-          {:else if sel}
-            <button type="button" class="btn subtle danger" onclick={() => void remove()}>Delete</button>
-            <button type="button" class="btn" onclick={() => void duplicate()}>Duplicate</button>
-            <span class="grow"></span>
-            {#if onCalc(sel)}
-              <button type="button" class="btn" onclick={() => (miningUi.view = "calc")}>Open the calculator</button>
-            {:else}
-              <button type="button" class="btn primary" onclick={() => void useLoadout(sel.id)}>Use on the calculator</button>
-            {/if}
-          {/if}
-        {/snippet}
-      </NowCard>
+      {/key}
     </div>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
-  /* The rows reach 10px past their column (their content lines up with the
-     headers); the inset keeps that off the page's scrollbar. */
+  /* Wide: three columns, each scrolling for itself and ending at the window's
+     edge. Narrower: the loadouts and the parts under each other beside it. */
   .lo {
+    flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 430px;
-    gap: 18px;
-    align-items: start;
-    padding-inline: 10px;
+    grid-template: minmax(0, 1fr) / 330px minmax(0, 1fr) 360px;
+    gap: 0 32px;
+    min-height: 0;
+    margin-bottom: calc(-1 * var(--content-pad));
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
   }
-  .list {
-    position: relative;
+  nav,
+  .mid,
+  .pane {
     display: flex;
     flex-direction: column;
-    gap: 20px;
     min-width: 0;
-  }
-  .over {
-    position: absolute;
-    inset: 0 0 auto 0;
-    z-index: 4;
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-  }
-  .gh {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin-bottom: 6px;
-  }
-  .gh .label {
-    margin: 0;
-  }
-  .gh small {
-    font-size: 0.78rem;
-  }
-  .gh .btn {
-    padding: 3px 10px;
+    min-height: 0;
   }
   .grow {
     flex: 1;
   }
-  .faint {
-    color: var(--text-faint);
-  }
-  .none {
-    margin: 4px 0;
-    font-size: var(--text-small);
-  }
-  .row {
-    display: grid;
-    grid-template-columns: 30px minmax(0, 1fr) 220px;
-    gap: 0 12px;
-    align-items: center;
-    padding: 8px 10px;
-    margin-inline: -10px;
-    border: 0;
-    border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-    border-radius: 8px;
-    background: none;
-    font: inherit;
-    color: var(--text);
-    text-align: left;
+  .lo button {
+    all: unset;
+    box-sizing: border-box;
     cursor: pointer;
   }
-  .row:hover {
-    background: color-mix(in srgb, var(--text) 4%, transparent);
+  .lo button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
-  .row.sel {
-    border-top-color: transparent;
-    background: var(--accent-fill-weak);
-    box-shadow: inset 0 0 0 1px var(--accent-border);
-  }
-  .nm {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .nm b {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+  b,
+  strong {
     font-weight: var(--weight-semibold);
   }
-  .nm small {
-    font-size: 0.76rem;
-    color: var(--text-faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .nm small.bad {
-    color: var(--bad);
-  }
-  .on {
-    margin-left: 4px;
-    padding: 1px 7px;
-    border-radius: var(--radius-pill);
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: color-mix(in srgb, var(--accent) 85%, var(--text));
-    border: 1px solid var(--accent-border);
-  }
-  .mo {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: 6px;
-  }
-  .mo .label {
-    margin: 0;
-    white-space: nowrap;
-  }
-  .sub {
-    margin: -2px 0 4px;
-    font-size: 0.78rem;
-  }
-  .arow {
-    display: grid;
-    grid-template-columns: minmax(8rem, 13rem) 54px 60px minmax(0, 1fr);
-    gap: 0 12px;
-    align-items: center;
-    padding: 9px 10px;
-    margin-inline: -10px;
-    border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-    border-radius: 8px;
-  }
-  /* The whole row opens the loadout: the name's button reaches over it. */
-  .arow:not(.h) {
-    position: relative;
-  }
-  .arow:not(.h, .sel):hover {
-    background: color-mix(in srgb, var(--text) 4%, transparent);
-  }
-  .nmb::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-  }
-  .arow.h {
-    border-top: 0;
-    padding-block: 0 4px;
-    font-size: 0.72rem;
-    color: var(--text-faint);
-  }
-  .arow.sel {
-    border-top-color: transparent;
-    background: var(--accent-fill-weak);
-    box-shadow: inset 0 0 0 1px var(--accent-border);
-  }
-  .hh {
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    text-align: right;
-    white-space: nowrap;
-  }
-  .hh.sort {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 3px;
-    padding: 2px 0;
-    border: 0;
-    background: none;
-    color: var(--text-faint);
-    cursor: pointer;
-  }
-  .hh.sort :global(svg) {
-    opacity: 0;
-    transition: opacity var(--transition-fast);
-  }
-  .hh.sort:hover {
-    color: var(--text);
-  }
-  .hh.sort:hover :global(svg) {
-    opacity: 0.5;
-  }
-  .hh.sort.on {
-    color: var(--text);
-  }
-  .hh.sort.on :global(svg) {
-    opacity: 1;
-    color: var(--accent);
-  }
-  /* The comfort zone's mass scale, over the charts below it. */
-  .hh.zh {
-    position: relative;
-    height: 1.3em;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-  .zh span {
-    position: absolute;
-    transform: translateX(-50%);
-  }
-  .srt {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  /* The name, its marks below it when they don't fit beside it. */
-  .nmb {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 6px;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-  }
-  .nmb b {
-    min-width: 0;
-    font-weight: var(--weight-semibold);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .lg {
-    padding-top: 8px;
-  }
-  .try {
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--warn);
-  }
-  .n5 {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
-    font-weight: var(--weight-bold);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.15;
-    white-space: nowrap;
-  }
-  .n5 small {
-    font-size: 0.68rem;
-    font-weight: var(--weight-semibold);
-  }
-  .n5 span small {
-    color: inherit;
-    opacity: 0.8;
-  }
-  .g {
-    color: var(--good);
-  }
-  .w {
-    color: var(--warn);
-  }
-  .b {
-    color: var(--bad);
-  }
-  .z {
-    color: var(--text-faint);
-  }
-  .up {
-    color: var(--good);
-  }
-  .dn {
-    color: var(--bad);
-  }
-  .zone {
-    min-width: 0;
-  }
-  .pending {
-    margin: 0;
-    font-size: var(--text-small);
-    color: var(--text-faint);
-  }
-  .scope {
-    margin-top: -8px;
-    font-size: var(--text-small);
-  }
-  .measured {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .nums {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 22px;
-  }
-  .nu {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    font-family: var(--font-mono);
-  }
-  .nu small {
-    font-size: 0.68rem;
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
-  }
-  .nu b {
-    font-size: 1.35rem;
-    font-weight: var(--weight-bold);
-  }
-  .nu i {
-    font-style: normal;
-    font-size: 0.8rem;
-    font-weight: var(--weight-bold);
-  }
-  .nu em {
-    font-style: normal;
-    font-size: 0.72rem;
-    color: var(--text-faint);
-  }
-  .mi {
-    display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
-    gap: 8px;
-  }
-  .ml {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-around;
-    padding-bottom: 14px;
-    font-size: 0.7rem;
-    text-align: right;
+  small {
+    font-size: 0.75rem;
     color: var(--text-dim);
   }
-  .ml b {
-    font-weight: var(--weight-semibold);
+  .good {
+    color: var(--success-text);
   }
-  .adds {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    margin-top: 5px;
-    padding-top: 5px;
-    border-top: 1px dashed color-mix(in srgb, var(--text) 10%, transparent);
-    font-size: 0.7rem;
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
+  .warn {
+    color: var(--warning-text);
   }
-  .adds b {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
+  .bad {
+    color: var(--destructive-text);
   }
-  .tried {
-    display: flex;
-    flex-direction: column;
+
+  nav {
     gap: 2px;
+    padding-bottom: 20px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
-  .th {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .th .label {
-    margin: 0;
-  }
-  .tr {
+  .lo .ship {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 120px;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 10px;
     align-items: center;
-    padding: 4px 6px;
-    margin-inline: -6px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    font: inherit;
-    font-size: 0.8rem;
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
+    flex: none;
+    padding: 12px 14px 10px;
+    border-radius: 10px;
   }
-  .tr:hover {
-    background: color-mix(in srgb, var(--text) 5%, transparent);
+  .lo .ship:hover {
+    background: var(--secondary);
   }
-  .tr.here {
-    background: var(--accent-fill-weak);
+  .lo .ship.on {
+    background: var(--accent);
   }
-  .tn {
-    white-space: nowrap;
+  .ship > b {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .tv {
-    font-family: var(--font-mono);
-    font-size: 0.76rem;
-    color: var(--text-dim);
+  .ship i {
+    display: inline-flex;
+    margin-left: 8px;
+    vertical-align: -2px;
+    color: var(--primary-text);
   }
-  .sheet {
-    position: sticky;
-    top: 12px;
-    display: flex;
+  strong {
+    min-height: 1.4em;
+    font-size: 1.25rem;
+    line-height: 1.4;
   }
-  .nf {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    margin-top: -4px;
+  .fig {
+    grid-column: 1 / -1;
+    min-width: 0;
+    min-height: 10px;
   }
-  .nf input {
-    font: inherit;
-    color: var(--text);
-    background: transparent;
+
+  .name {
+    width: calc(100% + 9px);
+    margin-left: -9px;
+    padding: 2px 8px;
     border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 2px 6px;
-    margin-left: -6px;
+    border-radius: var(--radius);
+    background: none;
+    font: 700 2.375rem / 1.1 var(--font-display);
+    color: var(--text);
+    text-overflow: ellipsis;
   }
-  .nf input:hover,
-  .nf input:focus {
+  .name::placeholder {
+    color: var(--text-faint);
+  }
+  .name:hover,
+  .name:focus {
     border-color: var(--border);
-    background: var(--bg);
     outline: none;
   }
-  .nf .nmi {
-    width: 100%;
-    max-width: 300px;
-    font-family: var(--font-display);
-    font-weight: var(--weight-bold);
-    font-size: 2rem;
-    line-height: 1.1;
-    color: color-mix(in srgb, var(--hue) 55%, var(--text-strong));
+  .waiting {
+    padding-bottom: 22px;
   }
-  .mod {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--warn);
+  /* As high as the chart and its scale, so a first laser moves nothing. */
+  .blank {
+    display: grid;
+    place-content: center;
+    flex: none;
+    min-height: 258px;
   }
-  .danger {
-    color: var(--bad);
+  /* Kept for a laser no blueprint makes, too. */
+  .craft {
+    flex: none;
+    min-height: 55px;
   }
-  .error {
+  .tries {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: none;
+    height: 56px;
+  }
+  .bar {
+    position: relative;
+  }
+  .bar small {
+    position: absolute;
+    inset: 0 auto 0 10px;
+    line-height: 26px;
+    color: var(--text-strong);
+  }
+  .weak {
+    flex: none;
+    min-height: 32px;
     margin: 0;
+    padding-top: 12px;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
   }
-  @media (max-width: 1100px) {
+  .under {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding-top: 26px;
+  }
+  .under > :global(section) {
+    flex: 1;
+  }
+  @media (max-width: 1500px) {
     .lo {
-      grid-template-columns: minmax(0, 1fr);
+      flex: none;
+      grid-template: auto 1fr / 320px minmax(0, 1fr);
+      gap: 20px 28px;
+      margin-bottom: 0;
     }
-    .sheet {
-      position: static;
+    nav {
+      grid-area: 1 / 1;
+      max-height: 420px;
+      padding: 0;
+    }
+    .pane {
+      grid-area: 2 / 1;
+      align-self: start;
+    }
+    .mid {
+      grid-area: 1 / 2 / span 2;
+    }
+    .name {
+      font-size: 1.75rem;
+    }
+  }
+  @media (max-width: 900px) {
+    .lo {
+      grid-template: none / minmax(0, 1fr);
+    }
+    nav,
+    .mid,
+    .pane {
+      grid-area: auto;
     }
   }
 </style>

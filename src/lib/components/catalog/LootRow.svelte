@@ -9,7 +9,19 @@
   import { mapHref } from "$lib/maps/url";
   import BoxPicture from "./BoxPicture.svelte";
 
-  let { site, item, best = false }: { site: CatalogLootView; /** What drops there. */ item: string; best?: boolean } = $props();
+  let {
+    site,
+    item,
+    best = false,
+    here = false,
+  }: {
+    site: CatalogLootView;
+    /** What drops there. */
+    item: string;
+    best?: boolean;
+    /** It is the place picked on the page. */
+    here?: boolean;
+  } = $props();
 
   let open = $state(false);
   const lead = $derived(site.boxes[0]);
@@ -18,12 +30,12 @@
 
 {#snippet chance(b: CatalogBoxView)}{fmtChances(b.low, b.high)}{/snippet}
 
-<div class="site">
+<div class="site" class:here>
   <div class="row">
     <button type="button" class:best aria-expanded={open} onclick={() => (open = !open)}>
       <span class="thumb"><BoxPicture box={lead} /></span>
       <span class="text">
-        <span class="name"><span title={site.name}>{site.name}</span><Chevron {open} /></span>
+        <span class="name"><span data-tip={site.name}>{site.name}</span><Chevron {open} /></span>
         {#if where}<small>{where}</small>{/if}
         <small>{boxName(lead)}</small>
       </span>
@@ -31,7 +43,9 @@
     </button>
     {#if site.onMap.length}
       {@const tip = site.places > 1 ? "Show them on the map" : "Show it on the map"}
-      <a href={mapHref(site.onMap, item)} title={tip} aria-label={tip}><MapIcon size={15} /></a>
+      <a href={mapHref(site.onMap, item)} data-tip={tip} aria-label={tip}><MapIcon size={15} /></a>
+    {:else}
+      <span class="off"></span>
     {/if}
   </div>
   {#if open}
@@ -63,6 +77,12 @@
   .site + :global(.site) {
     border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   }
+  .here {
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: var(--radius);
+    background: var(--secondary);
+  }
   .row {
     display: flex;
     align-items: center;
@@ -93,6 +113,11 @@
     border-radius: var(--radius);
     color: var(--text-dim);
   }
+  /* The chances stay in one line. */
+  .off {
+    flex: none;
+    width: 30px;
+  }
   a:hover {
     border-color: var(--accent-border);
     background: var(--accent-fill);
@@ -100,7 +125,7 @@
   }
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .thumb {
@@ -132,7 +157,7 @@
     color: var(--text-dim);
   }
   button:hover .name {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   small {
     font-size: 0.75rem;

@@ -12,6 +12,7 @@
   import Avatar from "$lib/components/Avatar.svelte";
   import { SHOW_UNRELEASED } from "$lib/unreleased";
   import { Button } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
 
   const settings = $derived(settingsStore.current);
   const account = $derived(scStore.account);
@@ -39,6 +40,8 @@
   }
 </script>
 
+<PageBar title="Your account" />
+
 <!-- Primary identity: RSI account -->
 <section class="identity">
   {#if account}
@@ -56,7 +59,7 @@
       {:else}
         <div class="dim">Recognized from the RSI launcher · not yet verified</div>
         {#if settings?.online_enabled}
-          <Button variant="outline" onclick={verify} disabled={verifying}>
+          <Button variant="secondary" onclick={verify} disabled={verifying}>
             {verifying ? "Verifying…" : "Verify with RSI profile"}
           </Button>
         {:else}
@@ -109,24 +112,22 @@
     gap: 4px;
   }
   .handle {
-    font-size: 20px;
+    font-size: 1.25rem;
     font-weight: 600;
   }
 
   h2 {
-    font-size: 16px;
+    font-size: 1rem;
     margin: 0 0 8px;
   }
   h3 {
-    font-size: 14px;
+    font-size: 0.875rem;
     margin: 0 0 6px;
   }
 
   .module-tag {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--accent);
+    font: var(--font-caption);
+    color: var(--primary-text);
     margin-left: 6px;
   }
 
@@ -138,6 +139,6 @@
     color: var(--text-dim);
   }
   .error {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

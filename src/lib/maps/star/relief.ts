@@ -5,7 +5,7 @@
 // map (`project` in scene.ts), so a place stands where its ground is.
 
 import type { Inks } from "../paint";
-import { EYE, NEAR, axesOf, type View } from "./camera";
+import { EYE, NEAR, axesOf, turner, type View } from "./camera";
 import type { Tints } from "./land";
 import { clamp, ramp, type Vec } from "./vec";
 
@@ -87,6 +87,8 @@ export interface Globe {
   /** How much of the hue its ground has, percent. */
   strong: number;
   air: boolean;
+  /** The way to the star, in the body's frame; `null`: light all around. */
+  sun: Vec | null;
 }
 
 /** How ground is inked, for the globe and for what lies around a place on it
@@ -96,6 +98,9 @@ export const INKED = `
 uniform float raise;
 uniform vec3 dark, land, sea, bright;
 uniform float round_, gain, known;
+// The way to the star, in the camera's axes, and how dark the night is.
+uniform vec3 star, dusk;
+uniform float night;
 const float PI = 3.141592653589793;
 // A slope as it is shown, seen in steps this wide (radians of the body).
 // From far off a real mountain is flat: raised, the more the farther. On the
@@ -122,11 +127,16 @@ vec3 inked(vec3 n, vec3 rough, float rise, vec4 tint, vec3 middle, float r) {
   float flat_ = sqrt(max(1.0 - r * r / dot(far, far), 0.1));
   float shade = length(n.xy / flat_ - vec2(-0.28, 0.4)) / 1.56;
   ink = mix(ink, bright, 0.1 * round_ * (1.0 - smoothstep(0.0, 0.38, shade)));
-  return mix(ink, dark, round_ * (0.5 * smoothstep(0.38, 0.8, shade) + 0.34 * smoothstep(0.8, 1.0, shade)));
+  ink = mix(ink, dark, round_ * (0.5 * smoothstep(0.38, 0.8, shade) + 0.34 * smoothstep(0.8, 1.0, shade)));
+  // Day and night. The hills keep the map's light: also in the dark one has
+  // to see where they are.
+  float high = dot(n, star);
+  ink = mix(ink, dusk, night * 0.34 * exp(-high * high / 0.008));
+  return mix(ink, dark, night * smoothstep(0.1, -0.16, high));
 }`;
 /** What `inked` needs to know of a body, by its uniforms' names; `r`: its
  *  radius in the picture, px. */
-export function soilOf(relief: Pick<Relief, "steep" | "gain" | "frozen" | "tinted">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks) {
+export function soilOf(relief: Pick<Relief, "steep" | "gain" | "frozen" | "tinted">, hue: string, strong: number, r: number, rgb: (ink: string) => Vec, inks: Inks, star: Vec | null) {
   // Close to the ground there is no ball to be seen any more.
   const round_ = 1 - ramp(Math.log(r), Math.log(2500), Math.log(20000));
   return {
@@ -140,6 +150,9 @@ export function soilOf(relief: Pick<Relief, "steep" | "gain" | "frozen" | "tinte
     known: relief.tinted ? 1 : 0,
     bright: rgb(inks.clear(100, "--text-strong")),
     round_,
+    star: star ?? ([0, 0, 1] as Vec),
+    dusk: rgb(inks.clear(100, "--hue-apricot")),
+    night: star ? 0.44 + 0.2 * round_ : 0,
   };
 }
 
@@ -296,10 +309,10 @@ export class ReliefPainter {
     gl.uniform1f(at("dpr"), g.dpr);
     gl.uniform1f(at("radius"), g.relief.radius);
     gl.uniform2f(at("usual"), ...g.relief.usual);
-    const soil = soilOf(g.relief, g.hue, g.strong, g.r, this.rgb, inks);
+    const soil = soilOf(g.relief, g.hue, g.strong, g.r, this.rgb, inks, g.sun && turner(g.view)(g.sun));
     gl.uniform1i(at("tints"), 1);
-    for (const n of ["raise", "round_", "gain", "known"] as const) gl.uniform1f(at(n), soil[n]);
-    for (const ink of ["dark", "land", "sea", "bright"] as const) gl.uniform3f(at(ink), ...soil[ink]);
+    for (const n of ["raise", "round_", "gain", "known", "night"] as const) gl.uniform1f(at(n), soil[n]);
+    for (const ink of ["dark", "land", "sea", "bright", "star", "dusk"] as const) gl.uniform3f(at(ink), ...soil[ink]);
     gl.uniform3f(at("glow"), ...this.rgb(inks.clear(100, g.hue)));
     gl.uniform1f(at("air"), g.air ? 1 - ramp(Math.log(g.r), Math.log(2e4), Math.log(DEEP)) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

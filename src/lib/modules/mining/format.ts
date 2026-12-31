@@ -2,6 +2,7 @@
 // difficulty word, the charge bar's steps from the throttle guide, the
 // rock classes in power order, and module effects as chips.
 
+import type { Tone as PillTone } from "@veelume/ui";
 import type {
   EvalView,
   GuideView,
@@ -36,7 +37,13 @@ export const secs = (v: number | null) => (v === null ? "—" : `~${Math.round(v
 
 /** "Raw Ouratite" and "Agricium (Ore)" read as the rock's ore: "Ouratite". */
 export function oreName(element: string): string {
-  return element.replace(/^Raw\s+/i, "").replace(/\s*\((Ore|Raw)\)$/i, "");
+  return element.replace(/^Raw\s+/i, "").replace(/\s*\((Ore|Raw|R)\)$/i, "");
+}
+
+/** What a rock is called: its type, else the ore it has most of. */
+export function rockName(rows: { name: string; percent: number }[], rockType: string | undefined): string {
+  if (rockType) return oreName(rockType);
+  return rows.length ? oreName([...rows].sort((a, b) => b.percent - a.percent)[0].name) : "No rock yet";
 }
 
 /** Every catalog id's display name. */
@@ -51,6 +58,7 @@ export function namesOf(catalog: MiningCatalogView): Map<string, string> {
 
 /** "Mining Laser" dropped: the card's second line says what it is. */
 export const laserShort = (name: string) => name.replace(/\s+Mining Laser$/i, "");
+export const moduleShort = (name: string) => name.replace(/\s+Module$/i, "");
 
 export type Tone = "good" | "warn" | "bad" | "faint" | "power";
 
@@ -68,11 +76,20 @@ export function difficulty(e: EvalView, guide: GuideView | null): { word: string
 }
 
 export const TONE_HUE: Record<Tone, string> = {
-  good: "var(--good)",
-  warn: "var(--warn)",
-  bad: "var(--bad)",
+  good: "var(--success)",
+  warn: "var(--warning)",
+  bad: "var(--destructive)",
   faint: "var(--text-faint)",
   power: "var(--hue-apricot)",
+};
+
+/** The same as a pill's tone. */
+export const TONE_PILL: Record<Tone, PillTone> = {
+  good: "success",
+  warn: "warning",
+  bad: "destructive",
+  faint: "neutral",
+  power: "hue-apricot",
 };
 
 /** The rock classes ordered by power: too much, then by how cleanly our
@@ -80,9 +97,9 @@ export const TONE_HUE: Record<Tone, string> = {
  *  little. */
 export const CLASSES: { id: RockClassView; label: string; hue: string }[] = [
   { id: "tooMuchPower", label: "too much power", hue: "var(--hue-apricot)" },
-  { id: "easy", label: "easy", hue: "var(--good)" },
-  { id: "manageable", label: "manageable", hue: "var(--warn)" },
-  { id: "hard", label: "hard", hue: "var(--bad)" },
+  { id: "easy", label: "easy", hue: "var(--success)" },
+  { id: "manageable", label: "manageable", hue: "var(--warning)" },
+  { id: "hard", label: "hard", hue: "var(--destructive)" },
   { id: "impossible", label: "can't break", hue: "var(--text-faint)" },
 ];
 
@@ -101,7 +118,7 @@ export type Pick =
 export function pickRequest(pick: Pick, ore: string, oreLabel: string): { view: PickView; label: string } {
   switch (pick) {
     case "common":
-      return { view: { kind: "mostCommon" }, label: "Most common" };
+      return { view: { kind: "mostCommon" }, label: "Usual mix" };
     case "small":
       return { view: { kind: "smallest" }, label: "Lightest" };
     case "average":
@@ -255,30 +272,21 @@ export function operatorPlace(
   return l.crew ? (crewName(l.crew) ?? "") : "";
 }
 
-/** A wave-table row in the steps' words: Keep at, Up to, the minimum, or
- *  (any other throttle) what its bars show, so a label never contradicts
- *  them. The guide's labels (hold, climb limit) stay out of the UI. */
-export function waveRole(
-  label: string | null,
-  big: number,
-  usual: number,
-  win: number,
-  keepStep: number | null,
-  upStep: number | null,
-): { step: number | null; tone: "good" | "warn" | ""; say: string } {
-  if (label === "keep low") return { step: keepStep, tone: "good", say: "Keep at ▲ lower half" };
-  if (label === "keep high") return { step: keepStep, tone: "good", say: "Keep at ▼ upper half" };
-  if (label === "hold") return { step: keepStep, tone: "good", say: "Keep at" };
-  if (label === "climb limit") return { step: upStep, tone: "", say: "Up to" };
-  if (label === "minimum") return { step: null, tone: "", say: "minimum throttle" };
-  if (usual > win) return { step: null, tone: "warn", say: "usual waves jump out" };
-  if (big > win) return { step: null, tone: "warn", say: "big waves jump out" };
-  if (big <= 0.0005) return { step: null, tone: "", say: "no lift: the charge drains" };
-  return { step: null, tone: "", say: "stays inside" };
+/** A wave row in the steps' words: Keep at, Up to, the minimum, or (any
+ *  other throttle) what its bars show, so a label never contradicts them.
+ *  The guide's labels (hold, climb limit) stay out of the UI. */
+export function waveRole(label: string | null, big: number, usual: number, win: number): { tone: "good" | "warn" | ""; say: string } {
+  if (label === "keep low") return { tone: "good", say: "Keep at, lower half" };
+  if (label === "keep high") return { tone: "good", say: "Keep at, upper half" };
+  if (label === "hold") return { tone: "good", say: "Keep at" };
+  if (label === "climb limit") return { tone: "", say: "Up to" };
+  if (label === "minimum") return { tone: "", say: "The minimum" };
+  if (usual > win) return { tone: "warn", say: "Usual waves jump out" };
+  if (big > win) return { tone: "warn", say: "Big waves jump out" };
+  if (big <= 0.0005) return { tone: "", say: "The charge drains" };
+  return { tone: "", say: "Stays inside" };
 }
 
-/** The plan's step numbers (1-based) for Keep at (the window) and the last
- *  Up to (the climb into it). */
 /** The lead's one instruction for the window, the How to crack card's
  *  title (and the overlay's): "Keep at x%", or why it can't be kept. */
 export function crackTitle(g: GuideView, s: Step[]): string {
@@ -287,13 +295,16 @@ export function crackTitle(g: GuideView, s: Step[]): string {
   if (!g.tooMuchPower && g.keepLow !== null && g.keepHigh !== null)
     return `Keep at ${Math.round(g.keepHigh * 100)}–${Math.round(g.keepLow * 100)}%`;
   if (g.tooMuchPower) return "Pulse at minimum";
+  if (g.balance === null) return "Can't raise the charge";
   const keep = stepNumbers(s, g).keep;
   const windowStep = s.find((x) => x.n === keep);
   if (windowStep) return windowStep.act;
-  return g.balance === null ? "Can't raise the charge" : (s[0]?.act ?? "");
+  return s[0]?.act ?? "";
 }
 
-export function stepNumbers(steps: Step[], g: GuideView): { keep: number | null; up: number | null } {
+/** The plan's step numbers (1-based) for Keep at (the window) and the last
+ *  Up to (the climb into it). */
+function stepNumbers(steps: Step[], g: GuideView): { keep: number | null; up: number | null } {
   const keep = steps.find((s) => s.tone === "good");
   const up = steps.findLast((s) => s.tone === "climb");
   return { keep: keep?.n ?? null, up: up?.n ?? null };
@@ -311,7 +322,7 @@ export const FX_COLUMNS: { key: FxKey; label: string; word: string; up: boolean 
   { key: "resistance", label: "resist.", word: "resistance", up: false },
   { key: "instability", label: "instab.", word: "instability", up: false },
   { key: "window", label: "window", word: "window", up: true },
-  { key: "charge", label: "charge", word: "charge rate", up: true },
+  { key: "charge", label: "charge", word: "charge", up: true },
   { key: "overcharge", label: "overch.", word: "overcharge rate", up: false },
 ];
 
@@ -327,6 +338,11 @@ export function fxOf(m: ModifiersView, powerMultiplier = 1): Record<FxKey, numbe
     overcharge: r(m.catastrophicRate),
   };
 }
+
+/** A module's colour is what it is for: a wider window, less resistance,
+ *  power, a faster charge, or anything else. */
+export const moduleHue = (fx: Record<FxKey, number>) =>
+  `var(--hue-${fx.window > 0 ? "teal" : fx.resistance < 0 ? "sky" : fx.power > 0 ? "apricot" : fx.charge > 0 ? "sand" : "rose"})`;
 
 /** "+25", "−16". */
 export const signed = (v: number) => `${v > 0 ? "+" : "−"}${Math.abs(v)}`;

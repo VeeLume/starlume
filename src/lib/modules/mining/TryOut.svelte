@@ -1,11 +1,9 @@
 <script lang="ts">
   // A try-out against the saved loadout: the saved one and the try-out as
   // outcome bars (the change beside the try-out's number), then Revert /
-  // Save as new / Save on one quiet row. With `minus` the bars read as what
-  // a crew mate adds beside your ship. Without a saved loadout (`saved`
-  // false) only the try-out and Save as new. `figure` replaces the bars
-  // (Loadouts measured on every rock draws the try-out's comfort zone).
-  import type { Snippet } from "svelte";
+  // Save as new / Save on one quiet row. Without a saved loadout (`saved`
+  // false) only the try-out and Save as new.
+  import { Button } from "@veelume/ui";
   import type { EvalView } from "$lib/bindings";
   import OutcomeBar from "./OutcomeBar.svelte";
 
@@ -14,29 +12,23 @@
     now,
     changes,
     saved = true,
-    minus = null,
     saveLabel = "Save",
     name,
     onrevert,
     onsave,
     onsaveas,
-    figure = undefined,
   }: {
     was: EvalView | null | undefined;
     now: EvalView | null | undefined;
     changes: number;
     /** There is a saved loadout to compare with and write into. */
     saved?: boolean;
-    /** A crew mate's: subtracted, the bars show what they add. */
-    minus?: number | null;
     saveLabel?: string;
     /** Suggested name for Save as new. */
     name: string;
     onrevert: () => void;
     onsave: () => void;
     onsaveas: (name: string) => Promise<string | null>;
-    /** In place of the outcome bars. */
-    figure?: Snippet;
   } = $props();
 
   let naming = $state(false);
@@ -44,11 +36,11 @@
   let error = $state("");
 
   const pct = (e: EvalView | null | undefined) =>
-    e === undefined ? undefined : e?.difficulty ? Math.round(e.difficulty.controlled * 100) - (minus ?? 0) : null;
+    e === undefined ? undefined : e?.difficulty ? Math.round(e.difficulty.controlled * 100) : null;
   const a = $derived(pct(was));
   const b = $derived(pct(now));
   const delta = $derived(a !== null && a !== undefined && b !== null && b !== undefined ? b - a : 0);
-  const fig = (v: number | null | undefined) => (v === undefined ? "…" : v === null ? "—" : minus !== null ? `+${v}` : `${v}`);
+  const fig = (v: number | null | undefined) => (v === undefined ? "…" : v === null ? "—" : `${v}`);
 
   function startNaming() {
     newName = name;
@@ -61,25 +53,17 @@
   }
 </script>
 
-{#snippet bar(e: EvalView | null | undefined, v: number | null | undefined)}
-  {#if minus !== null}
-    <span class="add"><i style:width="{Math.max(0, v ?? 0)}%"></i></span>
-  {:else}
-    <OutcomeBar d={e?.difficulty ?? null} height={8} />
-  {/if}
-{/snippet}
+{#snippet bar(e: EvalView | null | undefined)}<OutcomeBar d={e?.difficulty ?? null} height={8} />{/snippet}
 
 <div class="try">
-  {#if figure}{@render figure()}{:else}
   <div class="cmp">
     {#if saved}
-      <span class="k">saved</span>{@render bar(was, a)}<b>{fig(a)}</b>
+      <span class="k">saved</span>{@render bar(was)}<b>{fig(a)}</b>
     {/if}
-    <span class="k">try-out</span>{@render bar(now, b)}<b
+    <span class="k">try-out</span>{@render bar(now)}<b
       >{fig(b)}{#if delta}<small class:up={delta > 0} class:dn={delta < 0}>{delta > 0 ? "+" : "−"}{Math.abs(delta)}</small>{/if}</b
     >
   </div>
-  {/if}
   <div class="acts">
     {#if naming}
       <!-- svelte-ignore a11y_autofocus -->
@@ -91,14 +75,14 @@
         onkeydown={(e) => e.key === "Enter" && void saveAs()}
       />
       <span class="grow"></span>
-      <button type="button" class="btn" onclick={() => (naming = false)}>Cancel</button>
-      <button type="button" class="btn primary" disabled={!newName.trim()} onclick={() => void saveAs()}>Save as new</button>
+      <Button variant="secondary" onclick={() => (naming = false)}>Cancel</Button>
+      <Button disabled={!newName.trim()} onclick={() => void saveAs()}>Save as new</Button>
     {:else}
       <span class="faint">{saved ? `${changes} change${changes === 1 ? "" : "s"}` : "Not saved yet"}</span>
       <span class="grow"></span>
-      {#if saved}<button type="button" class="btn" onclick={onrevert}>Revert</button>{/if}
-      <button type="button" class="btn" class:primary={!saved} onclick={startNaming}>Save as new</button>
-      {#if saved}<button type="button" class="btn primary" onclick={onsave}>{saveLabel}</button>{/if}
+      {#if saved}<Button variant="secondary" onclick={onrevert}>Revert</Button>{/if}
+      <Button variant={!saved ? "primary" : "secondary"} onclick={startNaming}>Save as new</Button>
+      {#if saved}<Button onclick={onsave}>{saveLabel}</Button>{/if}
     {/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
@@ -119,26 +103,13 @@
     align-items: center;
   }
   .k {
-    font-size: 0.66rem;
-    letter-spacing: 0.06em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
-  }
-  .add {
-    display: block;
-    height: 8px;
-    border-radius: 5px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-  }
-  .add i {
-    display: block;
-    height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   b {
-    font-family: var(--font-mono);
-    font-size: 0.86rem;
+    font-size: 0.875rem;
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }
@@ -147,20 +118,16 @@
     margin-left: 4px;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .acts {
     display: flex;
     align-items: center;
     gap: 6px;
     font-size: var(--text-small);
-  }
-  .acts .btn {
-    padding: 3px 10px;
-    white-space: nowrap;
   }
   .acts .input {
     width: 12rem;

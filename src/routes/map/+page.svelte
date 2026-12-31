@@ -4,9 +4,10 @@
   // are made from the player's own game files. Which one shows is in the
   // address, and so is where one is on it.
   import { onMount, untrack } from "svelte";
-  import { Loading } from "@veelume/ui";
+  import { Button, Loading } from "@veelume/ui";
   import type { MapSiteView } from "$lib/bindings";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import FloorView from "$lib/components/maps/FloorView.svelte";
   import StarView from "$lib/components/maps/StarView.svelte";
   import { shortName, upOf, type Node } from "$lib/maps/star/atlas";
@@ -42,7 +43,7 @@
   const systems = $derived([...(atlas?.systems.values() ?? [])]);
   const site = $derived(mapStore.sites.find((s) => s.id === v.at) ?? null);
   const system = $derived(
-    site?.system ?? atlas?.nodes.get(v.place || v.group.split(",")[0])?.system ?? (atlas?.systems.has(v.in) ? v.in : (mapStore.here?.system ?? systems[0]?.name ?? "")),
+    site?.system ?? atlas?.nodes.get(v.place || v.group.split(",")[0])?.system ?? (atlas?.systems.has(v.in) ? v.in : (mapStore.hereSystem ?? systems[0]?.name ?? "")),
   );
 
   const nowhere = { q: "", place: "", deep: "", list: "", group: "", for: "", kind: "", out: "", at: "", floor: "", type: "", sel: "" };
@@ -69,35 +70,35 @@
 
 <svelte:window onfocus={refresh} />
 
+{#snippet stars()}
+  <nav class="tabs" aria-label="Star system">
+    {#each systems as s (s.name)}
+      <button type="button" class="tab" class:active={s.name === system} aria-pressed={s.name === system} onclick={() => goSystem(s.name)}
+        >{s.name} <span class="n">{s.nodes.size}</span></button
+      >
+    {/each}
+  </nav>
+{/snippet}
+
 {#if ready && !channel}
   <NoGameData />
 {:else}
   <div class="page">
-    <header class="tabs">
-      <h1>Map</h1>
-      <nav aria-label="Star system">
-        {#each systems as s (s.name)}
-          <button type="button" class="tab" class:active={s.name === system} aria-pressed={s.name === system} onclick={() => goSystem(s.name)}
-            >{s.name} <span class="n">{s.nodes.size}</span></button
-          >
-        {/each}
-      </nav>
-      <span class="grow"></span>
+    <PageBar title="Map" start={stars}>
       {#if channel}<span class="build">{channel.toUpperCase()} {release}</span>{/if}
-    </header>
+    </PageBar>
 
     {#if channel && site && from}
       <FloorView {url} {channel} {site} {from} onopen={openSite} />
     {:else if channel && atlas && ready}
       <StarView {url} {channel} {atlas} {system} onopen={openSite} />
     {:else}
-      <div class="line"></div>
       {#if v.at}<div class="chips"></div>{/if}
       <div class="frame">
         <div class="empty">
           {#if mapStore.atlasError}
             <p class="error">{mapStore.atlasError}</p>
-            <button type="button" class="btn" onclick={refresh}>Try again</button>
+            <Button variant="secondary" onclick={refresh}>Try again</Button>
           {:else}
             <Loading label="Reading the star map" />
           {/if}
@@ -111,28 +112,10 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    --page-gap: var(--space-5);
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
-  }
-  header.tabs {
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 0;
-  }
-  h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: var(--weight-bold);
-    color: var(--text-strong);
-  }
-  nav {
-    display: flex;
-    gap: 2px;
-  }
-  .grow {
-    flex: 1;
   }
   .build {
     font-family: var(--font-mono);
@@ -140,18 +123,8 @@
     color: var(--text-faint);
   }
 
-  /* Both views have a search line and the map below it; a floor plan has a
-     row of chips between them. */
-  .page > :global(.line) {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 40px;
-  }
-  .page :global(.line .input) {
-    flex: none;
-    width: 280px;
-  }
+  /* Both views put their search in the bar; a floor plan has a row of chips
+     over its map. */
   .page > :global(.chips) {
     display: flex;
     flex-wrap: wrap;

@@ -30,7 +30,7 @@
     color: var(--text);
   }
   .chip.on {
-    color: var(--accent);
+    color: var(--primary-text);
     border-color: var(--accent-border);
     background: var(--accent-fill);
   }

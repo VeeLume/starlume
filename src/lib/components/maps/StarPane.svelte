@@ -2,14 +2,16 @@
   // The panel over the star map: where one is, with the way up and the next
   // planet always in the same spot, what the map's layers show around here,
   // and what there is to go to.
+  import { Button } from "@veelume/ui";
   import { untrack } from "svelte";
   import type { OutpostKind, Service } from "$lib/bindings";
-  import type { Atlas, Node } from "$lib/maps/star/atlas";
+  import { gm, shortName, type Atlas, type Node } from "$lib/maps/star/atlas";
   import { OUTPOST } from "$lib/maps/star/glyphs";
   import { LAYER, type Stop } from "$lib/maps/star/layers";
   import { TRIP, beside, type At } from "$lib/maps/star/nav";
-  import { FEW, detailOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
+  import { FEW, detailOf, roleOf, type Fact, type Panel, type Row } from "$lib/maps/star/panel";
   import type { Offer } from "$lib/maps/star/services";
+  import { hueOf, offText, under, type Errand, type Off } from "$lib/maps/star/yours";
   import Glyph from "./Glyph.svelte";
   import LayerTag from "./LayerTag.svelte";
   import MapPane from "./MapPane.svelte";
@@ -18,9 +20,13 @@
   let {
     atlas,
     panel,
+    yours,
+    away,
+    refuel,
     stops,
     sel,
     here,
+    now,
     kind,
     facts,
     offer,
@@ -36,10 +42,17 @@
   }: {
     atlas: Atlas;
     panel: Panel;
+    /** What is there for you around here, in order. */
+    yours: Errand[];
+    away: (n: Node) => Off;
+    /** Where the ship can refuel; `low`: it should think of it. */
+    refuel: { low: boolean; known: boolean; at: { node: Node; off: number; pads: string }[] } | null;
     /** The trip's, where the panel shows it. */
     stops: Stop[];
     sel: string;
     here: Node | null;
+    /** Unix ms. */
+    now: number;
     kind: OutpostKind | "";
     facts: (n: Node) => Fact[];
     offer: (n: Node) => Offer;
@@ -60,7 +73,7 @@
   } = $props();
 
   const next = $derived(panel.body && beside(atlas.systems.get(panel.body.system)!, panel.body));
-  const about = $derived(panel.body ? facts(panel.body) : []);
+  const about = $derived(panel.body ? facts(panel.body).filter((f) => !yours.length || !(["contract", "plan", "items"] as string[]).includes(f.layer)) : []);
   const opened = (r: { node: Node | null }) => (r.node && r.node.id === sel && r.node !== panel.body ? r.node : null);
 
   // A list keeps what was unfolded and where it was scrolled to.
@@ -96,22 +109,36 @@
 
 {#snippet place(r: Omit<Row, "node"> & { node: Node | null }, stop?: number)}
   {@const n = opened(r)}
-  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} {onfly} />
+  <StarRow row={r} {stop} detail={n && detailOf(atlas, n, panel.key, here, now)} facts={n ? facts(n).filter((f) => !(stop && f.layer === "trip")) : []} offer={n && offer(n)} {lit} {onpick} {oninto} {onfly} />
 {/snippet}
 
 {#snippet hop()}
   {#if next}
     <span class="hop">
-      <button type="button" title={next[0].name} aria-label={next[0].name} onclick={() => onhop(next[0])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-      <button type="button" title={next[1].name} aria-label={next[1].name} onclick={() => onhop(next[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+      <button type="button" data-tip={next[0].name} aria-label={next[0].name} onclick={() => onhop(next[0])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+      <button type="button" data-tip={next[1].name} aria-label={next[1].name} onclick={() => onhop(next[1])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     </span>
+  {/if}
+{/snippet}
+{#snippet fuel()}
+  {#if refuel}
+    {@const all = unfolded.has(`${panel.key}|refuel`)}
+    <section>
+      <h3>Refuel<span>{refuel.known ? `${refuel.at.length} in range` : ""}</span></h3>
+      {#each all ? refuel.at : refuel.at.slice(0, FEW) as p (p.node.id)}
+        <button type="button" class="errand" style="--hue: var({LAYER.refuel.hue})" onclick={() => seek(p.node)}>
+          <i></i><span class="what">{shortName(p.node)}<small>{roleOf(atlas, p.node)}</small></span><span class="value">{p.node === here ? "Here" : gm(p.off)}<small>{p.pads ? `Pads ${p.pads}` : ""}</small></span>
+        </button>
+      {/each}
+      {#if !all && refuel.at.length > FEW}<button type="button" class="all" onclick={() => unfold("refuel")}>Show all {refuel.at.length}</button>{/if}
+    </section>
   {/if}
 {/snippet}
 {#snippet kinds()}
   {#if panel.kinds.length}
     <div class="kinds" role="group" aria-label="Show one kind">
       {#each panel.kinds as k (k.kind)}
-        <button type="button" class:on={kind === k.kind} class:off={kind && kind !== k.kind} aria-pressed={kind === k.kind} title={OUTPOST[k.kind].many} aria-label={OUTPOST[k.kind].many} onclick={() => onkind(k.kind)}>
+        <button type="button" class:on={kind === k.kind} class:off={kind && kind !== k.kind} aria-pressed={kind === k.kind} data-tip={OUTPOST[k.kind].many} aria-label={OUTPOST[k.kind].many} onclick={() => onkind(k.kind)}>
           <Glyph id={k.kind} hue={kind && kind !== k.kind ? "--text-faint" : "--text"} />{k.n}
         </button>
       {/each}
@@ -121,8 +148,8 @@
 {#snippet foot()}
   {#if panel.surface || panel.key === TRIP}
     <footer>
-      {#if panel.surface}<button type="button" class="btn" onclick={onsurface}>See the surface</button>{/if}
-      {#if panel.key === TRIP}<a class="btn" href="/plans">Open in Plans</a>{/if}
+      {#if panel.surface}<Button variant="secondary" onclick={onsurface}>See the surface</Button>{/if}
+      {#if panel.key === TRIP}<Button variant="secondary" href="/plans">Open in Plans</Button>{/if}
     </footer>
   {/if}
 {/snippet}
@@ -138,6 +165,20 @@
   top={kinds}
   {foot}
 >
+  {#if refuel?.low}{@render fuel()}{/if}
+  {#if yours.length}
+    {@const all = unfolded.has(`${panel.key}|you`)}
+    <section>
+      <h3>For you</h3>
+      {#each all ? yours : yours.slice(0, FEW) as e (e.id)}
+        <button type="button" class="errand" style="--hue: var({hueOf(e)})" onclick={() => seek(e.node)}>
+          <i></i><span class="what">{e.name}<small>{under(e)}</small></span><span class="value">{e.value}<small>{offText(away(e.node))}</small></span>
+        </button>
+      {/each}
+      {#if !all && yours.length > FEW}<button type="button" class="all" onclick={() => unfold("you")}>Show all {yours.length}</button>{/if}
+    </section>
+  {/if}
+  {#if !refuel?.low}{@render fuel()}{/if}
   {#if panel.found.length}
     <section>
       <h3>On the map</h3>
@@ -161,7 +202,7 @@
   {#if about.length}
     <section>
       <h3>Here</h3>
-      {#each about as f (f.layer)}
+      {#each about as f, i (i)}
         <div class="fact" style="--hue: var({LAYER[f.layer].hue})"><i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span></div>
       {/each}
     </section>
@@ -265,7 +306,7 @@
   .kinds button:focus-visible,
   .find:focus-visible,
   .all:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .find .what {
@@ -309,6 +350,28 @@
     font-size: 0.75rem;
     color: var(--text-dim);
   }
+  .errand {
+    all: unset;
+    box-sizing: border-box;
+    width: 100%;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+  .errand:hover {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .errand:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  .errand .what {
+    color: var(--text-strong);
+  }
+  .errand .value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .errand,
   .fact {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -318,6 +381,7 @@
     padding: 5px 8px;
     font-size: 0.84rem;
   }
+  .errand i,
   .fact i {
     width: 8px;
     height: 8px;
@@ -334,10 +398,7 @@
     padding: 12px 16px;
     border-top: 1px solid var(--border);
   }
-  footer .btn {
+  footer > :global(*) {
     flex: 1;
-    justify-content: center;
-    text-align: center;
-    text-decoration: none;
   }
 </style>

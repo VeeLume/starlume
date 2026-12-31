@@ -105,7 +105,7 @@
     color: var(--text);
   }
   .trail :global(button:focus-visible) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .trail :global(svg) {
@@ -174,15 +174,11 @@
   }
   .pane > :global(section h3),
   .scroll :global(h3) {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     justify-content: space-between;
     margin: 0 8px 4px;
-    font-family: var(--font-body);
-    font-size: 0.8rem;
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--text-strong);
   }
   .scroll :global(h3 span) {
     font-weight: normal;

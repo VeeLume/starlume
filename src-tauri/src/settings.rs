@@ -90,7 +90,7 @@ pub struct AppSettings {
     /// Archive PTU / Tech Preview builds too. Default off: Live/Hotfix only.
     pub archive_test_channels: bool,
     /// The Home page layout: the cards the user arranged, in order, each
-    /// shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
+    /// with its size, shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
     /// `items:summary`). Empty = the default layout. Cards not listed — a
     /// module enabled later — follow the listed ones at their default
     /// visibility; listed ids no longer available are skipped, not dropped,
@@ -156,6 +156,23 @@ pub struct AppSettings {
     /// game (another screen, beside it). Off hides it whenever the game
     /// isn't in front. Default ON.
     pub overlay_keep_beside: bool,
+    /// Darken the shade under the overlay's text over a bright picture
+    /// (`overlay_glass.rs`). Default ON.
+    pub overlay_dark: bool,
+    /// Where the player put a piece of the overlay and how large it is, by
+    /// piece (`overlay::SPOTS`). Default: none moved.
+    pub overlay_places: crate::overlay::OverlayPlaces,
+    /// The same for single ships, by class (`DRAK_Golem`): a piece named here
+    /// stands so in that ship, the others as in `overlay_places`
+    /// ([`Self::places_in`]). Default: none.
+    pub overlay_ships: std::collections::BTreeMap<String, crate::overlay::OverlayPlaces>,
+    /// The flight warnings over the game that are on: `"pull"`, `"brake"`,
+    /// `"down"`. `None` until the player picks: then they go with the
+    /// navigation layer, whose plate had them ([`Self::flight_warning`]).
+    pub overlay_warnings: Option<Vec<String>>,
+    /// Parts left off a piece that has no list of its own: `"stops:sides"`,
+    /// `"air:health"`.
+    pub overlay_hidden: Vec<String>,
     /// The mining layer's plates and what they show.
     pub overlay_mining: crate::overlay_mining::OverlayMiningSettings,
     /// What the navigation layer's plate shows.
@@ -172,7 +189,7 @@ pub struct AppSettings {
     /// instead of over the game. Release builds ignore it.
     pub overlay_debug: crate::overlay::OverlayDebug,
     /// The overlay's layers that are on, by id (`"mining"`, `"nav"`,
-    /// `"needs"`, `"air"`).
+    /// `"needs"`, `"air"`, `"stops"`).
     /// Default: mining.
     #[serde(default = "default_overlay_layers")]
     pub overlay_layers: Vec<String>,
@@ -232,6 +249,10 @@ const GUIDE_BASELINE_VERSION: &str = "0.2.0";
 pub struct HomeCardPref {
     pub id: String,
     pub visible: bool,
+    /// Columns by rows on Home's grid (`2x1`). `None` = the card's usual size,
+    /// as in an arrangement from before cards had sizes.
+    #[serde(default)]
+    pub size: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -277,6 +298,11 @@ impl Default for AppSettings {
             friends_hidden_minutes: 15,
             overlay_enabled: false,
             overlay_keep_beside: true,
+            overlay_dark: true,
+            overlay_places: Default::default(),
+            overlay_ships: Default::default(),
+            overlay_warnings: None,
+            overlay_hidden: Vec::new(),
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
             overlay_nav: crate::overlay_nav::OverlayNavSettings::default(),
             overlay_needs: crate::overlay_needs::OverlayNeedsSettings::default(),
@@ -396,6 +422,39 @@ impl AppSettings {
         });
         self.guide_seen
             .get_or_insert_with(|| GUIDE_BASELINE_VERSION.into());
+    }
+
+    /// Whether a layer of the overlay is on.
+    pub(crate) fn overlay_layer(&self, id: &str) -> bool {
+        self.overlay_enabled && self.overlay_layers.iter().any(|l| l == id)
+    }
+
+    /// Where the overlay's pieces stand in a ship (its class; `None`: in every
+    /// ship without its own places, and on foot).
+    pub(crate) fn places_in(&self, ship: Option<&str>) -> crate::overlay::OverlayPlaces {
+        let mut places = self.overlay_places.clone();
+        if let Some(own) = ship.and_then(|class| self.overlay_ships.get(class)) {
+            places.extend(own.iter().map(|(id, p)| (id.clone(), p.clone())));
+        }
+        places
+    }
+
+    /// Whether a flight warning shows over the game. Until the player picks
+    /// it goes with the navigation layer and what was left off its plate.
+    pub(crate) fn flight_warning(&self, id: &str) -> bool {
+        let part = match id {
+            "pull" => "ground",
+            "down" => "approach",
+            id => id,
+        };
+        let on = match &self.overlay_warnings {
+            Some(on) => on.iter().any(|w| w == id),
+            None => {
+                self.overlay_layers.iter().any(|l| l == "nav")
+                    && !self.overlay_nav.hidden.iter().any(|h| h == part)
+            }
+        };
+        self.overlay_enabled && on
     }
 
     pub fn save(&self) -> Result<(), AppError> {

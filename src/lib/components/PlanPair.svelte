@@ -74,10 +74,10 @@
 
 {#if on}
   <span class="pair" class:small>
-    <button type="button" class="ib plan" class:lit={planned} disabled={off} title={planTip} aria-label={planTip} aria-pressed={planned} onclick={onPlan}>
+    <button type="button" class="ib plan" class:lit={planned} disabled={off} data-tip={planTip} aria-label={planTip} aria-pressed={planned} onclick={onPlan}>
       <Target size={small ? 14 : 15} />
     </button>
-    <button type="button" class="ib mark" class:lit={marked} disabled={off || !!markOff} title={markTip} aria-label={markTip} aria-pressed={marked} onclick={onMark}>
+    <button type="button" class="ib mark" class:lit={marked} disabled={off || !!markOff} data-tip={markTip} aria-label={markTip} aria-pressed={marked} onclick={onMark}>
       <Bookmark size={small ? 14 : 15} fill={marked ? "currentColor" : "none"} />
     </button>
   </span>
@@ -111,7 +111,7 @@
     color: var(--text);
   }
   .ib:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .ib:disabled {
@@ -119,7 +119,7 @@
     opacity: 0.45;
   }
   .plan.lit {
-    color: var(--accent);
+    color: var(--primary-text);
     border-color: var(--accent-line);
     background: var(--accent-fill);
   }

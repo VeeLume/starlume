@@ -96,8 +96,6 @@
     font-family: var(--font-body);
     font-size: 0.75rem;
     font-weight: normal;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-dim);
   }
   .row {
@@ -118,7 +116,7 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .mark {

@@ -1,22 +1,12 @@
-// Crafting maths: what a recipe makes at the qualities on its sliders, and
-// what you hold towards it. Pure, and on this side of the IPC because it has
-// to re-evaluate as a slider moves. Mirrors sc-crafting's evaluation.
+// Crafting maths: what a recipe makes at the qualities picked for its
+// materials, and how far your stock goes. Pure, and on this side of the IPC
+// because it re-evaluates with every pick. Mirrors sc-crafting's evaluation.
 
-import type {
-  BlueprintRowView,
-  BlueprintSlotView,
-  BlueprintStatView,
-  MaterialView,
-  ModifierRangeView,
-  SlotModifierView,
-  StockStackView,
-} from "$lib/bindings";
-import { evalModifier, heldAt, needOf } from "$lib/recipe";
+import type { BlueprintSlotView, BlueprintStatView, MaterialView, StockStackView } from "$lib/bindings";
+import { snapNearest, snapUp, stopsOf } from "$lib/quality";
+import { effectText, evalModifier, heldAt, needOf } from "$lib/recipe";
 
-export { effectText, evalModifier, fmtPct, heldAt, heldShort, needOf, type Effect } from "$lib/recipe";
-
-
-
+export { evalModifier, heldAt } from "$lib/recipe";
 
 export interface StatResult {
   /** The value as crafted; null when the item has no absolute figure. */
@@ -51,21 +41,12 @@ export function evalStat(stat: BlueprintStatView, slots: BlueprintSlotView[], qu
   return { value, pct, improved: stat.higherIsBetter == null ? null : up === stat.higherIsBetter };
 }
 
-
-/** The curve's reach across all qualities, `×0.80–1.20`. */
-export function reachText(m: SlotModifierView): string {
-  const ends = m.ranges.flatMap((r) => [r.atStart, r.atEnd]);
-  if (ends.length === 0) return "";
-  const lo = Math.min(...ends);
-  const hi = Math.max(...ends);
-  return m.ranges[0].additive ? `+${lo.toFixed(0)}–${hi.toFixed(0)}` : `×${lo.toFixed(2)}–${hi.toFixed(2)}`;
-}
-
+// ── In words ──────────────────────────────────────────────────────────────
 
 export function fmtValue(v: number, unit: string): string {
   const a = Math.abs(v);
   const s = a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(2) : v.toFixed(3);
-  return `${s.includes(".") ? s.replace(/\.?0+$/, "") : s}${unit}`;
+  return `${(s.includes(".") ? s.replace(/\.?0+$/, "") : s).replace("-", "−")}${unit}`;
 }
 
 export function fmtTime(seconds: number | null): string {
@@ -77,155 +58,119 @@ export function fmtTime(seconds: number | null): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-export const fmtNeed = (m: MaterialView) =>
-  m.scu != null ? `${m.scu < 0.01 ? "<0.01" : m.scu.toFixed(2)} SCU` : m.count != null ? `${m.count} pc${m.count === 1 ? "" : "s"}` : "";
+/** An amount of a material: by volume, or by the piece. */
+export function fmtAmount(amount: number, bulk: boolean): string {
+  if (bulk) return `${amount > 0 && amount < 0.01 ? "under 0.01" : amount.toFixed(2)} SCU`;
+  const n = Math.floor(amount + 1e-9);
+  return `${n} ${n === 1 ? "piece" : "pieces"}`;
+}
 
 /** `Civilian B`, as the shops shelve a part; empty when it has neither. */
 export function classText(b: { class: string | null; grade: number }): string {
   const grade = b.grade >= 1 && b.grade <= 4 ? "ABCD"[b.grade - 1] : "";
-  return [b.class ?? "", b.class ? grade : ""].filter(Boolean).join(" ");
+  return b.class ? `${b.class} ${grade}`.trim() : "";
 }
 
-// ── Where a blueprint is shelved ────────────────────────────────────────────
+/** "+3.0%", "−12.5%"; a second decimal where one would read as nothing. */
+export const pctText = (p: number) => `${p > 0 ? "+" : "−"}${Math.abs(p).toFixed(Math.abs(p) < 0.05 ? 2 : 1)}%`;
 
-export interface Shelf {
-  /** The category tree's top level: ship parts share one, as in My Items. */
-  top: string;
-  /** The list's sections. */
-  main: string;
-  mainOrder: number;
-  /** Item subtype, when the type has one worth filtering by. */
-  kind: string;
-  /** Armour's weight class. */
-  weight: string;
-  /** The list's sub-section under `main`. */
-  sub: string;
-  subOrder: number;
-  /** Has a size worth showing (ship parts run from size 0). */
-  sized: boolean;
+/** "Max. Shield Strength" -> "Max. shield strength". */
+const sentence = (t: string) => t.slice(0, 1) + t.slice(1).replace(/ \/ Shot$/, " a shot").replace(/ \/ s$/, " a second").replace(/ [A-Z][a-z]/g, (x) => x.toLowerCase());
+
+export type Tone = "good" | "bad" | "";
+const toneOf = (improved: boolean | null): Tone => (improved == null ? "" : improved ? "good" : "bad");
+
+// ── What a quality does ───────────────────────────────────────────────────
+
+/** What one or more effects of a material do at each of its qualities. */
+export interface EffectLine {
+  name: string;
+  cells: { text: string; tone: Tone }[];
 }
 
-/** The way the game's shops shelve parts. */
-export const CLASSES = ["Military", "Stealth", "Competition", "Civilian", "Industrial"];
-export const GRADES = ["A", "B", "C", "D"];
-export const WEIGHTS = ["Light", "Medium", "Heavy", "Flight & other"];
-
-/** A part's grade letter. Only parts with a class have a real one: armour
- *  and guns carry a placeholder. */
-export const gradeLetter = (b: { class: string | null; grade: number }) =>
-  b.class && b.grade >= 1 && b.grade <= 4 ? GRADES[b.grade - 1] : "";
-
-const COMPONENTS: [string, string][] = [
-  ["Cooler", "Coolers"],
-  ["PowerPlant", "Power plants"],
-  ["Shield", "Shields"],
-  ["QuantumDrive", "Quantum drives"],
-  ["Radar", "Radars"],
-];
-const MINING_SALVAGE: [string, string][] = [
-  ["WeaponMining", "Mining lasers"],
-  ["MiningModifier", "Mining modules"],
-  ["SalvageHead", "Salvage heads"],
-  ["SalvageModifier", "Salvage modules"],
-  ["TractorBeam", "Tractor beams"],
-];
-const ARMOUR_SLOTS: [string, string][] = [
-  ["Char_Armor_Helmet", "Helmets"],
-  ["Char_Armor_Torso", "Core"],
-  ["Char_Armor_Arms", "Arms"],
-  ["Char_Armor_Legs", "Legs"],
-  ["Char_Armor_Backpack", "Backpacks"],
-  ["Char_Armor_Undersuit", "Undersuits"],
-];
-export const WEAPON_CLASSES = ["Pistols", "SMGs", "Rifles", "Shotguns", "Snipers", "LMGs", "Launchers", "Melee"];
-
-/** A personal weapon's class. The game's subtype is only Small / Medium /
- *  Large, so the rest reads the name, as My Items does. */
-function weaponClass(subType: string, name: string): string {
-  if (subType === "Knife") return "Melee";
-  if (subType === "Small") return "Pistols";
-  if (subType === "Large" || /Launcher/.test(name)) return "Launchers";
-  if (/Sniper|Crossbow/.test(name)) return "Snipers";
-  if (/Shotgun/.test(name)) return "Shotguns";
-  if (/LMG/.test(name)) return "LMGs";
-  if (/SMG/.test(name)) return "SMGs";
-  return "Rifles";
-}
-
-/** Armour's subtype is its weight; flight helmets and packs have their own. */
-function weightOf(subType: string): string {
-  const w = subType === "LightArmor" ? "Light" : subType;
-  return WEIGHTS.includes(w) ? w : "Flight & other";
-}
-
-/** The catalog's taxonomy, from the item's own type and subtype. */
-export function shelfOf(b: { itemType: string; subType: string; size: number; name: string }): Shelf {
-  const t = b.itemType;
-  const plain = { kind: "", weight: "", sized: false };
-  const size = `Size ${b.size}`;
-  if (t === "WeaponPersonal") {
-    const kind = weaponClass(b.subType, b.name);
-    return { ...plain, top: "Weapons", main: "Weapons", mainOrder: 10, kind, sub: kind, subOrder: WEAPON_CLASSES.indexOf(kind) };
+/** A material's effects at `steps`, those that always go together as one
+ *  line. Read off the stat they move, so a line says what the result says:
+ *  a lower minimum temperature is a drop, and a good one. */
+export function effectLines(slot: BlueprintSlotView, stats: BlueprintStatView[], steps: number[]): EffectLine[] {
+  const by = new Map<string, { names: string[]; cells: EffectLine["cells"] }>();
+  for (const m of slot.modifiers) {
+    if (!m.ranges.length) continue;
+    const moved = stats.filter((s) => s.property != null && s.property === m.property);
+    const stat = moved.find((s) => s.base) ?? moved[0];
+    const cells = steps.map((q): EffectLine["cells"][number] => {
+      const e = effectText(m, q);
+      if (!e || e.up == null) return { text: "0", tone: "" };
+      const r = stat && evalStat(stat, [{ ...slot, modifiers: [m] }], [q]);
+      const tone = r ? toneOf(r.improved) : "";
+      if (e.pct == null) return { text: e.factor.replace("-", "−").replace(/\.0$/, ""), tone };
+      return { text: pctText(r?.pct ?? e.pct).replace(/(\d\d+)\.\d%/, (_, n) => `${n}%`), tone };
+    });
+    // The game says "impact force" for what the result calls damage.
+    const name = moved.some((s) => s.label.includes("Damage")) && !m.name?.includes("Damage") ? "Damage" : sentence(m.name ?? "Effect");
+    const key = JSON.stringify(cells);
+    const twin = by.get(key);
+    if (twin) twin.names.push(name);
+    else by.set(key, { names: [name], cells });
   }
-  const slot = ARMOUR_SLOTS.findIndex(([k]) => k === t);
-  if (slot >= 0) {
-    const kind = ARMOUR_SLOTS[slot][1];
-    const weight = weightOf(b.subType);
-    return { ...plain, top: "Armour", main: "Armour", mainOrder: 20, kind, weight, sub: `${kind} · ${weight}`, subOrder: slot * 10 + WEIGHTS.indexOf(weight) };
-  }
-  if (t.startsWith("Char_Clothing")) return { ...plain, top: "Clothing", main: "Clothing", mainOrder: 25, sub: "", subOrder: 0 };
-  if (t === "WeaponAttachment") return { ...plain, top: "Attachments", main: "Attachments", mainOrder: 27, sub: "", subOrder: 0 };
-  if (t === "WeaponGun") return { ...plain, top: "Ship parts", main: "Ship weapons", mainOrder: 30, kind: "Ship weapons", sub: size, subOrder: b.size, sized: true };
-  const part = COMPONENTS.findIndex(([k]) => k === t);
-  if (part >= 0) {
-    const kind = COMPONENTS[part][1];
-    return { ...plain, top: "Ship parts", main: kind, mainOrder: 40 + part, kind, sub: size, subOrder: b.size, sized: true };
-  }
-  const tool = MINING_SALVAGE.findIndex(([k]) => k === t);
-  if (tool >= 0) {
-    const kind = MINING_SALVAGE[tool][1];
-    return { ...plain, top: "Mining & salvage", main: "Mining & salvage", mainOrder: 50, kind, sub: `${kind} · ${size}`, subOrder: tool * 10 + b.size, sized: true };
-  }
-  return { ...plain, top: "Other", main: "Other", mainOrder: 90, sub: "", subOrder: 0 };
+  return [...by.values()].map(({ names, cells }) => ({
+    name:
+      names.length === 1
+        ? names[0]
+        : names.every((n) => n.startsWith("Recoil"))
+          ? "Recoil"
+          : `${names[0]} and ${names.length - 1} more`,
+    cells,
+  }));
 }
 
-/** Military A first, the way the shops shelve parts. */
-export function shelfRank(b: { class: string | null; grade: number }): number {
-  const c = b.class ? CLASSES.indexOf(b.class) : -1;
-  return (c < 0 ? CLASSES.length : c) * 10 + b.grade;
+/** A line of what comes out; stats that share value and change are one. */
+export interface OutcomeLine {
+  name: string;
+  before: string;
+  after: string;
+  change: string;
+  tone: Tone;
 }
 
-// ── Variant families ────────────────────────────────────────────────────────
-
-/** One catalog row: an item and its colourways. */
-export interface Family {
-  key: string;
-  title: string;
-  shelf: Shelf;
-  maker: string;
-  /** The plain one first. */
-  variants: BlueprintRowView[];
-  ownedCount: number;
-  /** A variant is in an active plan (a craft, a project, a blueprint). */
-  planned: boolean;
-  /** A variant is bookmarked in Plans, and none is planned. */
-  bookmarked: boolean;
-  craftable: boolean;
-}
-
-/** Blueprints folded by family, the plain variant first, then by label. */
-export function foldFamilies(rows: BlueprintRowView[]): BlueprintRowView[][] {
-  const out = new Map<string, BlueprintRowView[]>();
-  for (const r of rows) {
-    const list = out.get(r.family);
-    if (list) list.push(r);
-    else out.set(r.family, [r]);
+/** What comes out, by the sheet's groups. What changes stands first. */
+export function outcome(stats: BlueprintStatView[], slots: BlueprintSlotView[], qualities: number[]): { name: string; lines: OutcomeLine[] }[] {
+  const groups = new Map<string, OutcomeLine[]>();
+  for (const s of stats) {
+    const r = evalStat(s, slots, qualities);
+    const line: OutcomeLine = {
+      name: sentence(s.label),
+      before: s.base == null ? "" : fmtValue(s.base, s.unit),
+      after: r.value == null ? "" : fmtValue(r.value, s.unit),
+      change: r.pct == null ? "" : pctText(r.pct),
+      tone: toneOf(r.improved),
+    };
+    const name = s.group ? sentence(s.group) : "";
+    groups.set(name, [...(groups.get(name) ?? []), line]);
   }
-  const label = (r: BlueprintRowView) => r.variant ?? "";
-  return [...out.values()].map((list) => list.sort((a, b) => label(a).localeCompare(label(b))));
+  return [...groups].map(([name, lines]) => ({ name, lines: (name ? fold(lines) : lines).sort((a, b) => Number(!a.change) - Number(!b.change)) }));
 }
 
-// ── What you hold ───────────────────────────────────────────────────────────
+/** Six damage types at one value are "All", five of them "All but stun". */
+function fold(lines: OutcomeLine[]): OutcomeLine[] {
+  const by = new Map<string, OutcomeLine[]>();
+  for (const l of lines) {
+    const key = [l.before, l.after, l.change].join("\u0000");
+    by.set(key, [...(by.get(key) ?? []), l]);
+  }
+  return [...by.values()].map((same) => {
+    if (same.length === 1) return same[0];
+    const rest = lines.filter((l) => !same.includes(l));
+    const name =
+      rest.length === 0
+        ? "All"
+        : rest.length === 1 && same.length > 2
+          ? `All but ${rest[0].name.toLowerCase()}`
+          : same.map((l, i) => (i ? l.name.toLowerCase() : l.name)).join(", ");
+    return { ...same[0], name };
+  });
+}
+
+// ── What you hold ─────────────────────────────────────────────────────────
 
 export type Stock = Map<string, StockStackView[]>;
 
@@ -239,71 +184,69 @@ export function stockIndex(stacks: StockStackView[]): Stock {
   return out;
 }
 
-
-
-/** The highest quality you hold enough of; null when you can't fill it. */
-export function bestQuality(stacks: StockStackView[] | undefined, need: number): number | null {
-  const sorted = [...(stacks ?? [])].sort((a, b) => b.quality - a.quality);
-  let held = 0;
-  for (const s of sorted) {
-    held += s.amount;
-    if (held >= need) return s.quality;
-  }
-  return null;
+/** What a recipe takes of one material, at a quality or better. */
+export interface Need {
+  name: string;
+  amount: number;
+  quality: number;
 }
 
-export type Readiness = "good" | "short" | "none";
-
-/** A slot against your stock at a quality. */
-export function readiness(stacks: StockStackView[] | undefined, m: MaterialView, quality: number): Readiness {
-  if (!stacks?.length) return "none";
-  return heldAt(stacks, quality) >= needOf(m) ? "good" : "short";
+/** How many times your stock covers one of the needs. Others of the same
+ *  material at its quality or above take from the same stacks. */
+export function timesCovered(needs: Need[], i: number, stock: Stock): number {
+  const { name, quality } = needs[i];
+  const each = needs.filter((n) => n.name === name && n.quality >= quality).reduce((sum, n) => sum + n.amount, 0);
+  return each > 0 ? Math.floor(heldAt(stock.get(name), quality) / each + 1e-9) : 0;
 }
 
-/** Whether your stock fills a whole recipe at its minimum qualities. A
- *  material two slots share has to cover both. */
-export function canCraft(materials: MaterialView[], stock: Stock): boolean {
-  if (materials.length === 0) return false;
-  const needed = new Map<string, { need: number; min: number }>();
-  for (const m of materials) {
-    const e = needed.get(m.name);
-    if (e) {
-      e.need += needOf(m);
-      e.min = Math.max(e.min, m.minQuality);
-    } else needed.set(m.name, { need: needOf(m), min: m.minQuality });
-  }
-  return [...needed].every(([name, { need, min }]) => heldAt(stock.get(name), min) >= need);
+/** How many times your stock is enough for all of them. */
+export const timesAll = (needs: Need[], stock: Stock) => (needs.length ? Math.min(...needs.map((_, i) => timesCovered(needs, i, stock))) : 0);
+
+/** The materials your stock is short of, at the lowest quality a recipe takes. */
+export function lacking(materials: MaterialView[], stock: Stock): string[] {
+  const needs = materials.map((m) => ({ name: m.name, amount: needOf(m), quality: m.minQuality }));
+  return [...new Set(needs.filter((_, i) => timesCovered(needs, i, stock) < 1).map((n) => n.name))];
 }
 
-/** A slot's stock in words, for someone reading it cold. `read` is false
- *  when the inventory has never been fetched: not the same as holding none. */
-export function holdingText(stacks: StockStackView[] | undefined, m: MaterialView, quality: number, read: boolean): string {
-  if (!read) return "Your inventory hasn't been read yet";
-  if (!stacks?.length) return "You have none in your inventory";
-  const bulk = stacks[0].bulk;
-  const amount = (v: number) => (bulk ? `${v.toFixed(2)} SCU` : `${Math.floor(v)} pcs`);
-  const held = heldAt(stacks, quality);
-  const best = stacks.reduce((a, b) => (b.quality > a.quality ? b : a));
-  if (held >= needOf(m)) return `You have ${amount(held)} at Q${quality} or better · ${best.place}`;
-  if (held > 0) return `You have only ${amount(held)} at Q${quality} or better`;
-  return `You have some, but your best is Q${best.quality}`;
+/** A slot's stock in words. */
+export function stockText(stacks: StockStackView[] | undefined, need: Need, covered: boolean, bulk: boolean): string {
+  const any = heldAt(stacks, 0);
+  if (any <= 0) return "None in stock";
+  const held = heldAt(stacks, need.quality);
+  if (held <= 0) return `Best in stock is ${Math.max(...stacks!.map((s) => s.quality))}`;
+  return covered ? `${fmtAmount(held, bulk)} in stock` : `Only ${fmtAmount(held, bulk)} in stock`;
 }
 
+// ── The qualities to pick from ────────────────────────────────────────────
+
+/** The qualities a slot can be set to: those its material comes in, from the
+ *  slot's own minimum up. Where the game names none but quality still does
+ *  something, the least, the usual and the best; else none. */
+export function stepsOf(slot: BlueprintSlotView, base: number): number[] {
+  if (slot.bands.length) return stopsOf(slot.bands, slot.material.minQuality);
+  if (!slot.modifiers.length) return [];
+  return [...new Set([slot.material.minQuality, Math.max(base, slot.material.minQuality), 1000])];
+}
 
 export type Preset = "Min" | "Base" | "Best in stock" | "Max";
 export const PRESETS: Preset[] = ["Min", "Base", "Best in stock", "Max"];
 
-/** The quality a preset sets a slot to. "Best in stock" falls back to the
- *  base quality for a material you can't fill. */
-export function presetQuality(preset: Preset, m: MaterialView, base: number, stacks: StockStackView[] | undefined): number {
+/** The quality a preset sets a slot to, for `count` crafts. Base aims at the
+ *  quality of the item as sold where the material moves a stat; one that moves
+ *  none needs no more than the recipe's floor (Rust: `SlotNeed::aim`). "Best
+ *  in stock" is Base for a material you have too little of. */
+export function presetQuality(preset: Preset, slot: BlueprintSlotView, base: number, stock: Stock, count = 1): number {
+  const steps = stepsOf(slot, base);
+  const { material } = slot;
+  const neutral = snapUp(steps, slot.modifiers.length ? Math.max(base, material.minQuality) : material.minQuality);
   switch (preset) {
     case "Min":
-      return m.minQuality;
-    case "Base":
-      return Math.max(base, m.minQuality);
+      return steps[0] ?? material.minQuality;
     case "Max":
-      return 1000;
+      return steps.at(-1) ?? material.minQuality;
     case "Best in stock":
-      return bestQuality(stacks, needOf(m)) ?? Math.max(base, m.minQuality);
+      return steps.findLast((q) => heldAt(stock.get(material.name), q) >= needOf(material) * count - 1e-9) ?? neutral;
+    default:
+      return snapNearest(steps, neutral);
   }
 }

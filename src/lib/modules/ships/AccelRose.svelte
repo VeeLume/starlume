@@ -43,9 +43,9 @@
     {#each AXES as [k, label], i (k)}
       <span class="k" class:on={on === i} onmouseenter={() => (on = i)} onmouseleave={() => (on = null)} role="presentation"
         >{label}</span
-      ><span class="v" title={normal?.[k] ? undefined : "Not known"}>{shown(normal?.[k] ?? 0)}</span><span
+      ><span class="v" data-tip={normal?.[k] ? undefined : "Not known"}>{shown(normal?.[k] ?? 0)}</span><span
         class="v"
-        title={boosted?.[k] ? undefined : "Not known"}>{shown(boosted?.[k] ?? 0)}</span
+        data-tip={boosted?.[k] ? undefined : "Not known"}>{shown(boosted?.[k] ?? 0)}</span
       >
     {/each}
   </div>
@@ -74,14 +74,14 @@
     stroke-width: 1.5;
   }
   .lo {
-    fill: color-mix(in srgb, var(--accent) 18%, transparent);
-    stroke: color-mix(in srgb, var(--accent) 55%, white);
+    fill: color-mix(in srgb, var(--primary) 18%, transparent);
+    stroke: color-mix(in srgb, var(--primary) 55%, white);
     stroke-width: 2;
     stroke-linejoin: round;
   }
   .hi {
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 80%, black);
+    stroke: color-mix(in srgb, var(--primary) 80%, black);
     stroke-width: 2;
     stroke-dasharray: 5 3;
     stroke-linejoin: round;
@@ -93,10 +93,8 @@
     font-size: 0.82rem;
   }
   .h {
-    font: 10px var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+    font: var(--font-caption);
+    color: var(--text-dim);
   }
   .r,
   .v {

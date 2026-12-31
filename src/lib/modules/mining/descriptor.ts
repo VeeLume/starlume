@@ -19,5 +19,17 @@ export const miningModule: ModuleDescriptor = {
     "Where each rock spawns, from the game's spawn rules",
   ],
   needsGame: true,
-  nav: [{ href: "/mining", label: "Mining", icon: Pickaxe }],
+  nav: [
+    {
+      href: "/mining",
+      label: "Mining",
+      icon: Pickaxe,
+      pages: [
+        { path: "/mining", label: "Calculator" },
+        { path: "/mining/rocks", label: "Rock finder" },
+        { path: "/mining/loadouts", label: "Loadouts" },
+        { path: "/mining/crew", label: "Crew" },
+      ],
+    },
+  ],
 };

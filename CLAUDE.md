@@ -33,7 +33,7 @@ migrate in as feature modules over time.
   looks at that body), and sorts the bodies and places of the systems into the star map;
   `svc-nav` works out where the player's ship is on a planet or moon (the telemetry names
   the place it jumps to or flies into, and says how it goes on from there) and the way to a
-  target; `svc-sync` is a doc-only stub, filled by carving working code out of Hearth,
+  target, and among the planets the jump it is on and how far its fuel goes; `svc-sync` is a doc-only stub, filled by carving working code out of Hearth,
   **not** by writing speculative APIs. Reference catalogs are app framework, not modules —
   CONTRIBUTING module rule 4.
 - `src-tauri` — the shell: lifecycle (plugins, tray, windows), settings, auth, module
@@ -122,18 +122,56 @@ keep the app from refetching and re-spinning). Code comments cite them by name.
 7. **URL-backed browse** (the kit's `createBrowseState`): search, facets, sort
    live in the URL. Expansion is page-local (`createExpansion`), never the URL.
 
-**Styling.** `src/app.css` is the palette's source of truth; `src/theme.css`
-bridges it onto the kit's token names. Components use **tokens only, no hex**
-(tints via `--accent-fill*` or `color-mix` on `--accent`). Tailwind 4 **with
-preflight** is layered; app.css is unlayered and wins, so control styling is
-opt-in (`.btn` / `.input` / `.select`) — never add an element-level rule for
-anything the kit renders. A pattern on 2+ pages goes to the kit when there is
+**Search.** Ctrl+K finds content through `src/lib/search/content.ts`: a module with
+things to look up adds its kind there, gated by its own toggle, reading local data
+only. A result opens through `openAsked`, and a page that keeps the picked thing or
+an open pane in local state follows it with `whenAsked`. A page's search field
+takes the kit's `pageSearch`, so Ctrl+F lands in it.
+
+**Styling.** The colours are the kit's: `src/theme.css` is written by its
+`veelume-theme` (the command stands in its head; run it again, never edit the
+file). `src/app.css` gives them Starlume's names and adds what only Starlume
+has: the channel and category hues, the type roles, a few shared patterns.
+Components use **tokens only, no hex**. Tailwind 4 **with preflight** is
+layered; app.css is unlayered and wins, so never add an element-level rule for
+anything the kit renders. Text sizes are `rem`, never `px`: the text size
+chosen in Settings works through them (the overlay window keeps its own).
+
+Two text roles, in sentence case: `.card-title` (`--font-title`) names a card or a
+group, `.label` (`--font-caption`) a small thing under it. Lekton is for names of
+things, versions and large figures, never for a title.
+
+Home is the kit's `Dashboard`. A module's card (`HomeCard` in `modules/types.ts`) draws
+all of itself, without a title row, and must fit every size it offers: one that is
+higher stretches its row, and every card in it.
+
+Controls and marks are the kit's: `Button`, `SearchField`, `NumberInput`,
+`Figures`, `Tag`, `data-tip` for a tooltip (never `title` on an element). A
+status or a channel is `components/Pill.svelte`. `.input` stays for the fields
+the kit has no part for. A pattern on 2+ pages goes to the kit when there is
 one right answer (fix in kit, bump — never copy a kit part into the app), to
 app.css when it is Starlume idiom, scoped `<style>` only for page-specific
-layout. Catalogs are `Surface.Root` → `Surface.List` → `Expand.Row`; the
-windowed list, never a pager. Game text goes through `RichText.svelte`, never
-`{@html}`. Icons: lucide-svelte for chrome/nav, Unicode glyphs for inline data
-marks. Three self-hosted faces (Lekton / IBM Plex Sans / JetBrains Mono) under
+layout.
+
+The app draws its own title bar (`Shell.WindowBar`, `state/window.svelte.ts`, the layout
+menu in `snap.rs`): page name, Ctrl+K, bell, window buttons. In a browser there is none, and
+the sidebar has these. A section's pages stand in the sidebar (`NavEntry.pages`). The title
+bar names the page, so no page shows its title. Every page starts with `PageBar`: one row for its views, its search
+and what holds for all of it, gone when there is none of that, with the title in it for
+screen readers. What a section's pages share is in its `+layout.svelte` (`keepSearch`
+there keeps each page's search); a page puts its search into the layout's bar with
+`BarLead`. What sticks while the page scrolls sticks at `var(--bar)`, under the bar. Tabs
+on a page are views of that page. Catalogs are
+`Surface.Root` → `Surface.List`; the windowed list, never a pager, and a page
+whose rows need whole records gives it a `sample` for the rows it draws while
+loading. One with a rail and the picked thing beside its list (Contracts, Crafting, Items, the Rock finder) is
+built from `components/browse`, so both look and fold the same. `components/expand` (details that open under a row) is on its way out:
+the kit shows details beside a list, each page moves with its own design pass,
+and nothing new is built on it.
+
+Game text goes through `RichText.svelte`, never `{@html}`. Icons:
+lucide-svelte for chrome/nav, Unicode glyphs for inline data marks. Three
+self-hosted faces (Lekton / IBM Plex Sans / JetBrains Mono) under
 `static/fonts/` — **no webfont CDN**, since a runtime font fetch would violate
 the online-policy invariant.
 

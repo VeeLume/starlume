@@ -119,23 +119,23 @@ export function paintFlight(ctx: CanvasRenderingContext2D, d: FlightDrawn | null
     ctx.setLineDash([]);
   };
   const dark = inks.clear(70, "--bg-sunk");
-  stroke(d.past, dark, 3.4);
-  stroke(d.past, inks.clear(75, "--hue-rose"), 1.6);
+  stroke(d.past, inks.clear(16, "--hue-rose"), 6);
+  stroke(d.past, inks.clear(60, "--hue-rose"), 1.6);
   stroke(d.track, dark, 4);
   stroke(d.track, inks.clear(100, "--text-strong"), 2);
   stroke(d.way, dark, 4);
-  stroke(d.way, inks.clear(100, "--accent"), 2, [7, 6]);
+  stroke(d.way, inks.clear(100, "--primary"), 2, [7, 6]);
   stroke(d.ring, inks.clear(55, "--text-strong"), 1, [2, 4]);
   if (d.target) {
     const { x, y } = d.target;
-    for (const [ink, wide] of [[dark, 5], [inks.clear(100, "--accent"), 2.2]] as const) { // prettier-ignore
+    for (const [ink, wide] of [[dark, 5], [inks.clear(100, "--primary"), 2.2]] as const) { // prettier-ignore
       ctx.beginPath();
       ctx.arc(x, y, 9, 0, Math.PI * 2);
       ctx.strokeStyle = ink;
       ctx.lineWidth = wide;
       ctx.stroke();
     }
-    ctx.fillStyle = inks.clear(100, "--accent");
+    ctx.fillStyle = inks.clear(100, "--primary");
     ctx.beginPath();
     ctx.arc(x, y, 3, 0, Math.PI * 2);
     ctx.fill();
@@ -180,6 +180,32 @@ export function trailOf(atlas: Atlas, sessions: StayView[][]): { node: Node; at:
     .filter((stays) => stays.length);
 }
 
+/** A way between two places, there and back alike. */
+export interface Way {
+  a: Node;
+  b: Node;
+  /** How often it was flown, */
+  times: number;
+  /** and how long ago the last time: 0 is the newest of all, 1 the oldest. */
+  ago: number;
+}
+/** What the trail has in one system, each way once. */
+export function waysOf(trail: { node: Node; at: number }[][], legs: (a: Node, b: Node) => [Node, Node][]): Way[] {
+  const ways = new Map<string, { a: Node; b: Node; times: number; last: number }>();
+  for (const stays of trail) {
+    for (const [i, to] of stays.entries()) {
+      for (const [a, b] of i ? legs(stays[i - 1].node, to.node) : []) {
+        const key = [a.id, b.id].sort().join("|");
+        const was = ways.get(key);
+        ways.set(key, { a, b, times: (was?.times ?? 0) + 1, last: Math.max(was?.last ?? 0, to.at) });
+      }
+    }
+  }
+  const all = [...ways.values()];
+  const [first, last] = [Math.min(...all.map((w) => w.last)), Math.max(...all.map((w) => w.last))];
+  return all.map(({ last: at, ...w }) => ({ ...w, ago: last > first ? (last - at) / (last - first) : 0 }));
+}
+
 // ── In words ────────────────────────────────────────────────────────────────
 
 /** Meters, or kilometers from one on. */
@@ -192,6 +218,11 @@ export function clock(s: number): string {
   const all = Math.round(s);
   const [h, m, rest] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, String(all % 60).padStart(2, "0")];
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
+}
+/** The least and the most it can be; one time when they are the same. */
+export function clocks([least, most]: [number, number]): string {
+  const [a, b] = [clock(least), clock(most)];
+  return a === b ? a : `${a} to ${b}`;
 }
 /** Which way to turn; close enough to ahead it is just that. */
 export const turn = (deg: number): string => (Math.abs(deg) < 1.5 ? "Straight on" : `${Math.round(Math.abs(deg))}° ${deg > 0 ? "right" : "left"}`);

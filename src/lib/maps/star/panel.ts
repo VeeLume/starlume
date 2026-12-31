@@ -21,6 +21,7 @@ import {
   type System,
 } from "./atlas";
 import { OUTPOST, OUTPOSTS, kindName, rocksOf } from "./glyphs";
+import { lasting, lightAt } from "./daylight";
 import type { LayerId, Stop } from "./layers";
 import { GROUP, SYSTEM, TRIP, focusOf, home, listOf, type At } from "./nav";
 import { SERVICES, inShort } from "./services";
@@ -221,7 +222,7 @@ function bodyPanel(w: PanelWish, s: System, body: Node, root: Crumb): Lists & Pi
   return {
     title: body.name,
     sub: planet ? `Moon of ${planet.name}` : `Planet in ${s.name}`,
-    figures: [],
+    figures: body.day ? [{ value: lasting(body.day * 3600), label: "day length" }] : [],
     crumbs: [root, ...(planet ? [{ name: planet.name, to: { ...home(s.name), sel: planet.id } }] : [])],
     sections,
     body,
@@ -276,14 +277,22 @@ export interface Detail {
   open: Node | null;
 }
 
-export function detailOf(atlas: Atlas, n: Node, key: string, here: Node | null): Detail {
+/** How long the light stays as it is at a place on the ground. */
+function lightOf(atlas: Atlas, n: Node, now: number): Figure[] {
+  const up = upOf(atlas, n);
+  if (!up || !n.off || n.group || (n.kind !== "outpost" && n.kind !== "city")) return [];
+  const { day, turns } = lightAt(up, n.off, now);
+  return turns === null ? [{ value: day ? "Day" : "Night", label: "always" }] : [{ value: lasting(turns), label: day ? "until sunset" : "until sunrise" }];
+}
+
+export function detailOf(atlas: Atlas, n: Node, key: string, here: Node | null, now: number): Detail {
   const s = systemOf(atlas, n);
   const up = upOf(atlas, n);
   const figures: Figure[] = [];
   if (n.kind === "outpost" && n.off) figures.push({ value: nearestMarker(n.off), label: "nearest marker" });
   else if (!up) figures.push({ value: gm(len(n.pos)), label: "from the star" });
   else if (n.kind !== "city" && key !== up.id) figures.push({ value: gm(off(n)), label: `from ${up.name}` });
-  figures.push(...fromYou(atlas, here, n));
+  figures.push(...fromYou(atlas, here, n), ...lightOf(atlas, n, now));
   let near: Detail["near"] = [];
   if (n.kind === "outpost" && up && n.off) {
     const a = unit(n.off);
@@ -349,7 +358,7 @@ export function offersOf(places: { name: string; has: Service[] }[]): Tip["offer
 
 /** What a place is, in short. `of` are the places its marks stand for: with a
  *  planet's it says where around it they are, or how many. */
-export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], facts: (n: Node) => Fact[], services: (n: Node) => Service[]): Tip {
+export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], facts: (n: Node) => Fact[], services: (n: Node) => Service[], now: number): Tip {
   const s = systemOf(atlas, n);
   const up = upOf(atlas, n);
   const beside = nearTo(s, n);
@@ -358,6 +367,7 @@ export function tipOf(atlas: Atlas, n: Node, title: string, of: Node[], facts: (
     if (beside) figures.push({ value: gm(len(apart(n, beside))), label: `from ${beside.name}` });
     else if (!up) figures.push({ value: gm(len(n.pos)), label: "from the star" });
     else if (n.kind !== "city" && n.kind !== "outpost") figures.push({ value: gm(off(n)), label: `from ${up.name}` });
+    figures.push(...lightOf(atlas, n, now));
   }
   const all = [...(n.group || n.kind === "marker" ? [] : facts(n)).map((f) => ({ ...f, small: "" })), ...of.filter((x) => x.id !== n.id).sort(byLanding).flatMap((x) => facts(x).map((f) => ({ ...f, small: shortName(x) })))];
   // The same at several places is one fact, where it has no value to tell.

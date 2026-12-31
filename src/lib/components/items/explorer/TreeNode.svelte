@@ -87,7 +87,7 @@
     background: var(--bg-raised);
   }
   .tnode.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .tnode :global(svg) {
@@ -95,7 +95,7 @@
     opacity: 0.75;
   }
   .tnode :global(.warn) {
-    color: var(--warn);
+    color: var(--warning-text);
     opacity: 1;
   }
   .caret {

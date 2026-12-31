@@ -11,7 +11,7 @@
   // at a minimum quality per stat its recipe moves (./CraftBar): the page
   // and this list then read it crafted, and Plans takes it from here.
   import { X } from "lucide-svelte";
-  import { Segmented } from "@veelume/ui";
+  import { Button, Segmented } from "@veelume/ui";
   import type { CandidateView, CraftMarkView, OfferView, Plan, TourView } from "$lib/bindings";
   import CraftBar from "./CraftBar.svelte";
   import { damageType, figuresFor, SIGNALS } from "./figures";
@@ -420,12 +420,12 @@
     <div class="row h" style={grid}>
       <span>Part</span>{#if showSize}<span>Size</span>{/if}{#if showGrade}<span>Class</span>{/if}
       {#each columns as col (col.key)}
-        <button type="button" class="hc" class:on={order?.key === col.key} title={col.hint} onclick={() => sortBy(col.key, col.better)}
+        <button type="button" class="hc" class:on={order?.key === col.key} data-tip={col.hint} onclick={() => sortBy(col.key, col.better)}
           >{col.label}{col.unit ? ` ${col.unit}` : ""}{order?.key === col.key ? (order.dir > 0 ? " ↓" : " ↑") : ""}</button
         >
       {/each}
       {#each extras as x (x.key)}
-        <button type="button" class="hc" class:on={order?.key === x.key} title={x.hint} onclick={() => sortBy(x.key, x.better)}
+        <button type="button" class="hc" class:on={order?.key === x.key} data-tip={x.hint} onclick={() => sortBy(x.key, x.better)}
           >{x.label}{order?.key === x.key ? (order.dir > 0 ? " ↓" : " ↑") : ""}</button
         >
       {/each}
@@ -445,7 +445,7 @@
           <span class="nm"
             ><b>{c.name}</b>{#if kind === "WeaponGun" && damageType(c.stats)}<small class="dt">{damageType(c.stats)}</small>{/if}{#if c.fitted}<small
                 class="fit">fitted</small
-              >{/if}{#if own}<small class="own" title={ownedList(c)}>{own} owned</small><small class="at" title={ownedList(c)}
+              >{/if}{#if own}<small class="own" data-tip={ownedList(c)}>{own} owned</small><small class="at" data-tip={ownedList(c)}
                 >{ownedAt(c)}</small
               >{/if}</span
           >
@@ -459,7 +459,7 @@
               class="v"
               class:best={v !== null && col.better !== 0 && shown(v, col.digits) === best[col.key] && (list?.length ?? 0) > 1}
               class:made={stock !== null}
-              title={stock !== null ? `As sold: ${col.text ? col.text(stock) : num(stock, col.digits)}` : undefined}
+              data-tip={stock !== null ? `As sold: ${col.text ? col.text(stock) : num(stock, col.digits)}` : undefined}
               >{v !== null && col.text ? col.text(v) : num(v, col.digits)}{#if stock !== null && v !== null && stock !== 0}<small class="chg"
                   >{v >= stock ? "+" : "−"}{Math.abs(((v - stock) / stock) * 100).toFixed(1)}%</small
                 >{/if}</span
@@ -467,7 +467,7 @@
           {/each}
           {#each extras as x (x.key)}
             {@const xv = x.get(c)}
-            <span class="v" title={x.title?.(c)}>{xv === null || xv === undefined ? "—" : x.fmt(xv)}</span>
+            <span class="v" data-tip={x.title?.(c)}>{xv === null || xv === undefined ? "—" : x.fmt(xv)}</span>
           {/each}
           {#if impact}
             <span class="imp">{imp === null ? "—" : impact.fmt(imp)}<small class={d.tone}>{c.fitted ? "now" : d.text}</small></span>
@@ -484,8 +484,8 @@
     {#if extras.some((x) => x.key === "_buy" || x.key === "_market")}<span class="faint">Prices: <UexLink /> player reports</span>{/if}
     <span class="faint">Click a column to sort</span>
     <span class="grow"></span>
-    <button type="button" class="btn" onclick={() => onpick(null)}>Leave empty</button>
-    <button type="button" class="btn" onclick={onclose}>Cancel</button>
+    <Button variant="secondary" onclick={() => onpick(null)}>Leave empty</Button>
+    <Button variant="secondary" onclick={onclose}>Cancel</Button>
   </div>
 </div>
 
@@ -498,7 +498,7 @@
     width: fit-content;
     max-width: 100%;
     min-width: 560px;
-    max-height: min(720px, calc(100vh - 120px));
+    max-height: min(720px, calc(100vh - var(--window-bar) - 80px));
     padding: 12px 16px 12px;
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
@@ -520,23 +520,18 @@
     padding-inline: 8px;
   }
   .grp {
+    font: var(--font-caption);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 10px 0 2px;
     padding-bottom: 3px;
     border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-    font-family: var(--font-display);
-    font-size: 0.72rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     color: var(--text-dim);
   }
   .grp small {
     font-family: var(--font-mono);
     font-weight: var(--weight-normal);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   .body .row.h {
@@ -564,7 +559,7 @@
     padding: 0 6px;
     border-radius: var(--radius-chip);
     border: 1px solid var(--accent-border);
-    color: var(--accent);
+    color: var(--primary-text);
   }
   /* The fitted part as crafted: a quiet strip under the header. */
   .ph .input {
@@ -608,14 +603,12 @@
     cursor: default;
   }
   .row.h {
+    font: var(--font-caption);
     cursor: default;
     padding-block: 0 6px;
     border-bottom: 1px solid var(--border);
     border-radius: 0;
-    font-size: 0.64rem;
-    letter-spacing: 0.03em;
-    text-transform: var(--label-transform);
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row.h:hover {
     background: none;
@@ -633,7 +626,7 @@
     overflow-wrap: break-word;
   }
   .hc.on {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .nm {
     display: flex;
@@ -649,17 +642,13 @@
     text-overflow: ellipsis;
   }
   .fit {
-    font: 600 0.6rem var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--accent);
+    font: var(--font-caption);
+    color: var(--primary-text);
   }
   /* Free copies in your storage (My Items): one you can fit right away. */
   .own {
-    font: 600 0.6rem var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--good);
+    font: var(--font-caption);
+    color: var(--success-text);
   }
   /* Where those copies are. In a narrow name column the place gives way
    * first, then the name; the marks never do. */
@@ -688,7 +677,7 @@
     white-space: nowrap;
   }
   .v.best {
-    color: var(--good);
+    color: var(--success-text);
   }
   /* Crafted at the bar's qualities: the figure in the quality hue, its
    * change from as sold beside it. */
@@ -715,17 +704,17 @@
     color: var(--text-faint);
   }
   .imp small.good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .imp small.bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .faint {
     font-size: 0.78rem;
     color: var(--text-faint);
   }
   .err {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .pf {
     display: flex;

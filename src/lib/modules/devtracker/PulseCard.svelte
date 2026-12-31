@@ -1,10 +1,16 @@
+<script module lang="ts">
+  import Self from "./PulseCard.svelte";
+  export { card };
+</script>
+
 <script lang="ts">
   // The dev tracker on Home: ops posts of the last two days first, then the
-  // newest unread, three of each at most, topped up with the newest posts
-  // to four lines when little is new — in the feed's shapes (monogram,
-  // lobby or kind chip). The unread count is the card's heading badge
-  // (descriptor). Before the opt-in it is the explainer. Reads the store;
+  // newest unread, three of each at most, then the newest posts, as many as
+  // the card has room for, in the feed's shapes (monogram, lobby or kind
+  // chip). Before the opt-in it is the explainer. Reads the store;
   // the poll runs Rust-side.
+  import { Card, ShortList } from "@veelume/ui";
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { DevPostView } from "$lib/bindings";
   import { devtrackerStore, openPost, watchDevtracker } from "$lib/state/devtracker.svelte";
@@ -26,14 +32,15 @@
       .slice(0, 3),
   );
 
-  const MIN_LINES = 4;
-  const lines = $derived.by(() => {
+  /** As many as the card has room for are drawn. */
+  const LINES = 12;
+  const rows = $derived.by(() => {
     const picked = [...ops, ...unread];
     for (const p of overview?.posts ?? []) {
-      if (picked.length >= MIN_LINES) break;
+      if (picked.length >= LINES) break;
       if (p.shown && !picked.some((q) => q.key === p.key)) picked.push(p);
     }
-    return picked;
+    return picked.map((post) => ({ key: post.key, title: post.author, post }));
   });
 
   const headline = (p: DevPostView) => p.subject ?? p.body.replace(/\s+/g, " ");
@@ -43,81 +50,82 @@
   onDestroy(() => stop?.());
 </script>
 
-{#if overview?.gate.state === "closed"}
-  <GateNotice reason={overview.gate.reason} compact />
-{:else if overview}
-  {#each lines as p (p.key)}
-    <button class="line" onclick={() => void openPost(p.key)} title="Open on Spectrum">
-      <Monogram name={p.author} size={26} />
-      <span class="txt">
-        <span class="who">
-          {p.author}
-          {#if p.kind === "chat"}
-            {#if p.place}<span class="hue-chip" style:--hue="var(--hue-chat)"># {p.place}</span>{/if}
-          {:else}
-            <span class="hue-chip" style:--hue={p.kind === "thread" ? "var(--hue-thread)" : "var(--hue-reply)"}>
-              {p.kind === "thread" ? "Thread" : "Reply"}
-            </span>
-          {/if}
-          {#if p.ops}<span class="badge accent">ops</span>{/if}
-        </span>
-        <span class="what">{headline(p)}</span>
-      </span>
-      <span class="when">{postAge(p.time_ms)}</span>
-    </button>
-  {:else}
-    <p class="dim">
-      {overview.fetched_at
+{#snippet card()}<Self />{/snippet}
+
+<Card flush>
+  {#if overview?.gate.state === "closed"}
+    <div class="gate"><GateNotice reason={overview.gate.reason} compact /></div>
+  {:else if overview}
+    <ShortList
+      {rows}
+      allHref="/devtracker"
+      total={overview.posts.filter((p) => p.shown).length}
+      empty={overview.fetched_at
         ? "No staff posts in the last 30 days made it through the filter."
         : "Waiting for the first check…"}
-    </p>
-  {/each}
-{/if}
+      onselect={(r) => void openPost(r.key)}
+    >
+      {#snippet row({ post: p })}
+        <Monogram name={p.author} size={28} />
+        <span class="txt">
+          <span class="who">
+            <b>{p.author}</b>
+            {#if p.kind === "chat"}
+              {#if p.place}<Pill label="# {p.place}" tone="hue-chat" />{/if}
+            {:else}
+              <Pill label={p.kind === "thread" ? "Thread" : "Reply"} tone={p.kind === "thread" ? "hue-thread" : "hue-reply"} />
+            {/if}
+            {#if p.ops}<Pill label="ops" tone="primary" />{/if}
+          </span>
+          <span class="line">
+            <span class="what">{headline(p)}</span>
+            <span class="when">{postAge(p.time_ms)}</span>
+          </span>
+        </span>
+      {/snippet}
+    </ShortList>
+  {/if}
+</Card>
 
 <style>
-  .line {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 10px;
-    width: 100%;
-    padding: 7px 0;
-    text-align: left;
-    border-top: 1px solid var(--border-soft);
-  }
-  .line:first-child {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .line:hover .what {
-    color: var(--accent);
+  .gate {
+    padding: var(--gap) var(--pad);
   }
   .txt {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
-  .who {
+  .who,
+  .line {
     display: flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
+  }
+  .line {
+    align-items: baseline;
+    gap: 12px;
+  }
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: var(--weight-semibold);
-    font-size: var(--text-small);
     color: var(--text-strong);
   }
   .what {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text-dim);
   }
   .when {
-    font-size: var(--text-small);
-    color: var(--text-faint);
+    font-size: var(--type-caption);
+    color: var(--text-dim);
     white-space: nowrap;
   }
 </style>

@@ -1,16 +1,13 @@
 <script lang="ts">
   // A crack share as a short bar and its number, with the change against
-  // what it would replace. `adds` reads it as what a crew mate adds ("+38").
-  // `null`: can't break; `undefined`: still being worked out.
+  // what it would replace. `null`: can't break; `undefined`: still being worked out.
   let {
     value,
     delta = null,
-    adds = false,
   }: {
     /** 0..100. */
     value: number | null | undefined;
     delta?: number | null;
-    adds?: boolean;
   } = $props();
 </script>
 
@@ -19,7 +16,7 @@
   <span class="n">
     {#if value === undefined}<span class="faint">…</span>
     {:else if value === null}<span class="faint">—</span>
-    {:else}{adds ? `+${value}` : value}{#if delta}<small class:up={delta > 0} class:dn={delta < 0}
+    {:else}{value}{#if delta}<small class:up={delta > 0} class:dn={delta < 0}
           >{delta > 0 ? "+" : "−"}{Math.abs(delta)}</small
         >{/if}{/if}
   </span>
@@ -43,11 +40,11 @@
   .bar i {
     display: block;
     height: 100%;
-    background: color-mix(in srgb, var(--good) 70%, transparent);
+    background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .n {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }
@@ -56,10 +53,10 @@
     margin-left: 3px;
   }
   .up {
-    color: var(--good);
+    color: var(--success-text);
   }
   .dn {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   .faint {
     color: var(--text-faint);

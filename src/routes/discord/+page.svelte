@@ -4,6 +4,7 @@
   // what it shares, and a preview of what Discord gets right now, drawn
   // from the live session by the Rust worker (presence.rs).
   import { Segmented, Settings, Switch } from "@veelume/ui";
+  import PageBar from "$lib/components/PageBar.svelte";
   import type { PlaceLevel, PresenceSettings, PresenceStatus } from "$lib/bindings";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
   import { presenceStore, watchPresence } from "$lib/state/presence.svelte";
@@ -70,11 +71,13 @@
   ];
 </script>
 
+{#snippet mark()}
+  {#if view}<span class="dc-mark" class:on={view.status === "shown"}><i></i>{view.status === "shown" ? "On your profile" : "Not on your profile"}</span>{/if}
+{/snippet}
+
+<PageBar title="Discord" lead={mark} />
+
 <div class="dc-page">
-  <header class="dc-head">
-    <h1>Discord</h1>
-    {#if view}<span class="dc-mark" class:on={view.status === "shown"}><i></i>{view.status === "shown" ? "On your profile" : "Not on your profile"}</span>{/if}
-  </header>
   {#if settings && presence}
     <Settings.Section>
       <Settings.Row
@@ -124,12 +127,12 @@
           <div class="body">
             <span class="art">
               {#if picture(activity?.assets?.large_image)}
-                <img class="big" src={picture(activity?.assets?.large_image)} alt="" title={activity?.assets?.large_text ?? ""} />
+                <img class="big" src={picture(activity?.assets?.large_image)} alt="" data-tip={activity?.assets?.large_text ?? ""} />
               {:else}
                 <span class="big empty"></span>
               {/if}
               {#if picture(activity?.assets?.small_image)}
-                <img class="small" src={picture(activity?.assets?.small_image)} alt="" title={activity?.assets?.small_text ?? ""} />
+                <img class="small" src={picture(activity?.assets?.small_image)} alt="" data-tip={activity?.assets?.small_text ?? ""} />
               {/if}
             </span>
             <span class="txt">
@@ -164,17 +167,7 @@
     flex-direction: column;
     gap: 12px;
     max-width: 880px;
-  }
-  .dc-head {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 26px;
-  }
-  .dc-head h1 {
-    margin: 0;
-    line-height: 1;
-    letter-spacing: 0.02em;
+    margin-top: 8px;
   }
   .dc-mark {
     display: inline-flex;
@@ -190,7 +183,7 @@
     background: var(--text-faint);
   }
   .dc-mark.on i {
-    background: var(--good);
+    background: var(--success);
   }
   .note {
     margin: 6px 0 0;
@@ -201,7 +194,7 @@
     color: var(--text-dim);
   }
   .note a {
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .prev {
     display: flex;
@@ -277,7 +270,7 @@
   }
   .time {
     font-family: var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .btn {
     padding: 6px;

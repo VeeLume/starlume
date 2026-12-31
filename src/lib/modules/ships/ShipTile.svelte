@@ -61,12 +61,12 @@
   </span>
   <span class="body">
     <span class="who">
-      {#if market?.pad}<span class="pad" title="Lands on a {market.pad} pad">{market.pad}</span>{/if}
+      {#if market?.pad}<span class="pad" data-tip="Lands on a {market.pad} pad">{market.pad}</span>{/if}
       <span class="maker">{ship.manufacturer ?? ship.manufacturerCode ?? ""}</span>
     </span>
     {#if kind}<span class="kind">{kind}</span>{/if}
     <span class="figs">
-      <span title={crewTitle(ship.seats)}><i>crew</i>{ship.seats.crew}</span>
+      <span data-tip={crewTitle(ship.seats)}><i>crew</i>{ship.seats.crew}</span>
       {#if ship.cargo}<span><i>cargo</i>{ship.cargo.toLocaleString("en-US")} SCU</span>{/if}
     </span>
     <span class="cost">
@@ -83,11 +83,11 @@
       </span>
       <span class="side">
         {#if market?.buyShops}
-          <span class="avail" title="Shops UEX lists selling it">{market.buyShops} {market.buyShops === 1 ? "shop" : "shops"}</span>
+          <span class="avail" data-tip="Shops UEX lists selling it">{market.buyShops} {market.buyShops === 1 ? "shop" : "shops"}</span>
         {:else if market?.rentShops}
-          <span class="avail rent" title="Shops UEX lists renting it">{market.rentShops} to rent</span>
+          <span class="avail rent" data-tip="Shops UEX lists renting it">{market.rentShops} to rent</span>
         {/if}
-        {#if market?.storeUsd}<span class="usd" title="Standalone price on the pledge store">${market.storeUsd.toLocaleString("en-US")}</span>{/if}
+        {#if market?.storeUsd}<span class="usd" data-tip="Standalone price on the pledge store">${market.storeUsd.toLocaleString("en-US")}</span>{/if}
       </span>
     </span>
   </span>
@@ -158,9 +158,7 @@
     gap: 5px;
   }
   .note {
-    font: 600 0.62rem var(--font-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: var(--font-caption);
     padding: 1px 7px;
     border-radius: var(--radius-pill);
     color: var(--text-strong);
@@ -169,12 +167,12 @@
   }
   .note.new {
     color: var(--on-accent);
-    background: var(--accent);
+    background: var(--primary);
     border-color: transparent;
   }
   .note.rent {
-    color: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+    color: var(--warning-text);
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
   }
   .body {
     display: flex;
@@ -274,10 +272,10 @@
   .avail::before {
     content: "●";
     margin-right: 5px;
-    color: var(--good);
+    color: var(--success-text);
   }
   .avail.rent::before {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .usd {
     font: 0.74rem var(--font-mono);

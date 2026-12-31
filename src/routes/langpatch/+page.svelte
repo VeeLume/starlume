@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pill from "$lib/components/Pill.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   // Layout (design pass, 2026-10-15): list and detail, so the page fits the
@@ -11,9 +12,10 @@
   import { Button, Segmented, Switch, storedValue } from "@veelume/ui";
   import { AlertTriangle, Cpu, Crosshair, Puzzle, Ruler, Target } from "lucide-svelte";
   import type { LangpatchInstallView } from "$lib/bindings";
-  import { channelHue } from "$lib/channels";
+  import { channelHue, channelTone } from "$lib/channels";
   import { installChangelist, installVersion } from "$lib/home/version";
   import { postAge } from "$lib/modules/devtracker/time";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { gameTag } from "$lib/components/langpatch/preview";
   import { patcherSummary } from "$lib/components/langpatch/examples";
   import PatcherExample from "$lib/components/langpatch/PatcherExample.svelte";
@@ -114,23 +116,26 @@
   }
 </script>
 
+{#snippet auto()}
+  {#if overview}
+    <label class="switch-row">
+      Keep patches up to date
+      <Switch
+        label="Keep patches up to date"
+        checked={overview.auto_patch}
+        onchange={(v) => mutate((u) => (u.auto_patch = v))}
+      />
+    </label>
+  {/if}
+{/snippet}
+
 <div class="lp-page">
+  <PageBar title="Text Patching" children={auto} />
   {#if langpatchStore.error}
     <p class="text-sm text-destructive">{langpatchStore.error}</p>
   {/if}
 
   {#if overview}
-    <div class="top">
-      <label class="switch-row">
-        Keep patches up to date
-        <Switch
-          label="Keep patches up to date"
-          checked={overview.auto_patch}
-          onchange={(v) => mutate((u) => (u.auto_patch = v))}
-        />
-      </label>
-    </div>
-
     <div class="cols">
       <div class="left">
         {#each overview.installs as install (install.channel_key)}
@@ -144,8 +149,8 @@
           {@const text = stateText(install)}
           <article class="install" class:off={!install.selected} style:--hue={channelHue(install.channel_key)}>
             <div class="install-top">
-              <span class="hue-chip">{install.channel.toUpperCase()}</span>
-              <span class="version" title={installChangelist(install.version) ? `build ${installChangelist(install.version)}` : undefined}>
+              <Pill label={install.channel.toUpperCase()} tone={channelTone(install.channel_key)} />
+              <span class="version" data-tip={installChangelist(install.version) ? `build ${installChangelist(install.version)}` : undefined}>
                 {installVersion(install.version)}
               </span>
               <span class="grow"></span>
@@ -166,7 +171,7 @@
             {#if install.selected}
               <div class="acts">
                 <Button
-                  variant={install.state === "foreign" ? "primary" : "outline"}
+                  variant={install.state === "foreign" ? "primary" : "secondary"}
                   disabled={langpatchStore.busy}
                   onclick={() => applyLangpatch(install.channel_key)}
                   title={install.state === "foreign" ? "Patch it with your settings again" : undefined}
@@ -190,7 +195,7 @@
         {/each}
 
         <div>
-          <h2 class="label">Patchers</h2>
+          <h2 class="card-title">Patchers</h2>
           <div class="plist" role="listbox" aria-label="Patchers">
             {#each overview.patchers as patcher (patcher.id)}
               {@const Icon = PATCHER_ICONS[patcher.id] ?? Puzzle}
@@ -224,11 +229,11 @@
             class="input"
             type="text"
             placeholder="Language pack (optional)"
-            title="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working."
+            data-tip="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working." aria-label="A community translation: path or URL of a global.ini (e.g. German). It overlays the base text before enrichment; URLs are cached, so offline re-patches keep working."
             bind:value={packInput}
           />
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={langpatchStore.busy}
             onclick={() => mutate((u) => (u.language_pack = packInput.trim() || null))}
           >
@@ -248,7 +253,7 @@
               <h3>
                 {selected.name}
                 {#if selected.uses_replace_ops && overview.language_pack}
-                  <span class="replaces" title="Replaces whole values — overwrites language-pack text for its keys">
+                  <span class="replaces" data-tip="Replaces whole values — overwrites language-pack text for its keys">
                     overwrites pack text
                   </span>
                 {/if}
@@ -266,7 +271,7 @@
                     {@const tag = gameTag(option.description)}
                     <!-- An option is a setting, on or off: a Switch (style guide); the
                          label's text toggles it too. -->
-                    <label class="check opt-check" title={option.description}>
+                    <label class="check opt-check" data-tip={option.description}>
                       <Switch
                         label={option.label}
                         disabled={!selected.enabled}
@@ -282,7 +287,7 @@
               {#each choices as option (option.id)}
                 {#if option.kind.type === "Choice"}
                   <div class="choice-row">
-                    <span title={option.description}>{option.label}</span>
+                    <span data-tip={option.description}>{option.label}</span>
                     <Segmented
                       options={option.kind.choices}
                       value={selected.values[option.id] ?? option.default}
@@ -299,7 +304,7 @@
             <MissionSamplePanel />
           {:else}
             <div class="example">
-              <span class="label">{selected.id === "label_fixes" ? "What it shortens" : "Example"}</span>
+              <span class="card-title">{selected.id === "label_fixes" ? "What it shortens" : "Example"}</span>
               <PatcherExample patcher={selected} />
             </div>
           {/if}
@@ -312,18 +317,15 @@
 </div>
 
 <style>
-  /* The page fits the window (main's padding on both sides); only the
+  /* The page fits the window; only the
    * preview inside the detail scrolls. A narrow window stacks and scrolls. */
   .lp-page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
-    height: calc(100vh - 2 * var(--content-pad));
+    --page-gap: var(--space-5);
+    gap: var(--page-gap);
+    height: 100%;
     min-height: 0;
-  }
-  .top {
-    display: flex;
-    justify-content: flex-end;
   }
   .switch-row {
     display: inline-flex;
@@ -349,15 +351,9 @@
   .grow {
     flex: 1;
   }
-  .label {
+  .card-title {
     display: block;
     margin: 0 0 6px;
-    font-family: var(--font-display);
-    font-size: 0.75rem;
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
-    text-transform: var(--label-transform);
-    letter-spacing: var(--label-tracking);
   }
 
   /* The install in brief: a channel card like Home's. */
@@ -401,7 +397,7 @@
     color: var(--text-strong);
   }
   .why b.warn {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .acts {
     display: flex;
@@ -429,11 +425,11 @@
     background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .pitem:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   .pitem.sel {
-    background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    background: color-mix(in srgb, var(--primary) 10%, var(--bg-raised));
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   }
   .pitem :global(svg) {
     color: var(--text-faint);
@@ -501,7 +497,7 @@
     margin-left: 8px;
     font-size: var(--text-small);
     font-weight: var(--weight-normal);
-    color: var(--warn);
+    color: var(--warning-text);
   }
   .detail.off .opts {
     opacity: 0.55;

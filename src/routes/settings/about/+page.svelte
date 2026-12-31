@@ -47,7 +47,7 @@
 <Settings.Page title="About">
   <Settings.Section>
     <Settings.Row label={`Starlume ${guide.version ?? ""}`} hint="Update checks run at startup.">
-      <Button variant="outline" onclick={() => checkForUpdates(true)}>Check for updates</Button>
+      <Button variant="secondary" onclick={() => checkForUpdates(true)}>Check for updates</Button>
     </Settings.Row>
   </Settings.Section>
 
@@ -59,14 +59,14 @@
     {/if}
     {#each releases as r (r.version)}
       <Settings.Row label={`What's new in ${r.version}`} hint={r.changes.map((c) => c.title).join(", ")}>
-        <Button variant="outline" onclick={() => goto(`/whats-new?v=${r.version}`)}>Open</Button>
+        <Button variant="secondary" onclick={() => goto(`/whats-new?v=${r.version}`)}>Open</Button>
       </Settings.Row>
     {/each}
   </Settings.Section>
 
   <Settings.Section>
     <Settings.Row label="Setup" hint="Modules, privacy and the tray, from the start.">
-      <Button variant="outline" onclick={openOnboarding}>Run again</Button>
+      <Button variant="secondary" onclick={openOnboarding}>Run again</Button>
     </Settings.Row>
   </Settings.Section>
 
@@ -76,7 +76,7 @@
   >
     {#each CREDITS as c (c.url)}
       <Settings.Row label={c.label} hint={c.hint}>
-        <Button variant="outline" onclick={() => void commands.openCreditLink(c.url)}>{c.action}</Button>
+        <Button variant="secondary" onclick={() => void commands.openCreditLink(c.url)}>{c.action}</Button>
       </Settings.Row>
     {/each}
   </Settings.Section>

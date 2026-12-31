@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerRow, PlanStep, StepKind, Track, TrackKind, Trip, TripStop } from "$lib/bindings";
-import { ago, amount, clock, focusView, ledgerBars, planSteps, span, stepFigure, stopsText, timeText, timeline, trackNote } from "./model";
+import { ago } from "$lib/text";
+import { amount, clock, focusView, ledgerBars, planSteps, span, stepFigure, stopsText, timeText, timeline, trackNote } from "./model";
 
 const stop = (site: string, leg: TripStop["leg"], titles: string[]): TripStop => ({
   site,

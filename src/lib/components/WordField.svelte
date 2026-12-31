@@ -35,7 +35,7 @@
   // or Tab takes the pick, Esc closes, Backspace on empty text drops the
   // last word (`onback`). Picks are the caller's: each row carries its own.
   import type { Component } from "svelte";
-  import { Popup } from "@veelume/ui";
+  import { Popup, pageSearch } from "@veelume/ui";
   import { X } from "lucide-svelte";
   import Chevron from "$lib/components/Chevron.svelte";
 
@@ -152,7 +152,7 @@
           <span class="w-label">{w.label}</span>
         {/if}
         {#if w.remove}
-          <button type="button" class="w-x" aria-label={w.removeLabel ?? `Drop ${w.label}`} title={w.removeLabel ?? `Drop ${w.label}`} onclick={w.remove}>
+          <button type="button" class="w-x" aria-label={w.removeLabel ?? `Drop ${w.label}`} data-tip={w.removeLabel ?? `Drop ${w.label}`} onclick={w.remove}>
             <X size={12} />
           </button>
         {/if}
@@ -168,6 +168,7 @@
   <span class="anchor grow">
     <input
       bind:this={input}
+      {@attach pageSearch}
       class="text"
       type="search"
       value={q}
@@ -195,19 +196,20 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 38px;
-    padding: 4px 6px;
+    min-height: var(--control);
+    padding: 3px 6px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
     transition: border-color var(--transition-fast);
   }
   .field.focus {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .anchor {
     position: relative;
     display: inline-flex;
+    min-width: 0;
   }
   .grow {
     flex: 1;
@@ -215,6 +217,7 @@
   }
   .word {
     display: inline-flex;
+    min-width: 0;
     align-items: center;
     height: 28px;
     border-radius: var(--radius-chip);
@@ -236,7 +239,12 @@
     font: inherit;
     cursor: pointer;
   }
+  /* A long name gives way to the typing beside it. */
   .w-label {
+    display: block;
+    overflow: hidden;
+    line-height: 28px;
+    text-overflow: ellipsis;
     cursor: default;
   }
   .w-open :global(.chev) {
@@ -308,12 +316,9 @@
     gap: 1px;
   }
   .wf-group {
+    font: var(--font-caption);
     padding: 8px 8px 3px;
-    font-family: var(--font-mono);
-    font-size: var(--text-badge);
-    letter-spacing: var(--label-tracking);
-    text-transform: uppercase;
-    color: var(--text-faint);
+    color: var(--text-dim);
   }
   .row {
     display: grid;
@@ -338,11 +343,11 @@
     color: var(--text);
   }
   .row.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row.cur {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--text-strong);
   }
   .row.off {

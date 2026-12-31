@@ -3,9 +3,10 @@
   // article's card image (downloaded Rust-side), version and name, the
   // headline items as tags, the facts as stat tiles, and the link to the
   // article.
+  import { sentence } from "$lib/text";
   import { onDestroy, onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { Button } from "@veelume/ui";
+  import { Figure, Figures, Tag, Button } from "@veelume/ui";
   import { ExternalLink } from "lucide-svelte";
   import { openPatchNote, patchNotesStore, watchPatchNotes } from "$lib/state/patchnotes.svelte";
   import { activityFor, activityLabel } from "$lib/state/activities.svelte";
@@ -44,17 +45,15 @@
     image={live.image ? convertFileSrc(live.image) : null}
   >
     {#if tags.length}
-      <div class="tags">{#each tags as t, i (i)}<span class="tag">{t}</span>{/each}</div>
+      <div class="flex flex-wrap gap-1.5">{#each tags as t, i (i)}<Tag label={t} />{/each}</div>
     {/if}
     {#if stats.length}
-      <div class="stat-tiles">
-        {#each stats as s (s.label)}
-          <div class="stat-tile" title="{s.label}: {s.value}"><b>{s.value}</b><span>{s.label}</span></div>
-        {/each}
-      </div>
+      <Figures>
+        {#each stats as s (s.label)}<Figure label={sentence(s.label)} value={String(s.value)} />{/each}
+      </Figures>
     {/if}
     {#snippet action()}
-      <Button variant="outline" onclick={() => void openPatchNote(live.article_url)}>
+      <Button variant="secondary" onclick={() => void openPatchNote(live.article_url)}>
         Read on RSI <ExternalLink size={14} />
       </Button>
     {/snippet}

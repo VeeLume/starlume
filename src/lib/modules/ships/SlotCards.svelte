@@ -21,9 +21,9 @@
     { id: "missiles", label: "Missiles", hue: "var(--hue-sand)", icon: Rocket },
     { id: "countermeasures", label: "Countermeasures", hue: "var(--hue-sand)", icon: Sparkles },
     { id: "shields", label: "Shields", hue: "var(--hue-sky)", icon: Shield },
-    { id: "powerPlants", label: "Power plants", hue: "var(--accent)", icon: Zap },
+    { id: "powerPlants", label: "Power plants", hue: "var(--primary)", icon: Zap },
     { id: "coolers", label: "Coolers", hue: "var(--hue-teal)", icon: Fan },
-    { id: "quantum", label: "Quantum", hue: "var(--accent)", icon: Sparkles },
+    { id: "quantum", label: "Quantum", hue: "var(--primary)", icon: Sparkles },
     { id: "radar", label: "Radar", hue: "var(--hue-sky)", icon: Radar },
     { id: "lifeSupport", label: "Life support", hue: "var(--hue-teal)", icon: HeartPulse },
     { id: "fuel", label: "Fuel", hue: "var(--hue-sand)", icon: Fuel },
@@ -379,11 +379,11 @@
 </script>
 
 {#snippet lead(s: SlotView | null)}
-  <span class="sz" class:locked={s && !s.editable} title={s && !s.editable ? "Can't be changed" : undefined}>{s?.size ? `S${s.size}` : ""}</span>
+  <span class="sz" class:locked={s && !s.editable} data-tip={s && !s.editable ? "Can't be changed" : undefined}>{s?.size ? `S${s.size}` : ""}</span>
 {/snippet}
 
 {#snippet power(on: boolean, paths: string[], label: string)}
-  <button type="button" class="pw" class:offb={!on} title={on ? "Switch off" : "Switch on"} aria-label="{on ? 'Switch off' : 'Switch on'} {label}" onclick={() => ontoggle(paths)}
+  <button type="button" class="pw" class:offb={!on} data-tip={on ? "Switch off" : "Switch on"} aria-label="{on ? 'Switch off' : 'Switch on'} {label}" onclick={() => ontoggle(paths)}
     ><Power size={13} /></button
   >
 {/snippet}
@@ -406,7 +406,7 @@
       <b>{s.itemType === "WeaponDefensive" ? `${cmKind(s)} launcher` : (s.name ?? "Empty")}</b>
       {#if tier(s)}<span class="tier">{tier(s)}</span>{/if}
       {#if s.itemType === "WeaponGun" && damageType(s.stats)}<span class="tier">{damageType(s.stats)}</span>{/if}
-      {#if s.crafted}<span class="crafted" title="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
+      {#if s.crafted}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
       {#if sub && labels.get(k)}<span class="place">{labels.get(k)}</span>{/if}
       {#if facts(s).length}
         <span class="facts">{#each facts(s) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>
@@ -461,7 +461,7 @@
               {/if}
             {:else if gunPower && sys.id === poolBox}
               {@const g = gunPower}
-              <div class="need" title="The weapons pool feeds every gun, pilot and turret alike">
+              <div class="need" data-tip="The weapons pool feeds every gun, pilot and turret alike">
                 <span>Power</span>
                 <span class="tr"><i class:short={g.share < 1} style:width="{g.share * 100}%"></i></span>
                 <b>{num(g.given, 1)} of {num(g.need, 1)} pips</b>
@@ -551,7 +551,7 @@
       {#if r.head.itemType === "MissileLauncher"}
         <div class="racks">
           {#each r.parts as p (key(p))}
-            <button type="button" class="slotchip" class:sel={selected === key(p)} disabled={!p.editable} data-part onclick={() => onpick([p])} title={p.label}>
+            <button type="button" class="slotchip" class:sel={selected === key(p)} disabled={!p.editable} data-part onclick={() => onpick([p])} data-tip={p.label}>
               <small>{p.label?.replace(/^Missile Slot /, "") ?? ""}</small><b>{p.name}</b>
             </button>
           {/each}
@@ -602,12 +602,8 @@
     color: color-mix(in srgb, var(--hue) 85%, var(--text-strong));
   }
   header b {
+    font: var(--font-title);
     flex: 1;
-    font-family: var(--font-display);
-    font-size: 0.78rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
     color: color-mix(in srgb, var(--hue) 35%, var(--text-dim));
   }
   /* Brightness ladder: a panel's one bright thing is its header figure;
@@ -641,7 +637,7 @@
   }
   .sline .warn,
   .sline .warn b {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   /* A figure's change against stock, after it: small, toned. */
   .chg {
@@ -650,10 +646,10 @@
     white-space: nowrap;
   }
   .chg.good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .chg.bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
   /* A group inside a shared panel (Pilot, Turrets): who controls the
    * parts under it, and what they deal. */
@@ -666,9 +662,7 @@
     border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   }
   .grp b {
-    font: var(--weight-bold) 0.7rem var(--font-display);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
+    font: var(--font-caption);
     color: color-mix(in srgb, var(--hue) 45%, var(--text-dim));
   }
   .grp span {
@@ -699,10 +693,10 @@
     display: block;
     height: 100%;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--primary);
   }
   .need .tr i.short {
-    background: var(--warn);
+    background: var(--warning);
   }
   .need b {
     font: 600 0.8rem var(--font-mono);
@@ -710,10 +704,10 @@
   }
   .need small {
     font: 600 0.8rem var(--font-mono);
-    color: var(--good);
+    color: var(--success-text);
   }
   .need small.short {
-    color: var(--warn);
+    color: var(--warning-text);
   }
   /* A part line: chevron, size, name (and grade), figure, power. Every
    * line shares the columns, so sizes, names and figures align down a
@@ -732,7 +726,7 @@
   }
   .ln.sel {
     background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--primary);
   }
   .ln.off .nm,
   .ln.off .fig,
@@ -815,7 +809,7 @@
   .crafted {
     font: 600 0.66rem var(--font-mono);
     letter-spacing: 0.04em;
-    color: var(--accent);
+    color: var(--primary-text);
     white-space: nowrap;
   }
   .fig {
@@ -832,7 +826,7 @@
     width: 24px;
     height: 24px;
     border-radius: var(--radius);
-    color: var(--good);
+    color: var(--success-text);
     cursor: pointer;
   }
   .pw:hover {
@@ -863,7 +857,7 @@
     border-color: color-mix(in srgb, var(--hue) 50%, var(--border));
   }
   .slotchip.sel {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .slotchip small {
     font: 0.6rem var(--font-mono);
@@ -881,7 +875,7 @@
     align-self: flex-end;
     padding: 2px 0 4px;
     font-size: var(--text-small);
-    color: var(--accent);
+    color: var(--primary-text);
     cursor: pointer;
   }
   .all:hover {

@@ -31,6 +31,12 @@ async takeRestoreRoute() : Promise<string | null> {
     return await TAURI_INVOKE("take_restore_route");
 },
 /**
+ * Lay the native button where the page drew its own, or take it away.
+ */
+async placeMaximizeButton(place: ButtonPlace | null) : Promise<void> {
+    await TAURI_INVOKE("place_maximize_button", { place });
+},
+/**
  * The card shown now (catch-up for the overlay page).
  */
 async overlayMiningState() : Promise<OverlayMiningView | null> {
@@ -60,6 +66,65 @@ async overlayCapturesReveal() : Promise<Result<null, AppError>> {
 }
 },
 /**
+ * The overlay's page: its pieces stand here now (none: nothing is drawn).
+ */
+async overlayGlassWatch(spots: GlassSpot[]) : Promise<void> {
+    await TAURI_INVOKE("overlay_glass_watch", { spots });
+},
+/**
+ * The brightness as it is now (catch-up for the overlay page).
+ */
+async overlayGlassState() : Promise<GlassLight[]> {
+    return await TAURI_INVOKE("overlay_glass_state");
+},
+/**
+ * The ship as it is now (catch-up for the overlay page).
+ */
+async overlayShip() : Promise<string | null> {
+    return await TAURI_INVOKE("overlay_ship");
+},
+/**
+ * The pictures there are.
+ */
+async overlayPictures() : Promise<OverlayPicture[]> {
+    return await TAURI_INVOKE("overlay_pictures");
+},
+/**
+ * Take a picture of the game now, for a ship or (`None`) for all without
+ * their own. It replaces the one before.
+ */
+async overlayPictureTake(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_take", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Use a screenshot file likewise. A copy is kept; the file stays as it is.
+ */
+async overlayPictureUse(ship: string | null, path: string) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_use", { ship, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Take a picture away again: the ship then has that of every ship, and those
+ * the example.
+ */
+async overlayPictureRemove(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_remove", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The plate as it is now (catch-up for the overlay page).
  */
 async overlayNavState() : Promise<OverlayNavView | null> {
@@ -70,6 +135,18 @@ async overlayNavState() : Promise<OverlayNavView | null> {
  */
 async overlayNeedsState() : Promise<OverlayNeedsView | null> {
     return await TAURI_INVOKE("overlay_needs_state");
+},
+/**
+ * The distances as they are now (catch-up for the overlay page).
+ */
+async overlayStopsState() : Promise<Stops | null> {
+    return await TAURI_INVOKE("overlay_stops_state");
+},
+/**
+ * The sign as it is now (catch-up for the overlay page).
+ */
+async pullUpState() : Promise<PullUpView | null> {
+    return await TAURI_INVOKE("pull_up_state");
 },
 /**
  * Whether the frontend's startup update check is due, and if so, mark it
@@ -830,9 +907,9 @@ async starServices(channel: string) : Promise<Result<StarServicesView[], AppErro
 },
 /**
  * Where the player was last, by the Session Log; `None` while that module
- * is off, or when no session of late has a place the map knows.
+ * is off, or when no session of late says anything the map knows.
  */
-async starHere(channel: string) : Promise<Result<string | null, AppError>> {
+async starHere(channel: string) : Promise<Result<StarHereView | null, AppError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("star_here", { channel }) };
 } catch (e) {
@@ -2236,7 +2313,7 @@ archive_all_builds: boolean;
 archive_test_channels: boolean; 
 /**
  * The Home page layout: the cards the user arranged, in order, each
- * shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
+ * with its size, shown or hidden. Ids are `<owner>:<card>` (`shell:game-status`,
  * `items:summary`). Empty = the default layout. Cards not listed — a
  * module enabled later — follow the listed ones at their default
  * visibility; listed ids no longer available are skipped, not dropped,
@@ -2328,6 +2405,33 @@ overlay_enabled: boolean;
  */
 overlay_keep_beside: boolean; 
 /**
+ * Darken the shade under the overlay's text over a bright picture
+ * (`overlay_glass.rs`). Default ON.
+ */
+overlay_dark: boolean; 
+/**
+ * Where the player put a piece of the overlay and how large it is, by
+ * piece (`overlay::SPOTS`). Default: none moved.
+ */
+overlay_places: Partial<{ [key in string]: OverlayPlace }>; 
+/**
+ * The same for single ships, by class (`DRAK_Golem`): a piece named here
+ * stands so in that ship, the others as in `overlay_places`
+ * ([`Self::places_in`]). Default: none.
+ */
+overlay_ships: Partial<{ [key in string]: Partial<{ [key in string]: OverlayPlace }> }>; 
+/**
+ * The flight warnings over the game that are on: `"pull"`, `"brake"`,
+ * `"down"`. `None` until the player picks: then they go with the
+ * navigation layer, whose plate had them ([`Self::flight_warning`]).
+ */
+overlay_warnings: string[] | null; 
+/**
+ * Parts left off a piece that has no list of its own: `"stops:sides"`,
+ * `"air:health"`.
+ */
+overlay_hidden: string[]; 
+/**
  * The mining layer's plates and what they show.
  */
 overlay_mining: OverlayMiningSettings; 
@@ -2356,7 +2460,7 @@ no_air: NoAirSettings;
 overlay_debug: OverlayDebug; 
 /**
  * The overlay's layers that are on, by id (`"mining"`, `"nav"`,
- * `"needs"`, `"air"`).
+ * `"needs"`, `"air"`, `"stops"`).
  * Default: mining.
  */
 overlay_layers?: string[] }
@@ -2401,6 +2505,19 @@ path: number[];
  * Empty while the ship does not fly there.
  */
 ship: number[] }
+/**
+ * What an area is. Neither a place nor a region: the game data does not
+ * know it.
+ */
+export type AreaName = { place: DisplayName | null; 
+/**
+ * What places lie in (a planet, a system): it does not say at which.
+ */
+region: boolean; 
+/**
+ * `None`: not on the star map.
+ */
+spot: AreaSpot | null }
 export type AreaRockView = { rockType: string; name: string; 
 /**
  * Share of the area's ship-mineable rocks.
@@ -2415,6 +2532,14 @@ dist: string;
  * Lightest, most common and heaviest roll; `null` when not rollable.
  */
 mass: MassRangeView | null }
+/**
+ * Where an area is on the star map: a clinic is at its station.
+ */
+export type AreaSpot = { 
+/**
+ * The place, or the body it is on; `None`: open space.
+ */
+place: string | null; system: string }
 export type AreaView = { id: string; name: string; 
 /**
  * Named after the provider's record, not a place.
@@ -2599,6 +2724,10 @@ export type BuildInfoView = { label: string; value: string }
  */
 export type Button = { label: string; url: string }
 /**
+ * The page's maximize button, in physical pixels of the window's inside.
+ */
+export type ButtonPlace = { x: number; y: number; width: number; height: number }
+/**
  * One option for a port.
  */
 export type CandidateView = { item: string; name: string; recordName: string; size: number; grade: number; class: string | null; itemType: string; subType: string; stats: StatView[]; fitted: boolean; 
@@ -2665,6 +2794,11 @@ rock: ScanReadingView | null;
  */
 note: string | null }
 export type CargoLegView = { commodity: string | null; commodity_guid: string | null; min_scu: number; max_scu: number; max_box: number }
+export type CatalogBoxNameView = { name: string | null; 
+/**
+ * A corpse or a person, not a box.
+ */
+body: boolean }
 /**
  * A container to draw, and the install its files are read from.
  */
@@ -2749,18 +2883,28 @@ stat: string | null; note: string | null; family: string; familyName: string;
  */
 label: string | null; sources: CatalogSource[]; 
 /**
- * The cheapest shop's price, else what players ask on average.
+ * The `places` that sell it with the lowest price there, aUEC, the
+ * cheapest first.
  */
-price: number | null; 
+shops: ([number, number])[]; market: CatalogMarketView | null; craft: CatalogRecipeView | null; 
 /**
- * `price` is the player market's.
+ * The `places` it drops at, the best first: the chance one box yields
+ * it, 0 to 1, and which of `boxes` that is.
  */
-asked: boolean }
+loot: ([number, number, number | null])[]; 
+/**
+ * How many kinds of ship missions spawn carry it.
+ */
+ships: number }
 export type CatalogLootView = { 
 /**
  * A kind of site ("Farro Data Center"), or one place's own name.
  */
-name: string; places: number; 
+name: string; 
+/**
+ * The [`CatalogPlaceView`] it is of.
+ */
+kind: string; system: string; places: number; 
 /**
  * The planet or moon all of them stand on, else their system.
  */
@@ -2799,6 +2943,27 @@ stat: string | null;
  * The cheapest shop's price, aUEC; null: no shop sells it.
  */
 price: number | null }
+/**
+ * A place with shops, or a kind of site with loot.
+ */
+export type CatalogPlaceView = { 
+/**
+ * `Shop` or `Loot`.
+ */
+source: CatalogSource; name: string; system: string; 
+/**
+ * The planet or moon it is at; empty for a station beside none, and
+ * for a kind of site with places on several.
+ */
+body: string; 
+/**
+ * How many places of the kind there are; 1 for a place with shops.
+ */
+places: number }
+/**
+ * What a list row needs of an item's recipe.
+ */
+export type CatalogRecipeView = { blueprint: string; seconds: number | null }
 export type CatalogShipPartView = { 
 /**
  * Index into the view's `parts`.
@@ -2840,10 +3005,9 @@ missions: CatalogMissionView[];
 pricesAt: number | null }
 export type CatalogShopView = { terminal: string; 
 /**
- * The nearest place the terminal's own name doesn't say; empty when
- * unknown.
+ * The [`CatalogPlaceView`] it is at.
  */
-place: string; 
+place: string; system: string; 
 /**
  * aUEC.
  */
@@ -2865,6 +3029,14 @@ export type CatalogSpotView = { at: string; names: string[];
  */
 unmarked: number; chance: number }
 export type CatalogView = { items: CatalogItemView[]; 
+/**
+ * Where items are sold and found; items point into it.
+ */
+places: CatalogPlaceView[]; 
+/**
+ * The kinds of loot container; items point into it.
+ */
+boxes: CatalogBoxNameView[]; 
 /**
  * When the shop prices were fetched, Unix seconds; null: never, so no
  * item shows a shop or the player market.
@@ -3014,6 +3186,28 @@ export type CopySourceView = "pledge" | "in_game" | "rental" | "unknown"
  * Whose a copy is (My Items' ownership states a ship can have).
  */
 export type CopyStateView = "owned" | "rented" | "bricked"
+/**
+ * How long the way of a course takes.
+ */
+export type CourseTrip = { 
+/**
+ * Gm; `None` while the drives it can be burn differently.
+ */
+far: number | null; 
+/**
+ * s, with the quickest and the slowest drive it can be. The same when it
+ * is known.
+ */
+quickest: number; slowest: number }
+export type CourseView = { 
+/**
+ * The star map entry it goes to; `None`: nobody knows.
+ */
+to: string | null; 
+/**
+ * `None` while nothing says which drive it is.
+ */
+trip: CourseTrip | null }
 export type CraftGoal = { 
 /**
  * The blueprint's record GUID.
@@ -3377,7 +3571,7 @@ export type EntryKind =
 /**
  * "Entered … Jurisdiction"; recorded when it differs from the last.
  */
-{ type: "jurisdiction"; jurisdiction: string } | { type: "mission_accepted"; mission_id: string | null; title: string } | { type: "objective"; change: ObjectiveChange; mission_id: string | null; text: string } | 
+{ type: "jurisdiction"; jurisdiction: string } | { type: "mission_accepted"; mission_id: string | null; title: string } | { type: "objective"; change: ObjectiveChange; mission_id: string | null; objective_id?: string | null; text: string } | 
 /**
  * A mission is over. Recorded once per mission, from the HUD
  * notification, the engine's end line, or both.
@@ -3603,6 +3797,14 @@ pickShare: number | null;
  * The sample's masses as bars, lightest first.
  */
 masses: MassBucketView[] }
+/**
+ * How bright the game is behind a piece, 0 to 1.
+ */
+export type GlassLight = { id: string; light: number }
+/**
+ * Where a piece of the overlay stands, in physical px of its window.
+ */
+export type GlassSpot = { id: string; x: number; y: number; w: number; h: number }
 export type Go = "up" | 
 /**
  * Where the ship is, it is as fast.
@@ -3756,7 +3958,12 @@ export type HolderView = { geid: string; name: string; item_type: string }
 /**
  * One card's place on Home (see [`AppSettings::home_cards`]).
  */
-export type HomeCardPref = { id: string; visible: boolean }
+export type HomeCardPref = { id: string; visible: boolean; 
+/**
+ * Columns by rows on Home's grid (`2x1`). `None` = the card's usual size,
+ * as in an arrangement from before cards had sizes.
+ */
+size?: string | null }
 export type HotfixEntryView = { 
 /**
  * ISO date (`2026-10-13`).
@@ -3843,6 +4050,26 @@ gunDps: number | null;
  * The share of their power the guns get, 0 to 1.
  */
 gunPower: number | null }
+/**
+ * Where the ship is in its system.
+ */
+export type InSpace = { system: string | null; 
+/**
+ * The star map entry of the place one is at, or was last.
+ */
+place: string | null; 
+/**
+ * Gm from the star.
+ */
+at: [number, number, number] | null; jump: Jump | null; 
+/**
+ * What is in the quantum tank, 0 to 1.
+ */
+fuel: number | null; 
+/**
+ * How far that goes, Gm.
+ */
+range: number | null }
 export type IngredientView = { 
 /**
  * `resource` | `item` | `other`.
@@ -3920,6 +4147,35 @@ class_name: string }
 export type ItemRewardView = { entity_guid: string; name: string | null; amount: number }
 export type ItemRowView = { guid: string; name: string; item_type: string; item_sub_type: string; size: number; grade: number }
 export type ItemTypeFacetView = { item_type: string; count: number }
+/**
+ * A quantum jump.
+ */
+export type Jump = { 
+/**
+ * Star map entries; `None` where nobody knows.
+ */
+from: string | null; to: string | null; 
+/**
+ * It ends at the Lagrange or jump point that place stands at, short of
+ * it: a hop to it follows.
+ */
+short: boolean; 
+/**
+ * Where the whole way goes, when that is somewhere else than `to`.
+ */
+goal: string | null; 
+/**
+ * Gm from the star.
+ */
+start: [number, number, number] | null; end: [number, number, number] | null; 
+/**
+ * How long it is, and what is left of it, Gm.
+ */
+all: number; left: number; 
+/**
+ * Until it is over, s.
+ */
+arrival: number | null }
 /**
  * At this throttle, how far one big and one usual wave lift the charge
  * (shares of the bar).
@@ -4115,6 +4371,13 @@ export type LogEventKind =
  */
 { type: "QuantumTargetSelected"; vehicle_class: string | null; destination: string } | 
 /**
+ * The client loaded a planet or moon: which entity it is on this
+ * server. Logged for every body of every system on joining a shard, and
+ * again as bodies load. The ids are the server's: another shard has
+ * others.
+ */
+{ type: "BodyLoaded"; entity: string; body: string } | 
+/**
  * The player came into another area: a system, a body, a station, an
  * outpost, a clinic. Logged on every change, without opening anything.
  * The ids are a checksum of the star map entry's GUID
@@ -4127,6 +4390,12 @@ export type LogEventKind =
  * when the route is recalculated under way).
  */
 { type: "QuantumRouteCalculated"; origin: string; destination: string } | 
+/**
+ * What the drive will burn on the route to `destination`, logged with
+ * every route. In millionths of an SCU, so it says how far it is
+ * (`svc_nav`'s routes).
+ */
+{ type: "QuantumFuelEstimated"; vehicle_class: string | null; destination: string; fuel: number } | 
 /**
  * The quantum drive arrived at the route's final destination.
  */
@@ -4169,7 +4438,7 @@ export type LogEventKind =
  * A mission marker was created: the one line that ties a mission id to
  * its contract (`contract`, `contract_definition_id`) and generator.
  */
-{ type: "MissionMarkerCreated"; mission_id: string; generator: string; contract: string; contract_definition_id: string; objective_id: string } | 
+{ type: "MissionMarkerCreated"; mission_id: string; generator: string; contract: string; contract_definition_id: string; objective_id: string; position: [number, number, number] | null } | 
 /**
  * A player left a mission: the server's push when you abandon one.
  * Usually beside an `Abandon` [`LogEventKind::MissionEnded`], but
@@ -4275,6 +4544,15 @@ group: string; system: string;
  * Where in the system, or which places share this layout.
  */
 near: string }
+/**
+ * Where an objective is.
+ */
+export type Mark = { mission_id: string; objective_id: string; 
+/**
+ * In metres: seen from the star, or in the turning frame of a planet or
+ * moon. The log does not say which; the size tells.
+ */
+at: [number, number, number] }
 /**
  * UEX's marketplace average for an item, one side, one quality tier.
  */
@@ -4531,7 +4809,19 @@ points: ([number, number, number])[];
 /**
  * How far off the position was when a point was last known for certain, m.
  */
-missed: number | null }
+missed: number | null; 
+/**
+ * Where it is among the planets, its jump and its range.
+ */
+space: InSpace; 
+/**
+ * The landing pad the ship needs, "XS" to "XL"; `None`: nobody says.
+ */
+pad: string | null; 
+/**
+ * The course that is set, until the jump begins.
+ */
+course: CourseView | null }
 /**
  * Thirst or hunger, as its chip shows it.
  */
@@ -4825,8 +5115,9 @@ export type OverlayMiningSettings = {
  */
 rock: boolean; 
 /**
- * What the rock plate shows besides its status line: `verdict`,
- * `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+ * What the rock plate shows besides its name and weight: `verdict`,
+ * `time`, `steps`. Older settings hold more (`mass`, `scu`, ...), which
+ * is not drawn any more.
  */
 rock_facts: string[]; 
 /**
@@ -4877,7 +5168,7 @@ error: string | null }
  */
 export type OverlayNavSettings = { 
 /**
- * `arrival`, `height`, `approach`, `brake`, `ground`. Default: none, so that a part
+ * `arrival`, `height`, `sure`, `approach`, `ground`. Default: none, so that a part
  * that comes later is there.
  */
 hidden: string[] }
@@ -4937,6 +5228,35 @@ hidden: string[] }
  */
 export type OverlayNeedsView = { thirst: NeedView | null; hunger: NeedView | null }
 /**
+ * A picture of the game the player gave the Overlay page.
+ */
+export type OverlayPicture = { 
+/**
+ * The ship's class; `None`: for every ship without its own.
+ */
+ship: string | null; 
+/**
+ * Local path, for `convertFileSrc`.
+ */
+path: string; 
+/**
+ * Its size in px: the shape of the player's screen.
+ */
+width: number; height: number; 
+/**
+ * When it was given, Unix ms: tells a new one from the one before.
+ */
+at: number }
+/**
+ * Where the player put a piece, and how large it is.
+ */
+export type OverlayPlace = { 
+/**
+ * Its top left corner (the warnings': the middle of their top edge), in
+ * px of a 2560x1440 picture. `None`: its own place.
+ */
+at: [number, number] | null; size: OverlaySize }
+/**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */
 export type OverlayRockView = { 
@@ -4944,6 +5264,10 @@ export type OverlayRockView = {
  * When it was first read, ms since the epoch.
  */
 at: number; view: OverlayMiningView }
+/**
+ * How large a piece of the overlay is.
+ */
+export type OverlaySize = "small" | "normal" | "large"
 /**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).
@@ -5452,8 +5776,8 @@ parts: PartChoice[];
  */
 prefer: PartSource; 
 /**
- * The last known place, as the session log names it; `None` when no
- * session has one or the map does not know it.
+ * Where you were last, by the session log; `None` when no session says,
+ * the map does not know it, or it was open space.
  */
 from: string | null; 
 /**
@@ -5604,6 +5928,14 @@ on: boolean;
  * Per cent.
  */
 volume: number }
+/**
+ * The sign over the game while it is up.
+ */
+export type PullUpView = { 
+/**
+ * Leaving navigation mode comes first: that brakes hardest.
+ */
+combat: boolean }
 /**
  * A place quantum travel can go.
  */
@@ -6209,7 +6541,11 @@ timeline_dropped: number;
  * Every area one came into, in order. The map's trail; not on the
  * timeline, where a flight alone would add five rows.
  */
-areas: AreaVisit[]; wallet: Wallet; 
+areas: AreaVisit[]; 
+/**
+ * Where the objectives of the missions still open are.
+ */
+marks: Mark[]; wallet: Wallet; 
 /**
  * The next [`Entry::seq`].
  */
@@ -6228,6 +6564,10 @@ channel: string | null;
  * `EntryKind::Location::location`, refinery locations.
  */
 places: string[]; 
+/**
+ * The log's numbers of the areas come into (`AreaVisit::area`).
+ */
+areas: number[]; 
 /**
  * `shop` of purchases and trades.
  */
@@ -6261,7 +6601,11 @@ export type SessionNames = {
  * The channel's game data was there to ask. `false`: everything is a
  * cleaned name, and asking again after `data:changed` may do better.
  */
-data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
+data_loaded: boolean; places: Partial<{ [key in string]: DisplayName }>; 
+/**
+ * By the area's number.
+ */
+areas: Partial<{ [key in number]: AreaName }>; shops: Partial<{ [key in string]: DisplayName }>; vehicles: Partial<{ [key in string]: DisplayName }>; 
 /**
  * By item GUID.
  */
@@ -6682,7 +7026,20 @@ position: [number, number, number];
 /**
  * km.
  */
-radius: number; air: boolean }
+radius: number; air: boolean; 
+/**
+ * How long its day is, hours; `None`: it does not turn.
+ */
+day: number | null }
+/**
+ * Where the player was last.
+ */
+export type StarHereView = { system: string; 
+/**
+ * The place on the star map, or the body it was at; `None` in open
+ * space.
+ */
+place: string | null }
 export type StarKind = "city" | "station" | 
 /**
  * A jump point, with the station at it where there is one.
@@ -6833,6 +7190,10 @@ inS: number | null;
  * Stopping from this speed takes so far, m.
  */
 way: number }
+/**
+ * How far the ship flies until it stands, m, by the side it flies ahead with.
+ */
+export type Stops = { nose: number; tail: number; left: number; right: number; top: number; bottom: number }
 /**
  * What the ship stores.
  */

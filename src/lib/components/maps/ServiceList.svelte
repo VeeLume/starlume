@@ -18,7 +18,7 @@
 
 <ul class:short>
   {#each of as s (s)}
-    <li class:lit={lit.includes(s)} title={short ? service(s).name : undefined}>
+    <li class:lit={lit.includes(s)} data-tip={short ? service(s).name : undefined}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={service(s).icon} /></svg><span>{service(s).name}</span>
     </li>
   {/each}

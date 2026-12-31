@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import Self from "./HomeCard.svelte";
+  export { card };
+</script>
+
 <script lang="ts">
   // Session Log on Home, in the shape of the Game status hero beside it: the
   // ship you fly (or flew last) as the picture, one large figure, and the
@@ -7,8 +12,8 @@
   // Reads the session store only (frontend rules 1, 2): local memory and one
   // small file Rust-side, and the ship's picture from what was downloaded
   // before, so Home starts no fetch. Draws its own frame (frameless).
+  import Pill from "$lib/components/Pill.svelte";
   import { onMount } from "svelte";
-  import { ArrowRight } from "lucide-svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { loadNames, loadShips, sessionStore, watchSession } from "$lib/state/session.svelte";
   import GraphTip from "./GraphTip.svelte";
@@ -87,37 +92,31 @@
   const sourcesOff = $derived(
     sessionStore.state != null && !sessionStore.state.log_enabled && !sessionStore.state.telemetry_enabled,
   );
-  const href = $derived(live ? "/session?s=now" : "/session");
 </script>
+
+{#snippet card()}<Self />{/snippet}
 
 <section class="hero" class:live={!!live}>
   {#if ship?.picture}<img src={ship.picture} alt="" />{/if}
   <div class="body">
-    <header>
-      {#if live}
-        <p class="label">Session</p>
-        <span class="status-pill good"><i></i>Running</span>
-      {:else}
-        <p class="label">Last session</p>
-        {#if shown}
-          <span class="when" title={dayTime(shown.started_at)}>{daysAgo(shown.started_at, now)}</span>
-        {/if}
-      {/if}
-      <a class="open" {href}>Open <ArrowRight size={13} /></a>
-    </header>
-
     {#if shown}
       <a class="lead" href={live ? "/session?s=now" : `/session?s=${encodeURIComponent(shown.id)}`}>
-        <span class="fig">{duration(played(shown, now))}</span>
+        <span class="top">
+          <span class="fig">{duration(played(shown, now))}</span>
+          {#if live}<Pill dot label="Running" tone="success" />{/if}
+        </span>
         <span class="name">
           {#if live && st}
-            {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.leftAt != null
+            {#if st.ship.aboard}{st.ship.aboard.name}{:else if st.where}{st.where.name === null || st.where.leftAt != null
                 ? (st.where.system ?? "Under way")
                 : st.where.name}{/if}
           {:else}
             {ship?.name ?? ""}
           {/if}
         </span>
+        {#if !live}
+          <span class="when" data-tip={dayTime(shown.started_at)}>Last session, {daysAgo(shown.started_at, now)}</span>
+        {/if}
       </a>
       {#if live}
         <!-- Always there: a mission coming or going moves nothing. -->
@@ -168,7 +167,7 @@
 
 <style>
   .hero {
-    --hue: var(--accent);
+    --hue: var(--primary);
     position: relative;
     display: flex;
     flex: 1;
@@ -185,7 +184,7 @@
     overflow: hidden;
   }
   .live {
-    --hue: var(--good);
+    --hue: var(--success);
   }
   img {
     position: absolute;
@@ -208,35 +207,20 @@
     gap: 8px;
     padding: 14px 16px 0;
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 24px;
-  }
-  .label,
   .mission {
     margin: 0;
-  }
-  .open {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    padding: 2px 8px;
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--bg-sunk) 62%, transparent);
-    font-size: var(--text-small);
-    color: var(--accent);
-    text-decoration: none;
   }
   .lead {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    margin-top: 12px;
     text-decoration: none;
     text-shadow: 0 1px 8px var(--bg-sunk);
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .fig {
     font-family: var(--font-display);
@@ -290,7 +274,7 @@
     color: var(--text-strong);
   }
   .facts dd.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .facts small {
     font-family: var(--font-sans);
@@ -316,7 +300,7 @@
     color: var(--text);
   }
   .ground b.plus {
-    color: var(--good);
+    color: var(--success-text);
   }
   .graph {
     position: relative;
@@ -330,11 +314,11 @@
     height: 100%;
   }
   .area {
-    fill: color-mix(in srgb, var(--accent) 16%, transparent);
+    fill: color-mix(in srgb, var(--primary) 16%, transparent);
   }
   .line {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--primary);
     stroke-width: 2;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;

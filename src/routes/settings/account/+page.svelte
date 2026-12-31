@@ -75,7 +75,7 @@
             label="Signed in"
             hint={authStore.profile ? `as ${authStore.profile.username} on this device` : "on this device"}
           >
-            <Button variant="outline" onclick={logout}>Sign out</Button>
+            <Button variant="secondary" onclick={logout}>Sign out</Button>
           </Settings.Row>
         {:else if auth.server_configured}
           <Settings.Row label="Not signed in" hint="Connect Discord for the community layer.">
@@ -114,6 +114,6 @@
     word-break: break-all;
   }
   .manual-url code {
-    color: var(--accent);
+    color: var(--primary-text);
   }
 </style>

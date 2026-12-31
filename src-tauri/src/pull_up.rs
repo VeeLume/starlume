@@ -2,7 +2,10 @@
 //! (`svc_nav::PullUp`), with or without a target. Fast in navigation mode it
 //! is "S C M" first: leaving that mode brakes hardest.
 //!
-//! **Gate.** Its own opt-in (`pull_up`) and the telemetry's: that has the
+//! The sign over the game is a warning of the overlay
+//! (`AppSettings::flight_warning`); the voice needs no overlay.
+//!
+//! **Gate.** Its own opt-in (`pull_up`), or the sign's switch, and the telemetry's: that has the
 //! ship's height and speed. The voice is Windows' own, on this computer; no
 //! network.
 //!
@@ -20,13 +23,14 @@ use serde::{Deserialize, Serialize};
 use svc_data::ships::AirDensity;
 use svc_maps::Terrain;
 use svc_nav::{ByHeight, Call, PullUp, Ship};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 use crate::data::{cooked_for, install_for, release_if_hidden};
 use crate::error::AppError;
 use crate::spoken::Sound;
 
+const EVENT: &str = "overlay:pull";
 /// A frame's word counts for so long.
 const FRESH: Duration = Duration::from_millis(600);
 /// The way ahead is looked at this often.
@@ -54,9 +58,20 @@ impl Default for PullUpSettings {
     }
 }
 
+/// The sign over the game while it is up.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PullUpView {
+    /// Leaving navigation mode comes first: that brakes hardest.
+    pub combat: bool,
+}
+
 #[derive(Default)]
 struct State {
+    /// The voice or the sign.
     on: bool,
+    speaks: bool,
+    signs: bool,
     volume: u8,
     warning: PullUp,
     /// The ship and what slows it.
@@ -72,6 +87,7 @@ struct State {
     looked: Option<Instant>,
     /// When the last frame said so, and what.
     said: Option<(Instant, Call)>,
+    shown: Option<PullUpView>,
     speaking: bool,
     sounds: Option<Arc<Sounds>>,
 }
@@ -84,31 +100,45 @@ fn state() -> MutexGuard<'static, State> {
 
 /// Follow the switch and the volume.
 pub(crate) fn sync(app: &AppHandle) {
-    let (on, volume) = {
+    let (speaks, signs, volume) = {
         let state = app.state::<AppState>();
         let s = state.settings.lock().unwrap();
-        (s.telemetry_enabled && s.pull_up.on, s.pull_up.volume)
+        let on = s.telemetry_enabled;
+        (
+            on && s.pull_up.on,
+            on && s.flight_warning("pull"),
+            s.pull_up.volume,
+        )
     };
     let mut state = state();
     state.volume = volume;
-    if on == state.on {
-        return;
-    }
-    if !on {
+    if !speaks && !signs {
         *state = State {
             volume,
             speaking: state.speaking,
+            shown: state.shown,
             ..State::default()
         };
+        drop(state);
+        return show(app, None);
+    }
+    let begins = speaks && !state.speaks;
+    (state.on, state.speaks, state.signs) = (true, speaks, signs);
+    if !speaks {
+        state.sounds = None;
+    }
+    drop(state);
+    if !signs {
+        show(app, None);
+    }
+    if !begins {
         return;
     }
-    state.on = true;
-    drop(state);
     // Ready before it is needed.
     tauri::async_runtime::spawn_blocking(|| {
         let sounds = Arc::new(Sounds::make());
         let mut state = self::state();
-        if state.on {
+        if state.speaks {
             state.sounds = Some(sounds);
         }
     });
@@ -121,6 +151,28 @@ pub(crate) fn on_stream_ended() {
     state.said = None;
     state.ground = None;
     state.air = None;
+}
+
+/// Nothing comes for a while (menus, loading), or no more: no sign.
+pub(crate) fn on_quiet(app: &AppHandle) {
+    show(app, None);
+}
+
+fn show(app: &AppHandle, view: Option<PullUpView>) {
+    let mut state = state();
+    if state.shown == view {
+        return;
+    }
+    state.shown = view;
+    drop(state);
+    let _ = app.emit(EVENT, view);
+}
+
+/// The sign as it is now (catch-up for the overlay page).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn pull_up_state() -> Option<PullUpView> {
+    state().shown
 }
 
 /// Look where the ship would hit the ground, and see to it that the ground is
@@ -250,15 +302,22 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
     }
     if !with_air(air, |air| state.warning.frame(ms, frame, &slows, air)) {
         state.said = None;
-        return;
+        drop(state);
+        return show(app, None);
     }
-    state.said = Some((Instant::now(), Call::first(frame, &slows)));
+    let call = Call::first(frame, &slows);
+    state.said = Some((Instant::now(), call));
+    let signs = state.signs;
     if !state.speaking
         && let Some(sounds) = state.sounds.clone()
     {
         state.speaking = true;
-        drop(state);
         std::thread::spawn(move || speak(&sounds));
+    }
+    drop(state);
+    if signs {
+        let combat = call == Call::Combat;
+        show(app, Some(PullUpView { combat }));
     }
 }
 
@@ -268,7 +327,7 @@ fn speak(sounds: &Sounds) {
         let (call, volume) = {
             let mut state = state();
             let said = state.said.filter(|s| s.0.elapsed() <= FRESH);
-            let Some((_, call)) = said.filter(|_| state.on) else {
+            let Some((_, call)) = said.filter(|_| state.speaks) else {
                 state.speaking = false;
                 return;
             };

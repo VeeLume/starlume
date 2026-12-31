@@ -23,7 +23,7 @@
           class:empty={!c.amount}
           class:under={min > 0 && (i + 1) * 100 <= min}
           style:background={c.amount ? heat(i, c.share) : undefined}
-          title={`Q ${i * 100}–${i * 100 + 99}: ${c.amount ? `${fmtAmount(bulk, c.amount)} · ${Math.round(c.share * 100)}% of this material` : "none"}`}
+          data-tip={`Q ${i * 100}–${i * 100 + 99}: ${c.amount ? `${fmtAmount(bulk, c.amount)} · ${Math.round(c.share * 100)}% of this material` : "none"}`} role="img" aria-label={`Q ${i * 100}–${i * 100 + 99}: ${c.amount ? `${fmtAmount(bulk, c.amount)} · ${Math.round(c.share * 100)}% of this material` : "none"}`}
         ></span>
       {/each}
     </span>

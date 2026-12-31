@@ -27,25 +27,21 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: baseline;
+    column-gap: 10px;
     min-width: 0;
   }
   .fx > span {
     white-space: nowrap;
-  }
-  .fx:not(.stacked) > span + span::before {
-    content: "·";
-    margin: 0 5px;
-    color: var(--text-faint);
   }
   .stacked {
     flex-direction: column;
     align-items: inherit;
   }
   .good {
-    color: color-mix(in srgb, var(--good) 85%, var(--text));
+    color: color-mix(in srgb, var(--success) 85%, var(--text));
   }
   .bad {
-    color: color-mix(in srgb, var(--bad) 85%, var(--text));
+    color: color-mix(in srgb, var(--destructive) 85%, var(--text));
   }
   .none {
     color: var(--text-faint);

@@ -27,7 +27,7 @@
 </script>
 
 {#snippet head(title: string)}
-  <h3 class="label">{title}</h3>
+  <h3 class="card-title">{title}</h3>
 {/snippet}
 
 <div class="figs">
@@ -35,7 +35,7 @@
     {@render head("Structure")}
     <dl>
       {#if vital > 0}
-        <dt title="The ship is lost with its vital parts">Vital hull</dt>
+        <dt data-tip="The ship is lost with its vital parts">Vital hull</dt>
         <dd>{fmt(vital)}<small>HP</small></dd>
       {/if}
       <dt>Hull, all parts</dt>
@@ -58,7 +58,7 @@
         <dt>Armour</dt>
         <dd>{fmt(s.armor.health)}<small>HP</small></dd>
         {#if s.armor.deflection}
-          <dt title="A hit at or below this does nothing">Deflects</dt>
+          <dt data-tip="A hit at or below this does nothing">Deflects</dt>
           <dd>{fmt(s.armor.deflection.physical)}<small>physical</small> {fmt(s.armor.deflection.energy)}<small>energy</small></dd>
         {/if}
       {/if}
@@ -182,9 +182,9 @@
     color: var(--text-strong);
   }
   .good {
-    color: var(--good);
+    color: var(--success-text);
   }
   .bad {
-    color: var(--bad);
+    color: var(--destructive-text);
   }
 </style>

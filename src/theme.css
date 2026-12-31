@@ -1,90 +1,135 @@
 /*
- * The @veelume/ui theme bridge — shadcn-convention tokens expressed FROM
- * Starlume's own palette (app.css stays the palette's source of truth
- * during the migration).
+ * Generated. Change a colour by running this again:
  *
- * The token NAMES here are the kit's contract; the VALUES are Starlume's
- * graphite / violet identity. One dark theme, no `.dark` class
- * (color-scheme is pinned dark in app.css).
+ *   pnpm veelume-theme --accent "#a996ff" --neutral 292,0.012 --scheme dark --extra sky=235 --extra apricot=55 --extra rose=350 --extra teal=185 --extra sand=90 > src/theme.css
  */
-
-/* The kit's stylesheet: carries its own `@source` so Tailwind scans the
- * kit's classes (it ships source through node_modules, which automatic
- * source detection skips), and maps the tokens the shadcn set lacks. */
-@import "@veelume/ui/styles.css";
+@import '@veelume/ui/styles.css';
 
 :root {
-  --background: var(--bg);
-  --foreground: var(--text);
-  --card: var(--bg-raised);
-  --card-foreground: var(--text);
-  --popover: var(--bg-raised);
-  --popover-foreground: var(--text);
-  --primary: var(--accent);
-  --primary-foreground: var(--on-accent);
-  --secondary: var(--bg-raised);
-  --secondary-foreground: var(--text);
-  --muted: var(--bg-raised);
-  --muted-foreground: var(--text-dim);
-  /* shadcn's `accent` is the quiet hover surface — Starlume's signature
-   * tinted-accent fill, not the solid accent (that one is `primary`). */
-  --accent-surface: var(--accent-fill-weak);
-  --accent-surface-foreground: var(--text);
-  --destructive: var(--bad);
-  --destructive-foreground: var(--text-strong);
-  --input: var(--border);
-  --ring: var(--accent);
-  --warning: var(--warn);
-  --warning-foreground: var(--on-accent);
-  /* Kit 0.1.5's `success` tone — Starlume's green, dark glyphs like warning
-   * (both are light fills). */
-  --success: var(--good);
-  --success-foreground: var(--on-accent);
-
-  /* Density — Starlume is a desktop mouse-first app: compact by default
-   * (the demo's "compact" values; comfortable can arrive with a setting). */
-  --density-unit: 0.875rem;
-  --density-padding: 0.75rem;
-  --density-gap: 0.5rem;
-  --density-target: 2.25rem;
+	color-scheme: dark;
+	--radius: 8px;
+	--sunk: #0e0d13;
+	--background: #131218;
+	--foreground: #eeeef3;
+	--layer: #17161d;
+	--card: #1c1a24;
+	--card-foreground: #eeeef3;
+	--popover: #22202a;
+	--popover-foreground: #eeeef3;
+	--primary: #a996ff;
+	--primary-foreground: #161227;
+	--primary-text: #c0b4ff;
+	--secondary: rgb(238 238 243 / 0.070);
+	--secondary-hover: rgb(238 238 243 / 0.110);
+	--secondary-foreground: #eeeef3;
+	--muted: #2a2833;
+	--muted-foreground: #aeacb7;
+	--faint: #96959e;
+	--accent: #2e2946;
+	--accent-foreground: #eeeef3;
+	--border: #2d2b36;
+	--outline: #7d7c85;
+	--field: rgb(238 238 243 / 0.070);
+	--input: #2d2b36;
+	--ring: #a996ff;
+	--success: #5db994;
+	--success-foreground: #0c1f17;
+	--success-tint: #0e3929;
+	--success-text: #77d3ad;
+	--warning: #f5ae39;
+	--warning-foreground: #25170d;
+	--warning-tint: #452813;
+	--warning-text: #e5b46e;
+	--destructive: #c27166;
+	--destructive-foreground: #271513;
+	--destructive-tint: #482520;
+	--destructive-text: #faa498;
+	--info: #69abe2;
+	--info-foreground: #0e1c28;
+	--info-tint: #16334a;
+	--info-text: #82c5fd;
+	--hue-sky: #5cafdd;
+	--hue-sky-foreground: #0b1d27;
+	--hue-sky-tint: #0e3448;
+	--hue-sky-text: #76c9f8;
+	--hue-apricot: #d79263;
+	--hue-apricot-foreground: #25170d;
+	--hue-apricot-tint: #452813;
+	--hue-apricot-text: #f2ac7b;
+	--hue-rose: #d689ae;
+	--hue-rose-foreground: #25151d;
+	--hue-rose-tint: #452434;
+	--hue-rose-text: #f1a2c7;
+	--hue-teal: #46baad;
+	--hue-teal-foreground: #081f1c;
+	--hue-teal-tint: #003934;
+	--hue-teal-text: #63d4c6;
+	--hue-sand: #c39f52;
+	--hue-sand-foreground: #24180b;
+	--hue-sand-tint: #432a0f;
+	--hue-sand-text: #d8bb6b;
 }
 
-/*
- * Utility-token mapping. `inline` so Tailwind bakes values into utilities
- * instead of emitting `--radius-*`/`--color-*` vars that would collide
- * with app.css's own `--radius` / `--radius-lg` / `--border` tokens.
- * shadcn-`accent` utilities read the *-surface vars mapped above —
- * app.css's `--accent` (the solid violet) keeps its name and meaning.
- */
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent-surface);
-  --color-accent-foreground: var(--accent-surface-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
+:root[data-contrast='more'] {
+	--foreground: #fcfbff;
+	--card-foreground: #fcfbff;
+	--popover-foreground: #fcfbff;
+	--secondary: rgb(252 251 255 / 0.070);
+	--secondary-hover: rgb(252 251 255 / 0.110);
+	--secondary-foreground: #fcfbff;
+	--muted-foreground: #d6d5df;
+	--faint: #bebcc6;
+	--accent-foreground: #fcfbff;
+	--border: #6b6a73;
+	--outline: #888790;
+	--field: rgb(252 251 255 / 0.070);
+	--input: #888790;
+	--success: #8be7c0;
+	--destructive: #e28e82;
+	--destructive-text: #fba599;
+	--hue-rose-text: #f3a3c9;
+}
 
-  /* Starlume radii verbatim (controls 7px, cards 9px). */
-  --radius-sm: 5px;
-  --radius-md: 7px;
-  --radius-lg: 9px;
-  --radius-xl: 13px;
+:root[data-status='blue-orange'] {
+	--success: #69abe2;
+	--success-foreground: #0e1c28;
+	--success-tint: #16334a;
+	--success-text: #82c5fd;
+	--destructive: #c07459;
+	--destructive-foreground: #271610;
+	--destructive-tint: #48261a;
+	--destructive-text: #f8a78a;
+	--info: #8e76ba;
+	--info-foreground: #1d1727;
+	--info-tint: #352a48;
+	--info-text: #c8aef8;
+}
 
-  /* The three-face type system (self-hosted, app.css @font-face). */
-  --font-sans: var(--font-body);
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-display: "Lekton", ui-monospace, monospace;
+:root[data-contrast='more'][data-status='blue-orange'] {
+	--foreground: #fcfbff;
+	--card-foreground: #fcfbff;
+	--popover-foreground: #fcfbff;
+	--secondary: rgb(252 251 255 / 0.070);
+	--secondary-hover: rgb(252 251 255 / 0.110);
+	--secondary-foreground: #fcfbff;
+	--muted-foreground: #d6d5df;
+	--faint: #bebcc6;
+	--accent-foreground: #fcfbff;
+	--border: #6b6a73;
+	--outline: #888790;
+	--field: rgb(252 251 255 / 0.070);
+	--input: #888790;
+	--success: #a6d7ff;
+	--success-foreground: #0e1c28;
+	--success-tint: #16334a;
+	--success-text: #82c5fd;
+	--destructive: #e09175;
+	--destructive-foreground: #271610;
+	--destructive-tint: #48261a;
+	--destructive-text: #f9a88b;
+	--info: #8f77bb;
+	--info-foreground: #1d1727;
+	--info-tint: #352a48;
+	--info-text: #c9b0f9;
+	--hue-rose-text: #f3a3c9;
 }

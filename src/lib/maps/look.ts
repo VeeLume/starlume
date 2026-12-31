@@ -21,7 +21,7 @@ const DOOR = "M6 3h12v18H6zM2 21h20M14.5 12v1";
 
 /** In the order of the buttons and of the list. */
 export const LOOK: Record<SpotKind, Look> = {
-  entrance: { many: "Ways in", hue: "--accent", icon: "M14 3h6v18h-6M3 12h11M9.5 7.5 14 12l-4.5 4.5" },
+  entrance: { many: "Ways in", hue: "--primary", icon: "M14 3h6v18h-6M3 12h11M9.5 7.5 14 12l-4.5 4.5" },
   exit: { many: "Ways out", hue: "--text", icon: "M10 3H4v18h6M9 12h12M16.5 7.5 21 12l-4.5 4.5" },
   card_blue: { many: "Blue card printers", hue: "--hue-sky", icon: CARD },
   door_blue: { many: "Blue card doors", hue: "--hue-sky", icon: DOOR },

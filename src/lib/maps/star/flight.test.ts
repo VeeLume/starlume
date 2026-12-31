@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aroundBody, facing, turner, type View } from "./camera";
 import { atlas, node } from "./fixture";
-import { between, clock, far, flightIn, onGround, stepped, trailOf, turn, type Flight } from "./flight";
+import { between, clock, clocks, far, flightIn, onGround, stepped, trailOf, turn, waysOf, type Flight } from "./flight";
 import { sceneOf } from "./scene";
 import { len, sub, type Vec } from "./vec";
 
@@ -73,11 +73,21 @@ describe("where you have been", () => {
   it("skips what the map does not know", () => {
     expect(ids([stays("gone"), stays("Stop", "gone", "Farm")])).toEqual([["Stop", "Farm"]]);
   });
-  it("draws there and back once", () => {
+  it("counts a way there and back as one, and how long ago it was", () => {
+    const at = (id: string, at: number) => ({ node: node(id), at });
+    const ways = waysOf([[at("Gate", 1), at("Ice", 2), at("Gate", 3)], [at("Gate", 9), at("Stop", 10)], [at("Farm", 6), at("Gate", 6.5)]], (a, b) => [[a, b]]);
+    expect(ways.map((w) => [w.a.id, w.b.id, w.times, w.ago])).toEqual([["Ice", "Gate", 2, 1], ["Gate", "Stop", 1, 0], ["Farm", "Gate", 1, 0.5]]); // prettier-ignore
+    expect(waysOf([], () => [])).toEqual([]);
+  });
+  it("draws them, and glows where you were", () => {
     const view = { ...aroundBody(one, rock, { w: 800, h: 600 }, false), s: 8, c: [0, 0, 0] as Vec };
     const wish = { atlas, system: one, view, w: 800, h: 600, middle: [400, 300] as [number, number], sel: "", kind: "" as const, keep: null, marks: new Map(), legs: [], blocked: [], edge: [30, 30, 770, 570] as [number, number, number, number] };
     const [gate, ice] = [node("Gate"), node("Ice")];
-    expect(sceneOf({ ...wish, went: [[gate, ice], [ice, gate]] }).trail).toHaveLength(1); // prettier-ignore
+    const s = sceneOf({ ...wish, went: [{ a: gate, b: ice, times: 4, ago: 0.5 }], been: new Map([["Gate", 4], ["Farm", 1], ["Town", 3]]) }); // prettier-ignore
+    expect(s.trail).toMatchObject([{ times: 4, ago: 0.5 }]);
+    const dot = s.dots.find((q) => q.node.id === "Gate")!;
+    expect(s.haunts).toContainEqual({ x: dot.x, y: dot.y, r: 21 });
+    expect(s.haunts).toHaveLength(2);
   });
 });
 
@@ -85,6 +95,7 @@ describe("in words", () => {
   it("says how far, how long and which way", () => {
     expect([far(42), far(640), far(12_340), far(250_000)]).toEqual(["40 m", "640 m", "12.3 km", "250 km"]);
     expect([clock(8), clock(95), clock(3725)]).toEqual(["0:08", "1:35", "1:02:05"]);
+    expect([clocks([95, 95.2]), clocks([134, 153])]).toEqual(["1:35", "2:14 to 2:33"]);
     expect([turn(0.4), turn(-32.2), turn(178)]).toEqual(["Straight on", "32° left", "178° right"]);
   });
   it("flies over the ground to outposts and cities only", () => {

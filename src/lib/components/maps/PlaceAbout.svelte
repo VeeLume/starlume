@@ -35,14 +35,14 @@
     {#each figures as f (f.label)}<div><b>{f.value}</b><span>{f.label}</span></div>{/each}
   </div>
 {/if}
-{#each facts as f (f.layer)}
+{#each facts as f, i (i)}
   <div class="fact" style="--hue: var({LAYER[f.layer].hue})">
     <i></i><span class="what">{f.name}<small>{f.small}</small></span><span class="value">{f.value}</span>
   </div>
 {/each}
 {#if offer?.has.length}<div class="has"><ServiceList of={offer.has} {lit} /></div>{/if}
 {#if offer?.shops.length}
-  <h4>Shops<span title="Reported by players on uexcorp.space">UEX</span></h4>
+  <h4>Shops<span data-tip="Reported by players on uexcorp.space">UEX</span></h4>
   <dl>
     {#each offer.shops as s (s.kind)}<dt class:lit={lit.includes(s.kind)}>{service(s.kind).name}</dt><dd>{s.names.join(", ")}</dd>{/each}
   </dl>
@@ -64,7 +64,8 @@
   }
   .figs {
     display: flex;
-    gap: 22px;
+    flex-wrap: wrap;
+    gap: 6px 22px;
     padding-bottom: 6px;
   }
   .figs div {
@@ -80,6 +81,7 @@
     color: var(--text-strong);
   }
   .figs span {
+    white-space: nowrap;
     font-size: 0.75rem;
     color: var(--text-dim);
   }
@@ -125,8 +127,6 @@
     font-family: var(--font-body);
     font-size: 0.75rem;
     font-weight: normal;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-dim);
   }
   .close {
@@ -149,7 +149,7 @@
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
   .close:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .what {

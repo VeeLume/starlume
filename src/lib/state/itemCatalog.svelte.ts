@@ -1,17 +1,21 @@
 // The Items page's data (frontend rule "stores own data"): the list with each
-// item's sources, the ships missions spawn, and the items opened so far.
-// Reference data plus cached
-// prices, so a visit reads it again only when the build or the prices
+// item's sources and the places they are at, the ships missions spawn, and the
+// items opened so far. Reference data plus cached prices, so a visit reads it again only when the build or the prices
 // changed; the old list stays on screen while it does (rule 2).
 
 import { listen } from "@tauri-apps/api/event";
-import { commands, type CatalogDetailView, type CatalogItemView, type UexStatusView } from "$lib/bindings";
+import { commands, type CatalogBoxNameView, type CatalogDetailView, type CatalogItemView, type UexStatusView } from "$lib/bindings";
+import { entriesOf, placesOf, type Entry, type Place } from "$lib/catalog/browse";
 import { shelve, type Shelved } from "$lib/catalog/model";
 import { shipsOf, type Ship } from "$lib/catalog/ships";
 import { dataStore } from "./data.svelte";
 
 // Raw: six thousand items replaced whole, never edited.
 let _items = $state.raw<Shelved[] | null>(null);
+let _places = $state.raw<Place[]>([]);
+let _boxes = $state.raw<CatalogBoxNameView[]>([]);
+/** Worked out by the first page that asks. */
+const _entries = $derived(entriesOf(_items ?? []));
 let _ships = $state.raw<Ship[] | null>(null);
 /** How many items have a source: what the page counts. */
 const _listed = $derived(_items ? _items.filter((x) => x.item.sources.length).length : null);
@@ -31,6 +35,18 @@ export const itemCatalog = {
   /** The list on its shelves; null until the first load. */
   get items() {
     return _items;
+  },
+  /** The list as the Items page's rows: an armour and its colours are one. */
+  get entries(): Entry[] {
+    return _entries;
+  },
+  /** Where items are sold and found: an item's `shops` and `loot` point here. */
+  get places() {
+    return _places;
+  },
+  /** The kinds of loot container: an item's `loot` points here. */
+  get boxes() {
+    return _boxes;
   },
   /** How many of them have a known source; null until the first load. */
   get listed() {
@@ -100,6 +116,8 @@ export async function loadItemCatalog(channel: string): Promise<void> {
   _error = "";
   _from = from;
   _details = {};
+  _places = placesOf(items.data.places);
+  _boxes = items.data.boxes;
   _items = shelve(items.data.items);
   _ships = shipsOf(ships.data);
 }

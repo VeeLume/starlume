@@ -2,14 +2,14 @@
 // setting is one entry here plus one small page under /settings/<id>.
 
 import { Blocks, Database, Gauge, Globe, Info, SlidersHorizontal, UserRound } from "lucide-svelte";
-import type { SettingsCategory } from "@veelume/ui";
+import type { Found, SettingsCategory } from "@veelume/ui";
 import { SHOW_UNRELEASED } from "$lib/unreleased";
 
 export const settingsCategories: SettingsCategory[] = [
   {
     id: "general",
     label: "General",
-    description: "Tray behavior, startup",
+    description: "Tray, startup, contrast, text size",
     icon: SlidersHorizontal,
     path: "/settings/general",
   },
@@ -61,3 +61,11 @@ export const settingsCategories: SettingsCategory[] = [
     path: "/settings/about",
   },
 ];
+
+/** What Ctrl+K finds of them: also by what a page is about, "telemetry" or "tray". */
+export function findSettings(query: string): Found[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return settingsCategories
+    .filter((c) => words.every((w) => `settings ${c.label} ${c.description}`.toLowerCase().includes(w)))
+    .map((c) => ({ key: `settings:${c.id}`, label: c.label, detail: c.description, icon: c.icon, kind: "Settings", href: c.path }));
+}

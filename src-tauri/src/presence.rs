@@ -156,6 +156,7 @@ fn facts(s: &Session, now_ms: i64) -> Facts {
                 change,
                 mission_id: Some(id),
                 text,
+                ..
             } => {
                 if let Some((_, r)) = running.iter_mut().find(|(r, _)| r == id) {
                     match change {
@@ -283,6 +284,7 @@ impl Names {
                 ..SessionNameQuery::default()
             },
             Some(&cooked),
+            |_| None,
         );
         for (internal, n) in names.places.iter().chain(&names.destinations) {
             // A place the cook knows beats a cleaned destination.
@@ -898,6 +900,7 @@ mod tests {
                 EntryKind::Objective {
                     change: ObjectiveChange::New,
                     mission_id: Some("b".into()),
+                    objective_id: None,
                     text: "Find him".into(),
                 },
             ),

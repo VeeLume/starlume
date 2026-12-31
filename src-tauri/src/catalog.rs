@@ -38,9 +38,44 @@ pub enum CatalogSource {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogView {
     pub items: Vec<CatalogItemView>,
+    /// Where items are sold and found; items point into it.
+    pub places: Vec<CatalogPlaceView>,
+    /// The kinds of loot container; items point into it.
+    pub boxes: Vec<CatalogBoxNameView>,
     /// When the shop prices were fetched, Unix seconds; null: never, so no
     /// item shows a shop or the player market.
     pub prices_at: Option<f64>,
+}
+
+/// A place with shops, or a kind of site with loot.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPlaceView {
+    /// `Shop` or `Loot`.
+    pub source: CatalogSource,
+    pub name: String,
+    pub system: String,
+    /// The planet or moon it is at; empty for a station beside none, and
+    /// for a kind of site with places on several.
+    pub body: String,
+    /// How many places of the kind there are; 1 for a place with shops.
+    pub places: u32,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogBoxNameView {
+    pub name: Option<String>,
+    /// A corpse or a person, not a box.
+    pub body: bool,
+}
+
+/// What a list row needs of an item's recipe.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogRecipeView {
+    pub blueprint: String,
+    pub seconds: Option<f32>,
 }
 
 /// One item of the list. Colourways share `family`.
@@ -62,10 +97,16 @@ pub struct CatalogItemView {
     /// What sets it apart in its family; null for the plain one.
     pub label: Option<String>,
     pub sources: Vec<CatalogSource>,
-    /// The cheapest shop's price, else what players ask on average.
-    pub price: Option<f64>,
-    /// `price` is the player market's.
-    pub asked: bool,
+    /// The `places` that sell it with the lowest price there, aUEC, the
+    /// cheapest first.
+    pub shops: Vec<(u32, f64)>,
+    pub market: Option<CatalogMarketView>,
+    pub craft: Option<CatalogRecipeView>,
+    /// The `places` it drops at, the best first: the chance one box yields
+    /// it, 0 to 1, and which of `boxes` that is.
+    pub loot: Vec<(u32, f32, Option<u32>)>,
+    /// How many kinds of ship missions spawn carry it.
+    pub ships: u32,
 }
 
 /// One item opened: its facts and every source in full.
@@ -96,9 +137,9 @@ pub struct CatalogFactView {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogShopView {
     pub terminal: String,
-    /// The nearest place the terminal's own name doesn't say; empty when
-    /// unknown.
+    /// The [`CatalogPlaceView`] it is at.
     pub place: String,
+    pub system: String,
     /// aUEC.
     pub price: f64,
 }
@@ -127,6 +168,9 @@ pub struct CatalogCraftView {
 pub struct CatalogLootView {
     /// A kind of site ("Farro Data Center"), or one place's own name.
     pub name: String,
+    /// The [`CatalogPlaceView`] it is of.
+    pub kind: String,
+    pub system: String,
     pub places: u32,
     /// The planet or moon all of them stand on, else their system.
     pub at: String,
@@ -300,14 +344,57 @@ fn market_of(prices: &svc_uex::Index, guids: &[String], name: &str) -> Option<Ca
         })
 }
 
-/// The smallest place of an offer its terminal's name doesn't already say:
-/// "Dumper's Area 18" is in ArcCorp. UEX words the place smallest first.
-fn place_beside(terminal: &str, place: &str) -> String {
-    place
+/// Where an offer is. UEX words the place smallest first ("Area 18", then
+/// ArcCorp, then Stanton); a terminal it does not place is its own.
+fn place_of(o: &svc_uex::Offer) -> CatalogPlaceView {
+    let parts: Vec<&str> = o
+        .place
         .split(" \u{b7} ")
-        .find(|p| !p.is_empty() && !terminal.contains(p))
-        .unwrap_or_default()
-        .to_owned()
+        .filter(|p| !p.is_empty())
+        .collect();
+    let (name, body, system) = match parts[..] {
+        [] => (&*o.terminal, "", ""),
+        [name] => (name, "", name),
+        [name, system] => (name, "", system),
+        [name, body, .., system] => (name, body, system),
+    };
+    CatalogPlaceView {
+        source: CatalogSource::Shop,
+        name: name.to_owned(),
+        system: system.to_owned(),
+        body: body.to_owned(),
+        places: 1,
+    }
+}
+
+/// The places of a list, each once.
+#[derive(Default)]
+struct Places {
+    all: Vec<CatalogPlaceView>,
+    slot: HashMap<(String, String), u32>,
+}
+
+impl Places {
+    /// The place of each offer with its lowest price; `offers` are cheapest
+    /// first.
+    fn sellers(&mut self, offers: &[svc_uex::Offer]) -> Vec<(u32, f64)> {
+        let mut out: Vec<(u32, f64)> = Vec::new();
+        for o in offers {
+            let place = place_of(o);
+            let all = &mut self.all;
+            let at = *self
+                .slot
+                .entry((place.name.clone(), place.system.clone()))
+                .or_insert_with(|| {
+                    all.push(place);
+                    all.len() as u32 - 1
+                });
+            if !out.iter().any(|(p, _)| *p == at) {
+                out.push((at, o.price));
+            }
+        }
+        out
+    }
 }
 
 /// Every title a mission shows, once per faction, and where each of
@@ -363,31 +450,61 @@ fn carrying(ship: &MissionShip, guids: &[String]) -> u32 {
     sum.min(ship.loadouts)
 }
 
-fn list(r: &Reference, prices: &svc_uex::Index) -> Vec<CatalogItemView> {
+fn list(r: &Reference, prices: &svc_uex::Index, prices_at: Option<f64>) -> CatalogView {
     let rewards = catalog::rewards(&r.cooked);
-    let carried: HashSet<&str> = r
-        .ships
+    // Which ships carry a part, by their position.
+    let mut carried: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, ship) in r.ships.iter().flat_map(|s| &s.ships).enumerate() {
+        for (part, _) in &ship.parts {
+            carried.entry(part).or_default().push(i);
+        }
+    }
+    let seconds: HashMap<&str, Option<f32>> = r
+        .blueprints
         .iter()
-        .flat_map(|s| &s.ships)
-        .flat_map(|s| &s.parts)
-        .map(|(part, _)| part.as_str())
+        .flat_map(|index| &index.blueprints)
+        .map(|b| (b.guid.as_str(), b.craft_seconds))
         .collect();
-    catalog::catalog(&r.cooked, r.blueprints.as_deref())
+    let sites = r
+        .loot
+        .as_deref()
+        .map(|l| svc_data::loot_sites::LootSites::new(l, &r.cooked));
+    // The kinds of site stand first, so a loot place is its kind's index.
+    let mut places = Places::default();
+    for kind in sites.iter().flat_map(|s| &s.kinds) {
+        places.all.push(CatalogPlaceView {
+            source: CatalogSource::Loot,
+            name: kind.name.clone(),
+            system: kind.system.clone(),
+            body: kind.body.clone(),
+            places: kind.places,
+        });
+    }
+    let items = catalog::catalog(&r.cooked, r.blueprints.as_deref())
         .into_iter()
         .filter_map(|i| {
-            let shop = shops_of(prices, &i.guids, &i.name).first().map(|o| o.price);
-            let asked = market_of(prices, &i.guids, &i.name).map(|m| m.price);
-            let any = |has: &dyn Fn(&str) -> bool| i.guids.iter().any(|g| has(g));
+            let shops = places.sellers(&shops_of(prices, &i.guids, &i.name));
+            let market = market_of(prices, &i.guids, &i.name);
+            let loot: Vec<(u32, f32, Option<u32>)> = sites
+                .iter()
+                .flat_map(|s| s.best(&i.guids))
+                .map(|b| (b.kind, b.chance, b.container))
+                .collect();
+            let ships: HashSet<usize> = i
+                .guids
+                .iter()
+                .filter_map(|g| carried.get(g.as_str()))
+                .flatten()
+                .copied()
+                .collect();
+            let rewarded = i.guids.iter().any(|g| rewards.contains_key(g.as_str()));
             let sources: Vec<CatalogSource> = [
-                (CatalogSource::Shop, shop.is_some()),
-                (CatalogSource::Market, asked.is_some()),
+                (CatalogSource::Shop, !shops.is_empty()),
+                (CatalogSource::Market, market.is_some()),
                 (CatalogSource::Craft, i.blueprint.is_some()),
-                (CatalogSource::Reward, any(&|g| rewards.contains_key(g))),
-                (
-                    CatalogSource::Loot,
-                    any(&|g| r.loot.as_ref().is_some_and(|l| !l.get(g).is_empty())),
-                ),
-                (CatalogSource::Ship, any(&|g| carried.contains(g))),
+                (CatalogSource::Reward, rewarded),
+                (CatalogSource::Loot, !loot.is_empty()),
+                (CatalogSource::Ship, !ships.is_empty()),
             ]
             .into_iter()
             .filter_map(|(source, has)| has.then_some(source))
@@ -407,11 +524,31 @@ fn list(r: &Reference, prices: &svc_uex::Index) -> Vec<CatalogItemView> {
                 family_name: i.family_name,
                 label: i.label,
                 sources,
-                price: shop.or(asked),
-                asked: shop.is_none() && asked.is_some(),
+                shops,
+                market,
+                craft: i.blueprint.map(|(blueprint, _)| CatalogRecipeView {
+                    seconds: seconds.get(blueprint.as_str()).copied().flatten(),
+                    blueprint,
+                }),
+                loot,
+                ships: ships.len() as u32,
             })
         })
-        .collect()
+        .collect();
+    CatalogView {
+        items,
+        places: places.all,
+        boxes: r
+            .loot
+            .iter()
+            .flat_map(|l| &l.containers)
+            .map(|c| CatalogBoxNameView {
+                name: c.name(),
+                body: c.body,
+            })
+            .collect(),
+        prices_at,
+    }
 }
 
 /// Every item the Items page lists, by name. **No network, no gate.**
@@ -425,10 +562,8 @@ pub(crate) async fn catalog_items(
     let uex = app.state::<AppState>().uex.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = uex.item_snapshot();
-        CatalogView {
-            items: list(&r, &svc_uex::Index::new(&snapshot)),
-            prices_at: uex.fetched_at().map(|t| t as f64),
-        }
+        let prices_at = uex.fetched_at().map(|t| t as f64);
+        list(&r, &svc_uex::Index::new(&snapshot), prices_at)
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))
@@ -685,10 +820,14 @@ fn detail(
             .collect(),
         shops: shops_of(prices, guids, name)
             .into_iter()
-            .map(|o| CatalogShopView {
-                place: place_beside(&o.terminal, &o.place),
-                terminal: o.terminal,
-                price: o.price,
+            .map(|o| {
+                let CatalogPlaceView { name, system, .. } = place_of(&o);
+                CatalogShopView {
+                    place: name,
+                    system,
+                    terminal: o.terminal,
+                    price: o.price,
+                }
             })
             .collect(),
         market: market_of(prices, guids, name),
@@ -704,6 +843,8 @@ fn detail(
             .map(|l| CatalogLootView {
                 on_map: on_map(&l.guids),
                 name: l.name,
+                kind: l.kind,
+                system: l.system,
                 places: l.places,
                 at: l.at,
                 on_body: l.on_body,
@@ -728,17 +869,50 @@ fn detail(
 mod tests {
     use super::*;
 
+    fn offer(terminal: &str, place: &str, price: f64) -> svc_uex::Offer {
+        svc_uex::Offer {
+            terminal: terminal.into(),
+            place: place.into(),
+            price,
+            updated: 0,
+        }
+    }
+
     #[test]
-    fn a_shop_names_the_place_its_terminal_does_not() {
+    fn a_shop_is_at_the_smallest_place_named() {
+        let read = |place: &str| {
+            let p = place_of(&offer("Dumper's", place, 1.0));
+            (p.name, p.body, p.system)
+        };
+        let of = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
         assert_eq!(
-            place_beside("Dumper's Area 18", "Area 18 \u{b7} ArcCorp \u{b7} Stanton"),
-            "ArcCorp"
+            read("Area 18 \u{b7} ArcCorp \u{b7} Stanton"),
+            of("Area 18", "ArcCorp", "Stanton")
         );
         assert_eq!(
-            place_beside("Omega Pro", "New Babbage \u{b7} microTech \u{b7} Stanton"),
-            "New Babbage"
+            read("Pyro Gateway (Nyx) \u{b7} Nyx"),
+            of("Pyro Gateway (Nyx)", "", "Nyx")
         );
-        assert_eq!(place_beside("Somewhere", ""), "");
+        assert_eq!(read(""), of("Dumper's", "", ""));
+    }
+
+    #[test]
+    fn a_place_sells_at_its_lowest_price() {
+        let mut places = Places::default();
+        let area = "Area 18 \u{b7} ArcCorp \u{b7} Stanton";
+        let first = places.sellers(&[
+            offer("Cubby", area, 90.0),
+            offer(
+                "Omega Pro",
+                "New Babbage \u{b7} microTech \u{b7} Stanton",
+                95.0,
+            ),
+            offer("Dumper's", area, 100.0),
+        ]);
+        assert_eq!(first, [(0, 90.0), (1, 95.0)]);
+        // Another item in the same place points at the same one.
+        assert_eq!(places.sellers(&[offer("Cubby", area, 5.0)]), [(0, 5.0)]);
+        assert_eq!(places.all.len(), 2);
     }
 
     #[test]

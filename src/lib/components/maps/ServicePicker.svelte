@@ -48,7 +48,7 @@
     {/if}
     <svg class="more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
   </button>
-  <Popup {open} onclose={() => (open = false)} label="Which services" offset={6} class="service-pop">
+  <Popup {open} onclose={() => (open = false)} label="Which services" class="service-pop">
     <div bind:this={list} role="menu" class="list">
       {#each groups as g (g.name)}
         <div role="group" aria-label={g.name}>
@@ -76,7 +76,7 @@
     cursor: pointer;
   }
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .trigger {
@@ -93,10 +93,10 @@
     color: var(--text);
   }
   .trigger:hover {
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 50%, transparent);
   }
   .trigger.open {
-    border-color: var(--accent);
+    border-color: var(--primary);
   }
   .trigger svg {
     stroke: color-mix(in srgb, var(--hue-apricot) 70%, var(--text));
@@ -135,8 +135,6 @@
     font-family: var(--font-body);
     font-size: 0.75rem;
     font-weight: normal;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-dim);
   }
   .list button {
@@ -163,7 +161,7 @@
   i {
     margin-left: auto;
     font-style: normal;
-    color: var(--accent);
+    color: var(--primary-text);
   }
   .clear {
     width: 100%;

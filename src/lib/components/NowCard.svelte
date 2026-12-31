@@ -67,7 +67,7 @@
   {#if art}<div class="art" aria-hidden="true">{@render art()}</div>{/if}
   <div class="main">
     <header>
-      {#if label}<span class="hue-chip channel">{label}</span>{/if}
+      {#if label}<span class="chip">{label}</span>{/if}
       <span class="grow"></span>
       {#if top}{@render top()}{:else}<span class="date">{date}</span>{/if}
     </header>
@@ -84,6 +84,20 @@
 </article>
 
 <style>
+  /* In the card's hue, whichever that is: a player's own colour is no tone
+     the kit's pill knows. Otherwise the same pill. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    font-size: 0.75rem;
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    color: color-mix(in srgb, var(--hue) 70%, var(--text-strong));
+    background: color-mix(in srgb, var(--hue) 18%, transparent);
+  }
   .now {
     flex: 1 1 320px;
     position: relative;

@@ -1,8 +1,8 @@
 //! What a flight computer asks of a ship by the class name the game's
 //! telemetry gives it.
 
-use svc_data::CookedData;
-use svc_data::ships::Flight;
+use svc_data::ships::{Flight, Mounted, Quantum};
+use svc_data::{CookedData, RecordCollection};
 
 /// How the ship flies, with its stock parts and no cargo: the telemetry tells
 /// neither. `None` for one this build has none of.
@@ -20,6 +20,87 @@ pub fn flight(cooked: &CookedData, class: &str) -> Option<Flight> {
     )
 }
 
+/// How far a full quantum tank takes the ship with the drive it is sold
+/// with, Gm. `None` for one without a drive, or not of this build.
+pub fn quantum_range(cooked: &CookedData, class: &str) -> Option<f64> {
+    Some(quantum(cooked, class)?.range() / 1e9).filter(|gm| gm.is_finite() && *gm > 0.0)
+}
+
+/// What that drive burns per Gm, in millionths of an SCU, as the game's log
+/// counts it.
+pub fn quantum_burns(cooked: &CookedData, class: &str) -> Option<f64> {
+    burns(&quantum(cooked, class)?)
+}
+
+fn burns(drive: &Quantum) -> Option<f64> {
+    Some(drive.fuel(1e9) * 1e6).filter(|burns| *burns > 0.0)
+}
+
+/// A quantum drive that can be fitted.
+#[derive(Debug, Clone)]
+pub struct FittingDrive {
+    /// `None`: the game names it nowhere.
+    pub name: Option<String>,
+    /// What it burns per Gm, as [`quantum_burns`].
+    pub burns: f64,
+    /// How long it spools, s.
+    pub spool: f64,
+    travel: Quantum,
+}
+
+impl FittingDrive {
+    /// How long a jump of so many m takes, s.
+    pub fn time(&self, distance: f64) -> f64 {
+        self.travel.time(distance)
+    }
+}
+
+/// The drives a ship can have, as they are sold: the one it comes with, and
+/// all of its size that have a name.
+pub fn quantum_drives(cooked: &CookedData, class: &str) -> Vec<FittingDrive> {
+    let index = &cooked.ships;
+    let Some(stock) = quantum(cooked, class).map(|q| q.drive) else {
+        return Vec::new();
+    };
+    let size = index.components.get(&stock).map(|s| s.size);
+    (index.components.iter())
+        .filter(|(_, sheet)| sheet.quantum.is_some() && Some(sheet.size) == size)
+        .filter_map(|(guid, _)| {
+            let name = cooked.item_name(&guid.to_string());
+            if name.is_none() && *guid != stock {
+                return None;
+            }
+            let alone = Mounted {
+                port: String::new(),
+                item: Some(*guid),
+                children: Vec::new(),
+            };
+            let travel = drive_of(cooked, &[alone])?;
+            Some(FittingDrive {
+                name,
+                burns: burns(&travel)?,
+                spool: f64::from(travel.travel.spool_up_time),
+                travel,
+            })
+        })
+        .collect()
+}
+
+fn quantum(cooked: &CookedData, class: &str) -> Option<Quantum> {
+    let index = &cooked.ships;
+    // One of a mission is not listed (`DRAK_Caterpillar_Unmanned_Salvage`):
+    // it is the ship its name begins with. That is a maker and a ship.
+    let names = std::iter::successors(Some(class), |name| Some(name.rsplit_once('_')?.0));
+    let (_, vehicle) = (names.take_while(|name| name.contains('_')))
+        .find_map(|name| index.by_record_name(name))?;
+    drive_of(cooked, &vehicle.stock)
+}
+
+fn drive_of(cooked: &CookedData, loadout: &[Mounted]) -> Option<Quantum> {
+    let index = &cooked.ships;
+    Quantum::compute(loadout, &index.vehicles, &index.components, &index.profiles)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -27,6 +108,7 @@ mod tests {
     #[test]
     fn a_ship_nobody_knows_has_none() {
         assert_eq!(flight(&CookedData::default(), "AEGS_Nothing"), None);
+        assert_eq!(quantum_range(&CookedData::default(), "AEGS_Nothing"), None);
     }
 
     #[test]

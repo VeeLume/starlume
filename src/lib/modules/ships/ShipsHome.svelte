@@ -8,10 +8,12 @@
   // hull; any search or filter shows only the matches. Your ships come from
   // the inventory My Items last read (no fetch here); "new" counts from the
   // first build Starlume saw; prices are UEX's and the pledge store's.
-  import { Select, createBrowseState, type SelectOption } from "@veelume/ui";
+  import { Select, createBrowseState, pageSearch, type SelectOption } from "@veelume/ui";
   import { Search } from "lucide-svelte";
   import type { ShipRowView, ShipsHomeView } from "$lib/bindings";
+  import { holds } from "$lib/search/match";
   import { shipsMarket } from "$lib/state/ships.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import { byGroup, groupOf } from "./group";
   import ShipTile from "./ShipTile.svelte";
   import UexLink from "./UexLink.svelte";
@@ -96,7 +98,7 @@
         (!maker || groupOf(s) === maker) &&
         (!pad || shipsMarket.of(s.guid)?.pad === pad) &&
         (!crew || crew[2](s.seats.crew)) &&
-        (!q || `${s.name} ${s.role ?? ""} ${s.career ?? ""} ${s.manufacturer ?? ""}`.toLowerCase().includes(q)),
+        (!q || holds(`${s.name} ${s.role ?? ""} ${s.career ?? ""} ${s.manufacturer ?? ""}`, q)),
     );
     const byName = (a: ShipRowView, b: ShipRowView) => a.name.localeCompare(b.name);
     /** Cheapest first; a ship without the price goes last. */
@@ -132,25 +134,28 @@
   };
 </script>
 
+{#snippet search()}
+  <label class="find">
+    <Search size={15} />
+    <input
+      {@attach pageSearch}
+      value={browse.values.q}
+      oninput={(e) => browse.set("q", e.currentTarget.value)}
+      placeholder="Find a ship by name, role or maker"
+      aria-label="Find a ship"
+    />
+  </label>
+{/snippet}
+
 <div class="home">
-  <div class="tools">
-    <label class="find">
-      <Search size={15} />
-      <input
-        value={browse.values.q}
-        oninput={(e) => browse.set("q", e.currentTarget.value)}
-        placeholder="Find a ship by name, role or maker"
-        aria-label="Find a ship"
-      />
-    </label>
+  <PageBar title="Ships" lead={search}>
     <Select label="Where to get it" options={getOptions} value={browse.values.get} onchange={(v) => browse.set("get", v)} />
     <Select label="Maker" options={makerOptions} value={maker} onchange={(v) => browse.set("maker", v)} />
     <Select label="Landing pad" options={padOptions} value={pad} onchange={(v) => browse.set("pad", v)} />
     <Select label="Crew" options={crewOptions} value={browse.values.crew} onchange={(v) => browse.set("crew", v)} />
-    <span class="grow"></span>
     <Select label="Order" options={sortOptions} value={sort} onchange={(v) => browse.set("sort", v)} />
     <small class="source">In-game prices from <UexLink />, reported by players</small>
-  </div>
+  </PageBar>
 
   {#if !narrowed}
     {#if owned.length}
@@ -206,21 +211,13 @@
   .home {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-  }
-  /* One row of the same controls; on a narrow window they wrap. */
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-  .grow {
-    flex: 1;
+    --page-gap: 18px;
+    gap: var(--page-gap);
   }
   .find {
     display: flex;
-    flex: 0 1 360px;
+    flex: 1;
+    max-width: 360px;
     align-items: center;
     gap: 8px;
     height: 36px;
@@ -250,8 +247,6 @@
     align-items: baseline;
     gap: 10px;
     margin: 8px 0 0;
-    font-family: var(--font-display);
-    font-size: var(--text-h2);
     color: var(--text-strong);
   }
   h2 small {
@@ -268,20 +263,15 @@
     color: var(--text-faint);
   }
   h3 {
+    font: var(--font-title);
+    color: var(--text-strong);
     display: flex;
     align-items: baseline;
     gap: 8px;
     margin: 10px 0 0;
-    font-family: var(--font-display);
-    font-size: 0.8rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
-    color: var(--text-dim);
   }
   h3 span {
     font: 0.72rem var(--font-mono);
-    letter-spacing: 0;
     color: var(--text-faint);
   }
   .grid {

@@ -6,7 +6,7 @@
 
 import { History } from "lucide-svelte";
 import type { ModuleDescriptor } from "../types";
-import HomeCard from "./HomeCard.svelte";
+import { card as session } from "./HomeCard.svelte";
 import Setup from "./Setup.svelte";
 
 export const sessionModule: ModuleDescriptor = {
@@ -26,5 +26,5 @@ export const sessionModule: ModuleDescriptor = {
     component: Setup,
   },
   nav: [{ href: "/session", label: "Session Log", icon: History, section: "companion" }],
-  homeCards: [{ id: "now", title: "Session", component: HomeCard, frameless: true }],
+  homeCards: [{ id: "now", title: "Session", content: session, sizes: ["2x2", "1x2", "3x2"] }],
 };
