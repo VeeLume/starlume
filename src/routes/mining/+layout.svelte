@@ -35,7 +35,7 @@
     "/mining/overlay": "Mining overlay",
   };
   /** The pages whose columns scroll for themselves. */
-  const OWN_SCROLL = ["/mining", "/mining/rocks", "/mining/loadouts"];
+  const OWN_SCROLL = ["/mining", "/mining/rocks", "/mining/loadouts", "/mining/crew"];
   const path = $derived(page.url.pathname);
 
   let ready = $state(false);

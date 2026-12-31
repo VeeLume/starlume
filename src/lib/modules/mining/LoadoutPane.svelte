@@ -42,24 +42,26 @@
     fewer,
     now,
     adds,
-    lists,
-    most,
-    measured,
-    tries,
+    lists = [],
+    most = 0,
+    measured = { done: 0, of: 0 },
+    tries = [],
+    first = "You",
     name,
     trying,
-    onCalculator,
+    onCalculator = false,
     error,
     onopen,
     onchange,
-    onswap,
-    ontry,
+    onswap = () => {},
+    ontry = () => {},
     onrevert,
     onsave,
     onsaveas,
     ondelete,
     onduplicate,
-    onuse,
+    onuse = () => {},
+    onleave = undefined,
   }: {
     catalog: MiningCatalogView;
     /** The heads as they are tried. */
@@ -75,27 +77,31 @@
     now: Figures | null | undefined;
     /** What the module at a head's slot adds; undefined while it is measured. */
     adds: (head: number, slot: number) => Figures | null | undefined;
-    lists: SwapList[];
+    lists?: SwapList[];
     /** Places kept for a list while it is measured. */
-    most: number;
+    most?: number;
     /** The swaps measured, of all. */
-    measured: { done: number; of: number };
-    tries: Try[];
+    measured?: { done: number; of: number };
+    tries?: Try[];
+    /** Who works the first head. */
+    first?: string;
     name: string;
     trying: boolean;
-    onCalculator: boolean;
+    onCalculator?: boolean;
     error: string;
     onopen: (key: string) => void;
     onchange: (next: LaserInputView[]) => void;
     /** Try a swap, or go back when it is the one on now. */
-    onswap: (s: Best) => void;
-    ontry: (lasers: LaserInputView[]) => void;
+    onswap?: (s: Best) => void;
+    ontry?: (lasers: LaserInputView[]) => void;
     onrevert: () => void;
     onsave: () => void;
     onsaveas: (name: string) => Promise<string | null>;
     ondelete: () => void;
     onduplicate: () => void;
-    onuse: () => void;
+    onuse?: () => void;
+    /** Back to the page; in place of the calculator's button. */
+    onleave?: () => void;
   } = $props();
 
   /** A change of the other figure worth a word on a swap. */
@@ -104,7 +110,7 @@
   const laserById = $derived(new Map(catalog.lasers.map((l) => [l.id, l])));
   const moduleById = $derived(new Map(catalog.modules.map((m) => [m.id, m])));
   const several = $derived(lasers.length > 1);
-  const seat = (l: LaserInputView | undefined, i: number) => l?.who ?? (i === 0 ? "You" : `Head ${i + 1}`);
+  const seat = (l: LaserInputView | undefined, i: number) => l?.who ?? (i === 0 ? first : `Head ${i + 1}`);
 
   // A head tried as crafted shows the power its recipe gives it.
   $effect(() => {
@@ -286,7 +292,7 @@
       <Button variant="ghost" class="text-destructive! hover:text-destructive!" onclick={ondelete}>Delete</Button>
       <Button variant="secondary" onclick={onduplicate}>Duplicate</Button>
       <span class="grow"></span>
-      {#if onCalculator}<Button variant="secondary" href="/mining">Open Calculator</Button>{:else}<Button onclick={onuse}>Use in Calculator</Button>{/if}
+      {#if onleave}<Button onclick={onleave}>Done</Button>{:else if onCalculator}<Button variant="secondary" href="/mining">Open Calculator</Button>{:else}<Button onclick={onuse}>Use in Calculator</Button>{/if}
     {/if}
   </footer>
   <PartTip {tip} />

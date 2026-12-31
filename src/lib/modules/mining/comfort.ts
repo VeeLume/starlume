@@ -119,4 +119,9 @@ export const topOf = (bins: number[][]) => Math.max(1e-9, ...bins.map((b) => b.r
 /** Class colours in the solve's order, and the order a chart stacks them
  *  (easy at the bottom, can't break on top). */
 export const BIN_HUES = ["var(--hue-apricot)", "var(--success)", "var(--warning)", "var(--destructive)", "var(--text-faint)"];
+/** As a chart fills them. */
+export const BIN_FILLS = BIN_HUES.map((h, i) => `color-mix(in srgb, ${h} ${i === 4 ? 45 : 78}%, transparent)`);
 export const STACK = [1, 2, 3, 0, 4];
+
+/** How a share one cracks reads, in points of 100. */
+export const toneOf = (v: number): "good" | "warn" | "bad" => (v >= 65 ? "good" : v >= 40 ? "warn" : "bad");

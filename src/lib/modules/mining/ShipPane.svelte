@@ -3,7 +3,7 @@
   // (a laser or a module opens the part picker), and what would make the rock
   // easier. A change is a try-out: the saved loadout it came from changes on
   // Save only. A head switched off (a MOLE seat nobody is in) is not a change,
-  // it is today's crew.
+  // it is today's crew. With somebody else on the rock you can hold fire, too.
   import { Select, Switch } from "@veelume/ui";
   import { ChevronRight } from "lucide-svelte";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningReportView } from "$lib/bindings";
@@ -92,7 +92,9 @@
     for (const l of own) if (l.quality != null && l.laser) void loadCraftedLaser(c, l.laser, l.quality);
   });
   const seated = $derived(own.length > 1);
-  const firing = $derived(own.filter((l) => !l.off).length);
+  const crewed = $derived(loadout.lasers.some((l) => l.crew !== null));
+  /** Somebody has to fire: the last head does, when no crew mate does. */
+  const last = $derived(loadout.lasers.filter((l) => !l.off).length === 1);
   const base = $derived(based?.loadout.lasers ?? null);
   const heads = $derived(
     own.map((l, i) => {
@@ -184,16 +186,16 @@
             >
           {/each}
         </div>
-        {#if seated}
+        {#if seated || crewed || h.l.off}
           <span
             class="fire"
-            data-tip={!h.l.off && firing === 1
-              ? "One head stays on"
+            data-tip={!h.l.off && last
+              ? "Somebody has to fire"
               : h.l.off
                 ? "Not on the rock: nobody in the seat, no power, or the beam off"
                 : "On the rock: its beam hits"}
           >
-            <Switch checked={!h.l.off} disabled={!h.l.off && firing === 1} label="{seat(h.l, h.i)} fires" onchange={(on) => void setHeadOff(h.i, !on)} />
+            <Switch checked={!h.l.off} disabled={!h.l.off && last} label="{seat(h.l, h.i)} fires" onchange={(on) => void setHeadOff(h.i, !on)} />
           </span>
         {/if}
       </div>

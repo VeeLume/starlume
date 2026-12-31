@@ -25,8 +25,10 @@ import {
   type MiningReportView,
   type MiningStateView,
   type PlaceSystemView,
+  type SavedLoadoutView,
   type ScanReadingView,
 } from "$lib/bindings";
+import { cracksOf } from "$lib/modules/mining/group";
 
 /** One composition row as typed: strings, so a half-typed number stays. */
 export interface RockRow {
@@ -120,16 +122,19 @@ let _classReq = 0;
 // stay for the session (and on disk Rust-side, per build) and run one at a
 // time. One with its masses is some hundred kilobytes, and Loadouts measures a
 // few hundred of them: the masses stay for the ones a zone is drawn for, the
-// class shares (what the scores need) for all.
+// class shares (what the scores need) for all, and the cracks per bar (what
+// Crew lays over each other, 8 KB) for the ones asked for them.
 const COMFORT_KEEP = 96;
 const SHARES_KEEP = 800;
+const CRACKS_KEEP = 600;
 export type ComfortShares = Pick<ComfortView, "dist" | "classes">[];
 let _comfort = $state.raw(new Map<string, ComfortView[]>());
 let _shares = $state.raw(new Map<string, ComfortShares>());
+let _cracks = $state.raw(new Map<string, Uint16Array>());
 let _comfortFailed = $state.raw(new Set<string>());
 /** `done`: who waits for it; none for the ones a page only wants to show.
- *  `masses`: whether they are kept. */
-type ComfortJob = { key: string; channel: string; loadout: LoadoutView; masses: boolean; done: ((c: ComfortView[] | null) => void)[] };
+ *  `masses`, `cracks`: whether they are kept. */
+type ComfortJob = { key: string; channel: string; loadout: LoadoutView; masses: boolean; cracks: boolean; done: ((c: ComfortView[] | null) => void)[] };
 const _comfortQueue: ComfortJob[] = [];
 let _comfortRunning: ComfortJob | null = null;
 let _comfortRunningKey = $state("");
@@ -144,6 +149,10 @@ export const miningUi = $state({
   /** This session's try-outs per saved loadout (Loadouts' "Tried this
    *  session"). */
   tries: {} as Record<string, LaserInputView[][]>,
+  /** Crew: your ship there (a saved loadout's id) and who flies with you
+   *  (crew loadouts' ids); null: as on the calculator. */
+  crewShip: null as string | null,
+  crewOn: null as string[] | null,
   /** The finder browses by place or by ore. */
   mode: "ore" as "place" | "ore",
   ore: "",
@@ -507,8 +516,8 @@ const asSaved = (ls: LaserInputView[]): LoadoutView => ({
 /** `own` as your part of the calculator's loadout: the crew mates kept on
  *  ships after yours, the gadget and your beam distance kept. `keepOff`
  *  carries the heads holding fire over by position (a saved loadout coming
- *  in has every head on), when the ship has as many heads. At least one of
- *  your heads fires. */
+ *  in has every head on), when the ship has as many heads. Somebody fires:
+ *  your heads, when no crew mate does. */
 function withCrew(own: LaserInputView[], current: LoadoutView, keepOff = false): LoadoutView {
   const now = ownLasers(current);
   const distance = now.find((l) => l.distanceM !== null)?.distanceM ?? null;
@@ -517,7 +526,7 @@ function withCrew(own: LaserInputView[], current: LoadoutView, keepOff = false):
   const base = Math.min(...crewLasers.map((l) => l.owner), Infinity);
   const carry = keepOff && now.length === own.length;
   let off = own.map((l, i) => (carry ? now[i].off : l.off));
-  if (off.every(Boolean)) off = off.map(() => false);
+  if (off.every(Boolean) && crewLasers.every((l) => l.off)) off = off.map(() => false);
   return {
     gadget: current.gadget,
     lead: null,
@@ -602,6 +611,14 @@ export function setHeadOff(index: number, off: boolean): Promise<void> {
   return setOwnLasers(ownLasers(current).map((l, i) => (i === index ? { ...l, off } : l)));
 }
 
+/** Have a crew mate's ship hold fire, or fire again. */
+export async function setCrewOff(crew: string, off: boolean): Promise<void> {
+  const current = _state?.current;
+  if (!current) return;
+  const lasers = current.lasers.map((l) => (l.crew === crew ? { ...l, off } : l));
+  if (lasers.some((l) => !l.off)) await setLoadout({ ...current, lasers });
+}
+
 /** Drop the try-out: back to the saved loadout. */
 export function revertTryOut(): Promise<void> {
   const id = _state?.basedOn;
@@ -676,21 +693,39 @@ export async function deleteLoadout(id: string): Promise<void> {
   if (result.status === "ok") _state = result.data;
 }
 
-/** Bring a crew loadout along: its lasers join the calculator's loadout as
- *  one more ship, flown by its owner. */
-export async function addSupport(id: string): Promise<void> {
-  const saved = _state?.saved.find((s) => s.id === id);
-  const current = _state?.current;
-  if (!saved || !current) return;
+/** `current` with a crew loadout along: its lasers as one more ship, flown by
+ *  its owner. */
+function alongside(current: LoadoutView, saved: SavedLoadoutView, off = false): LoadoutView {
   const ship = Math.max(-1, ...current.lasers.map((l) => l.owner)) + 1;
   const base = Math.min(...saved.loadout.lasers.map((l) => l.owner), 0);
-  await setLoadout({
+  return {
     ...current,
     lasers: [
       ...current.lasers,
-      ...saved.loadout.lasers.map((l) => ({ ...l, owner: ship + (l.owner - base), who: saved.owner, crew: saved.id })),
+      ...saved.loadout.lasers.map((l) => ({ ...l, owner: ship + (l.owner - base), who: saved.owner, crew: saved.id, off })),
     ],
-  });
+  };
+}
+
+/** Bring a crew loadout along on the calculator. */
+export async function addSupport(id: string): Promise<void> {
+  const saved = _state?.saved.find((s) => s.id === id);
+  const current = _state?.current;
+  if (saved && current) await setLoadout(alongside(current, saved));
+}
+
+/** Put your ship and these crew loadouts on the calculator, in place of the
+ *  crew there. `ship`: a saved loadout; the one it is based on keeps its
+ *  try-out. `holding`: who holds fire ("" for you). */
+export async function flyTogether(ship: string | null, crew: string[], holding: string[] = []): Promise<void> {
+  const current = _state?.current;
+  if (!current || !_state) return;
+  const saved = ship === null || ship === _state.basedOn ? null : _state.saved.find((s) => s.id === ship);
+  const own = saved?.loadout.lasers ?? ownLasers(current);
+  const alone = withCrew(own, { ...current, lasers: ownLasers(current) });
+  const along = crew.flatMap((id) => _state?.saved.find((s) => s.id === id) ?? []).reduce((l, s) => alongside(l, s, holding.includes(s.id)), alone);
+  const quiet = holding.includes("") && along.lasers.some((l) => l.crew !== null && !l.off);
+  await setLoadout({ ...along, lasers: along.lasers.map((l) => (quiet && l.crew === null ? { ...l, off: true } : l)) }, saved?.id ?? _state.basedOn);
 }
 
 /** Take a crew mate's ship off the rock again: the lasers that came from
@@ -699,10 +734,12 @@ export async function removeSupport(crew: string | null, who: string | null): Pr
   const current = _state?.current;
   if (!current) return;
   const gone = (l: LaserInputView) => (crew !== null ? l.crew === crew : l.crew === null && l.who === who && who !== null);
-  const kept = current.lasers.filter((l) => !gone(l));
+  const rest = current.lasers.filter((l) => !gone(l));
+  // Somebody fires: whoever is left, when the one who did leaves.
+  const kept = rest.every((l) => l.off) ? rest.map((l) => ({ ...l, off: false })) : rest;
   const lead = current.lead !== null && current.lead < current.lasers.length && gone(current.lasers[current.lead]) ? null : current.lead;
   // A lead index past a removed laser shifts with it.
-  const shifted = lead === null ? null : kept.indexOf(current.lasers[lead]);
+  const shifted = lead === null ? null : rest.indexOf(current.lasers[lead]);
   await setLoadout({ ...current, lasers: kept, lead: shifted !== null && shifted >= 0 ? shifted : null });
 }
 
@@ -784,6 +821,13 @@ export function sharesOf(channel: string, loadout: LoadoutView): ComfortShares |
   return _shares.get(key) ?? (_comfortFailed.has(key) ? null : undefined);
 }
 
+/** Only how much of each bar it cracks (`group.ts`; reactive): undefined while
+ *  that is worked out, null when that failed. */
+export function cracksFor(channel: string, loadout: LoadoutView): Uint16Array | null | undefined {
+  const key = comfortKey(channel, loadout);
+  return _cracks.get(key) ?? (_comfortFailed.has(key) ? null : undefined);
+}
+
 /** The comfort solve, once it is done; before the ones a page only shows. */
 export function ensureComfort(channel: string, loadout: LoadoutView): Promise<ComfortView[] | null> {
   const key = comfortKey(channel, loadout);
@@ -797,7 +841,7 @@ export function ensureComfort(channel: string, loadout: LoadoutView): Promise<Co
       return;
     }
     const at = _comfortQueue.findIndex((j) => j.key === key);
-    const job = at >= 0 ? _comfortQueue.splice(at, 1)[0] : { key, channel, loadout, masses: true, done: [] };
+    const job = at >= 0 ? _comfortQueue.splice(at, 1)[0] : { key, channel, loadout, masses: true, cracks: false, done: [] };
     job.masses = true;
     job.done.push(resolve);
     _comfortQueue.unshift(job);
@@ -805,25 +849,39 @@ export function ensureComfort(channel: string, loadout: LoadoutView): Promise<Co
   });
 }
 
+/** One solve a page wants. `masses`: it draws the zone, `cracks`: it lays the
+ *  solve over others; the class shares are kept anyway. */
+export interface Wanted {
+  loadout: LoadoutView;
+  masses?: boolean;
+  cracks?: boolean;
+}
+
 /** What a page wants measured, the first ones first, in place of what it
- *  wanted before (an empty list when it closes). `masses`: it draws the zone,
- *  so the shares alone are not enough. */
-export function wantComfort(channel: string, wanted: { loadout: LoadoutView; masses: boolean }[]): void {
+ *  wanted before (an empty list when it closes). */
+export function wantComfort(channel: string, wanted: Wanted[]): void {
   for (let i = _comfortQueue.length - 1; i >= 0; i--) if (!_comfortQueue[i].done.length) _comfortQueue.splice(i, 1);
-  const queued = new Set(_comfortQueue.map((j) => j.key));
-  if (_comfortRunning) queued.add(_comfortRunning.key);
-  for (const { loadout, masses } of wanted) {
+  const queued = new Map(_comfortQueue.map((j) => [j.key, j]));
+  if (_comfortRunning) queued.set(_comfortRunning.key, _comfortRunning);
+  for (const { loadout, masses = false, cracks = false } of wanted) {
     const key = comfortKey(channel, loadout);
-    if (_comfortRunning?.key === key) _comfortRunning.masses ||= masses;
+    const job = queued.get(key);
+    if (job) {
+      job.masses ||= masses;
+      job.cracks ||= cracks;
+      continue;
+    }
     // Shown again: among the last to leave.
     const have = _comfort.get(key);
     if (masses && have) {
       _comfort.delete(key);
       _comfort.set(key, have);
     }
-    if (!loadout.lasers.length || queued.has(key) || _comfortFailed.has(key) || (masses ? have : _shares.has(key))) continue;
-    queued.add(key);
-    _comfortQueue.push({ key, channel, loadout, masses, done: [] });
+    const kept = (!masses || have) && (!cracks || _cracks.has(key)) && _shares.has(key);
+    if (!loadout.lasers.length || _comfortFailed.has(key) || kept) continue;
+    const next: ComfortJob = { key, channel, loadout, masses, cracks, done: [] };
+    queued.set(key, next);
+    _comfortQueue.push(next);
   }
   void drainComfort();
 }
@@ -848,6 +906,7 @@ async function drainComfort(): Promise<void> {
     _comfortRunningKey = "";
     if (result.status === "ok") {
       if (job.masses) _comfort = kept(_comfort, job.key, result.data, COMFORT_KEEP);
+      if (job.cracks) _cracks = kept(_cracks, job.key, cracksOf(result.data), CRACKS_KEEP);
       _shares = kept(_shares, job.key, result.data.map(({ dist, classes }) => ({ dist, classes })), SHARES_KEEP);
       job.done.forEach((d) => d(result.data));
     } else {
@@ -861,6 +920,7 @@ async function drainComfort(): Promise<void> {
 function forgetComfort(): void {
   _comfort = new Map();
   _shares = new Map();
+  _cracks = new Map();
   _comfortFailed = new Set();
   _classKey = "";
 }

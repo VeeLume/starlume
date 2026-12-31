@@ -4,9 +4,10 @@
   // the rock already stands first, to take it off again. All the others are
   // one click away, a line each: the name and the clean cracks with it. What
   // a gadget does to the rock and what a crew brings is in the hover card.
+  import { Switch } from "@veelume/ui";
   import { Puzzle, UserPlus, X } from "lucide-svelte";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningReportView, YourSetupView } from "$lib/bindings";
-  import { addSupport, miningStore, removeSupport, setLoadout } from "$lib/state/mining.svelte";
+  import { addSupport, miningStore, removeSupport, setCrewOff, setLoadout } from "$lib/state/mining.svelte";
   import OutcomeBar from "./OutcomeBar.svelte";
   import { fxOf, laserShort, moduleHue, moduleShort } from "./format";
   import type { PartTipState, TipPart } from "./hovercard.svelte";
@@ -27,6 +28,9 @@
   const moduleById = $derived(new Map(catalog.modules.map((m) => [m.id, m])));
   const gadgetById = $derived(new Map(catalog.gadgets.map((g) => [g.id, g])));
   const saved = $derived(miningStore.state?.saved ?? []);
+
+  /** The last one firing cannot stop. */
+  const last = $derived(loadout.lasers.filter((l) => !l.off).every((l, _, all) => l.crew === all[0].crew));
 
   const share = (v: EvalView | null | undefined) => (v?.difficulty ? Math.round(v.difficulty.controlled * 100) : 0);
   const clean = (v: EvalView | null | undefined) => (v?.difficulty ? `${share(v)}%` : "None");
@@ -66,7 +70,7 @@
       const s = saved.find((x) => x.id === id);
       const lasers = loadout.lasers.filter((l) => l.crew === id);
       const who = s?.owner ?? lasers[0]?.who ?? "Crew";
-      return { key: `c${id}`, crew: true, on: true, name: who, ship: s?.name ?? "", tip: brings(who, s?.name ?? "", lasers), eval: yours.eval as EvalView | null, pick: () => void removeSupport(id, who), off: () => void removeSupport(id, who) };
+      return { key: `c${id}`, crew: true, on: true, name: who, ship: s?.name ?? "", tip: brings(who, s?.name ?? "", lasers), eval: yours.eval as EvalView | null, pick: () => void removeSupport(id, who), off: () => void removeSupport(id, who), id, fires: lasers.some((l) => !l.off) };
     }),
     ...saved
       .filter((s) => s.owner !== null && !aboard.includes(s.id))
@@ -80,11 +84,16 @@
         eval: report.crew.find((c) => c.id === s.id)?.eval ?? null,
         pick: () => void addSupport(s.id),
         off: () => {},
+        id: s.id,
+        fires: false,
       }))
       .sort((a, b) => share(b.eval) - share(a.eval)),
   ]);
 
-  const used = $derived([...gadgets.filter((g) => g.on && g.info), ...crew.filter((c) => c.on)]);
+  const used = $derived([
+    ...gadgets.filter((g) => g.on && g.info).map((g) => ({ ...g, id: "", fires: true })),
+    ...crew.filter((c) => c.on),
+  ]);
   const better = $derived(
     [...gadgets.filter((g) => g.info), ...crew]
       .filter((x) => !x.on && x.eval && share(x.eval) - now >= WORTH)
@@ -127,7 +136,8 @@
     {#each used as u (u.key)}
       <div class="card on" {@attach tip.for(u.tip)}>
         <i class:crew={u.crew}>{#if u.crew}<UserPlus size={18} />{:else}<Puzzle size={18} />{/if}</i>
-        <span class="n"><b>{u.name}</b><small>{u.crew ? "Is with you" : "Is on the rock"}</small></span>
+        <span class="n"><b>{u.name}</b><small>{u.crew ? (u.fires ? "Fires" : "Holds fire") : "Is on the rock"}</small></span>
+        {#if u.crew}<Switch checked={u.fires} disabled={u.fires && last} label="{u.name} fires" onchange={(on) => void setCrewOff(u.id, !on)} />{/if}
         <button type="button" class="x" data-tip="Take {u.name} off the rock" aria-label="Take {u.name} off the rock" onclick={u.off}><X size={16} /></button>
       </div>
     {/each}
@@ -225,6 +235,12 @@
   }
   .to s {
     background: var(--success);
+  }
+  .card.on {
+    display: flex;
+  }
+  .card.on .n {
+    flex: 1;
   }
   .x {
     display: grid;
