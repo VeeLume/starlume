@@ -2,8 +2,7 @@
   // The frame of Mining's pages, which the sidebar lists: the Calculator (one
   // scanned rock against your ship: whether it cracks, how to fly it, what
   // would help), the Rock finder (where rocks spawn and how the ship fares
-  // there, from the game's spawn rules), your Loadouts and your Crew's, and
-  // the Overlay (the rocks the overlay read over the game, and what it needs).
+  // there, from the game's spawn rules), your Loadouts and your Crew's.
   // The game data and the solves are theirs together. No network.
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import { page } from "$app/state";
@@ -32,7 +31,6 @@
     "/mining/rocks": "Rock finder",
     "/mining/loadouts": "Mining loadouts",
     "/mining/crew": "Mining crew",
-    "/mining/overlay": "Mining overlay",
   };
   /** The pages whose columns scroll for themselves. */
   const OWN_SCROLL = ["/mining", "/mining/rocks", "/mining/loadouts", "/mining/crew"];

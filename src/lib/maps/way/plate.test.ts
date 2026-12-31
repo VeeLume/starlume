@@ -13,9 +13,9 @@ const flat = (hits: number | null = null) => ({
 describe("the navigation plate", () => {
   it("counts down to the brakes shortly before, then says how far it takes", () => {
     expect(brakeOf({ brake: "later", inS: 84, way: 5200 })).toBeNull();
-    expect(brakeOf({ brake: "later", inS: 24, way: 5200 })).toEqual({ label: "Brake in", value: "0:24", tone: "calm" });
+    expect(brakeOf({ brake: "later", inS: 24, way: 5200 })).toEqual({ label: "brake in", value: "0:24", tone: "calm" });
     expect(brakeOf({ brake: "soon", inS: 8.4, way: 5200 })?.tone).toBe("soon");
-    expect(brakeOf({ brake: "now", inS: 0, way: 5200 })).toEqual({ label: "Stops in", value: "5.2 km", tone: "now" });
+    expect(brakeOf({ brake: "now", inS: 0, way: 5200 })).toEqual({ label: "stops in", value: "5.2 km", tone: "now" });
     expect(brakeOf({ brake: "away", inS: null, way: 0 })).toBeNull();
     expect(brakeOf(null)).toBeNull();
   });
@@ -47,7 +47,7 @@ describe("the navigation plate", () => {
     const count = (inS: number | null, height = EXAMPLE.height) => countOf({ ...EXAMPLE, height, approach: { ...a, inS } });
     expect(count(null)).toBeNull();
     expect(count(130)).toBeNull();
-    expect(count(45)).toEqual({ label: "Go down in", value: "0:45", tone: "calm" });
+    expect(count(45)).toEqual({ label: "go down in", value: "0:45", tone: "calm" });
     expect(count(8)?.tone).toBe("soon");
     // The height to travel at is over: it says how long that still is.
     expect(count(130, { high: 100, go: "land" })?.value).toBe("2:10");
@@ -57,7 +57,7 @@ describe("the navigation plate", () => {
   it("says how steep and how fast to go down", () => {
     const a = EXAMPLE_DOWN.approach!;
     expect(downOf(null)).toBeNull();
-    expect(downOf({ ...a, angle: 27.4, flown: 41 })).toEqual({ angle: "27° down", off: "up", speed: { label: "At most", value: "380 m/s" }, fast: false, go: false });
+    expect(downOf({ ...a, angle: 27.4, flown: 41 })).toEqual({ angle: "27° down", off: "up", speed: { label: "at most", value: "380 m/s" }, fast: false, go: false });
     expect(downOf({ ...a, angle: 28, flown: 2, speed: null })).toMatchObject({ off: "down", speed: { value: "Any" }, go: true });
     expect(downOf({ ...a, angle: -6, flown: -4 })).toMatchObject({ angle: "6° up", off: null });
     expect(downOf({ ...a, phase: "in", angle: 0.2, flown: null })).toMatchObject({ angle: "Level", off: null, go: false });

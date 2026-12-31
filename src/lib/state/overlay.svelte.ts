@@ -4,6 +4,7 @@
 
 import {
   commands,
+  type GlassLight,
   type NoAirView,
   type OverlayMiningArc,
   type OverlayMiningLive,
@@ -13,6 +14,7 @@ import {
   type OverlayMiningView,
   type OverlayNavView,
   type OverlayNeedsView,
+  type PullUpView,
   type Stops,
 } from "$lib/bindings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -25,6 +27,8 @@ let _nav = $state.raw<OverlayNavView | null>(null);
 let _needs = $state.raw<OverlayNeedsView | null>(null);
 let _air = $state.raw<NoAirView | null>(null);
 let _stops = $state.raw<Stops | null>(null);
+let _pull = $state.raw<PullUpView | null>(null);
+let _light = $state.raw<Record<string, number>>({});
 
 export const overlayStore = {
   /** The mining layer's scan: the panel as read and how to crack it. */
@@ -59,10 +63,18 @@ export const overlayStore = {
   get stops() {
     return _stops;
   },
+  /** The ship is about to hit the ground hard; `null` while it is not. */
+  get pull() {
+    return _pull;
+  },
+  /** How bright the game is behind each piece (overlay_glass.rs), 0 to 1. */
+  get light() {
+    return _light;
+  },
 };
 
-// The mining layer as Mining's Overlay page shows it: the rocks it
-// read and how its reading goes (Rust keeps both: rule 6).
+// The rocks the mining layer read over the game, which the Calculator lists,
+// and how its reading goes (Rust keeps both: rule 6).
 let _status = $state<OverlayMiningStatus | null>(null);
 
 export const overlayTabStore = {
@@ -149,5 +161,22 @@ export async function followStops(): Promise<UnlistenFn> {
     _stops = e.payload;
   });
   _stops = await commands.overlayStopsState();
+  return stop;
+}
+
+/** Catch up and follow the "Pull up" sign. */
+export async function followPull(): Promise<UnlistenFn> {
+  const stop = await listen<PullUpView | null>("overlay:pull", (e) => {
+    _pull = e.payload;
+  });
+  _pull = await commands.pullUpState();
+  return stop;
+}
+
+/** Catch up and follow how bright the game is behind the pieces. */
+export async function followLight(): Promise<UnlistenFn> {
+  const take = (light: GlassLight[]) => (_light = Object.fromEntries(light.map((l) => [l.id, l.light])));
+  const stop = await listen<GlassLight[]>("overlay:glass", (e) => take(e.payload));
+  take(await commands.overlayGlassState());
   return stop;
 }

@@ -223,8 +223,7 @@ pub(crate) fn sync(app: &AppHandle) {
     let (on, settings) = {
         let state = app.state::<AppState>();
         let s = state.settings.lock().unwrap();
-        let on =
-            s.overlay_enabled && s.telemetry_enabled && s.overlay_layers.iter().any(|l| l == LAYER);
+        let on = s.telemetry_enabled && s.overlay_layer(LAYER);
         (on, s.overlay_needs.clone())
     };
     let mut state = state();

@@ -144,7 +144,7 @@ pub(crate) fn sync(app: &AppHandle) {
     let (signs, speaks, volume) = {
         let state = app.state::<AppState>();
         let s = state.settings.lock().unwrap();
-        let layer = s.overlay_enabled && s.overlay_layers.iter().any(|l| l == LAYER);
+        let layer = s.overlay_layer(LAYER);
         (
             s.telemetry_enabled && layer,
             s.telemetry_enabled && s.no_air.on,

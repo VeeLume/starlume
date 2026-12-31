@@ -3,7 +3,7 @@
 //!
 //! **When it shows.** While the game can be seen where the layers draw
 //! (board Overlay2Screens): from the game coming to the foreground until it
-//! is minimised or another window in front covers [`LAYER_AREAS`] of its
+//! is minimised or another window in front covers the [`areas`] of its
 //! picture. Starlume on another screen, or beside the game on the same one,
 //! leaves it up (2026-11-26 playtest: tabbing out to the Calculator hid
 //! it). A WinEvent hook on foreground changes, and one on the front
@@ -96,28 +96,86 @@ fn target_of(settings: &AppSettings) -> Target {
     Target::Exe(GAME_EXE.into())
 }
 
-/// Where each layer draws on the game's picture, in px of a 2560x1440
-/// picture (left, top, right, bottom). Mining: its plates' spots
-/// (`OverlayHud.svelte`) and the HUD they read, the charge arc and the
-/// scan panel (Golem, 2026-10-17). Navigation: its plate (`plate.ts`). Thirst and
-/// hunger: the chips below the game's status cards (`needs.ts`). No air:
-/// the sign above the middle (`noAir.ts`). Stopping distances: left of the
-/// navigation plate (`stops.ts`).
-/// Scaled by the picture's height and centred, as the game's HUD is.
-const LAYER_AREAS: [(&str, [f32; 4]); 5] = [
-    ("mining", [1520.0, 460.0, 2510.0, 1120.0]),
-    (crate::overlay_nav::LAYER, [930.0, 1090.0, 1630.0, 1350.0]),
-    (crate::overlay_needs::LAYER, [40.0, 1376.0, 290.0, 1440.0]),
-    (crate::no_air::LAYER, [1100.0, 230.0, 1460.0, 350.0]),
-    (crate::overlay_stops::LAYER, [630.0, 1130.0, 930.0, 1350.0]),
+/// How large a piece of the overlay is.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize, specta::Type,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlaySize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl OverlaySize {
+    /// As `spots.ts` has it.
+    fn scale(self) -> f32 {
+        match self {
+            Self::Small => 0.85,
+            Self::Normal => 1.0,
+            Self::Large => 1.15,
+        }
+    }
+}
+
+/// Where the player put a piece, and how large it is.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(default)]
+pub struct OverlayPlace {
+    /// Its top left corner (the warnings': the middle of their top edge), in
+    /// px of a 2560x1440 picture. `None`: its own place.
+    pub at: Option<[f32; 2]>,
+    pub size: OverlaySize,
+}
+
+/// The pieces, where each stands on the game's picture and how large it gets,
+/// in px of a 2560x1440 picture (left, top, width, height), as `spots.ts` has
+/// them. Scaled by the picture's height and centred, as the game's HUD is.
+const SPOTS: [(&str, [f32; 4]); 6] = [
+    ("rock", [2160.0, 470.0, 340.0, 340.0]),
+    ("laser", [1682.0, 1004.0, 200.0, 120.0]),
+    ("course", [940.0, 1140.0, 680.0, 230.0]),
+    ("stops", [636.0, 1140.0, 280.0, 180.0]),
+    ("needs", [57.0, 1384.0, 220.0, 44.0]),
+    ("warnings", [1280.0, 236.0, 560.0, 104.0]),
 ];
+/// The HUD the mining layer reads: the charge arc and the scan panel (Golem,
+/// 2026-10-17).
+const MINING_HUD: [f32; 4] = [1520.0, 460.0, 2160.0, 1120.0];
+/// The shade reaches so far around a piece.
+const SHADE: f32 = 14.0;
 const REF_SIZE: (f32, f32) = (2560.0, 1440.0);
 
-/// The areas of the layers that are on.
-fn layer_areas(on: &[String]) -> Vec<[f32; 4]> {
-    (LAYER_AREAS.iter())
-        .filter(|(layer, _)| on.iter().any(|l| l == layer))
-        .map(|(_, area)| *area)
+/// Where a piece draws (left, top, right, bottom); it stays on the screen.
+fn spot_area(id: &str, places: &std::collections::BTreeMap<String, OverlayPlace>) -> [f32; 4] {
+    let [x, y, w, h] = SPOTS.iter().find(|s| s.0 == id).map_or([0.0; 4], |s| s.1);
+    let place = places.get(id);
+    let [x, y] = place.and_then(|p| p.at).unwrap_or([x, y]);
+    let scale = place.map(|p| p.size).unwrap_or_default().scale();
+    let (w, h) = (w * scale, h * scale);
+    let x = if id == "warnings" { x - w / 2.0 } else { x };
+    let keep = |v: f32, size: f32, all: f32| v.min(all - SHADE - size).max(SHADE);
+    let (x, y) = (keep(x, w, REF_SIZE.0), y.min(REF_SIZE.1 - h).max(SHADE));
+    [x - SHADE, y - SHADE, x + w + SHADE, y + h + SHADE]
+}
+
+/// The areas of what is on.
+fn areas(s: &AppSettings) -> Vec<[f32; 4]> {
+    let mining = s.overlay_layer(crate::overlay_mining::LAYER);
+    let warns = s.overlay_layer(crate::no_air::LAYER)
+        || (["pull", "brake", "down"].iter()).any(|w| s.flight_warning(w));
+    let on = [
+        ("rock", mining && s.overlay_mining.rock),
+        ("laser", mining && s.overlay_mining.live),
+        ("course", s.overlay_layer(crate::overlay_nav::LAYER)),
+        ("stops", s.overlay_layer(crate::overlay_stops::LAYER)),
+        ("needs", s.overlay_layer(crate::overlay_needs::LAYER)),
+        ("warnings", warns),
+    ];
+    let spots = on.iter().filter(|(_, on)| *on);
+    (spots.map(|(id, _)| spot_area(id, &s.overlay_places)))
+        .chain(mining.then_some(MINING_HUD))
         .collect()
 }
 
@@ -145,9 +203,9 @@ impl Rect {
 }
 
 /// Whether the game stays visible where the layers draw with `front` in
-/// the foreground: not minimised, and `front` off the areas of the `layers`
-/// that are on (the desktop and the taskbar never count).
-fn beside(game: isize, front: isize, layers: &[String]) -> bool {
+/// the foreground: not minimised, and `front` off the `areas` of what is on
+/// (the desktop and the taskbar never count).
+fn beside(game: isize, front: isize, areas: &[[f32; 4]]) -> bool {
     if game == 0 || platform::minimized(game) {
         tracing::info!(game, "overlay hidden: the game is minimised or gone");
         return false;
@@ -157,7 +215,7 @@ fn beside(game: isize, front: isize, layers: &[String]) -> bool {
     }
     let (client, rect) = (platform::client_rect(game), platform::window_rect(front));
     let up = matches!((client, rect), (Some(client), Some(rect))
-        if !(layer_areas(layers).into_iter()).any(|a| layer_area(a, client).overlaps(&rect)));
+        if !areas.iter().any(|a| layer_area(*a, client).overlaps(&rect)));
     if !up {
         let class = platform::class_name(front);
         tracing::info!(?client, front = ?rect, class, "overlay hidden: a window covers the layers");
@@ -240,6 +298,18 @@ pub(crate) fn picture_offset() -> (i32, i32) {
     }
 }
 
+/// The program followed right now and where its picture starts on the overlay,
+/// for a look at what is behind the glass; `None` for a dev build's overlay
+/// over nothing.
+pub(crate) fn followed() -> Option<(String, (i32, i32))> {
+    let live = LIVE.lock().unwrap();
+    let (Target::Exe(exe), Some(rect)) = (&live.target, live.rect) else {
+        return None;
+    };
+    let (x, y) = platform::client_origin(live.window)?;
+    Some((exe.clone(), (x - rect.x, y - rect.y)))
+}
+
 pub(crate) fn showing() -> Showing {
     let live = LIVE.lock().unwrap();
     match (&live.target, live.wanted) {
@@ -261,6 +331,7 @@ pub(crate) fn sync(app: &AppHandle) {
     crate::overlay_nav::sync(app);
     crate::overlay_needs::sync(app);
     crate::overlay_stops::sync(app);
+    crate::overlay_glass::wake(app);
     let app = app.clone();
     // Always queued from another thread: called on the main thread (the
     // synchronous `update_settings` runs there), `run_on_main_thread` runs
@@ -322,16 +393,16 @@ fn sync_main(app: &AppHandle) {
     }
 }
 
-/// Whether it stays up beside another window, and the layers that are on.
-fn beside_settings(app: &AppHandle) -> (bool, Vec<String>) {
+/// Whether it stays up beside another window, and the areas of what is on.
+fn beside_settings(app: &AppHandle) -> (bool, Vec<[f32; 4]>) {
     let state = app.state::<AppState>();
     let s = state.settings.lock().unwrap();
-    (s.overlay_keep_beside, s.overlay_layers.clone())
+    (s.overlay_keep_beside, areas(&s))
 }
 
 /// A window came to the foreground (the hook, on the main thread).
 fn on_foreground(app: &AppHandle, hwnd: isize) {
-    let (keep_beside, layers) = beside_settings(app);
+    let (keep_beside, areas) = beside_settings(app);
     // Never the overlay itself (it can't be activated); should it come
     // through anyway, hiding it here would only flicker it.
     if app
@@ -372,7 +443,7 @@ fn on_foreground(app: &AppHandle, hwnd: isize) {
                 // Another window in front: up while the game stays visible
                 // where the layers draw, checked again as it moves.
                 let game = if live.pid.is_some() { live.window } else { 0 };
-                live.wanted = keep_beside && beside(game, hwnd, &layers);
+                live.wanted = keep_beside && beside(game, hwnd, &areas);
                 live.front = hwnd;
                 platform::unhook(std::mem::take(&mut live.moves));
                 if game != 0
@@ -397,8 +468,8 @@ fn on_moved(app: &AppHandle, hwnd: isize) {
         if live.front == 0 || live.front != hwnd {
             return;
         }
-        let (keep_beside, layers) = beside_settings(app);
-        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd, &layers);
+        let (keep_beside, areas) = beside_settings(app);
+        let up = keep_beside && live.pid.is_some() && beside(live.window, hwnd, &areas);
         if up == live.wanted {
             return;
         }
@@ -412,6 +483,7 @@ fn on_moved(app: &AppHandle, hwnd: isize) {
 fn apply(app: &AppHandle, over: bool) {
     if over {
         show(app);
+        crate::overlay_glass::wake(app);
     } else if let Some(w) = app.get_webview_window(OVERLAY)
         && let Some(hwnd) = native(&w)
     {
@@ -929,7 +1001,7 @@ mod tests {
 
     #[test]
     fn the_layer_area_follows_the_picture() {
-        let mining = LAYER_AREAS[0].1;
+        let mining = [1520.0, 460.0, 2510.0, 1120.0];
         let at_ref = layer_area(
             mining,
             Rect {
@@ -974,10 +1046,62 @@ mod tests {
             height: 400,
         };
         assert!(at_ref.overlaps(&over));
-        // Only the layers that are on count.
-        assert_eq!(layer_areas(&["mining".into()]), [mining]);
-        assert_eq!(layer_areas(&["nav".into(), "mining".into()]).len(), 2);
-        assert!(layer_areas(&[]).is_empty());
+    }
+
+    fn with(layers: &[&str]) -> AppSettings {
+        AppSettings {
+            overlay_enabled: true,
+            overlay_layers: layers.iter().map(|l| l.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_what_is_on_has_to_stay_free() {
+        // The two mining pieces and the HUD they read.
+        assert_eq!(areas(&with(&["mining"])).len(), 3);
+        let mut s = with(&["mining"]);
+        s.overlay_mining.live = false;
+        assert_eq!(areas(&s).len(), 2);
+        // The course brings its warnings, which share one place.
+        assert_eq!(areas(&with(&["nav"])).len(), 2);
+        assert_eq!(areas(&with(&["nav", "air"])).len(), 2);
+        assert!(areas(&with(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_moved_piece_keeps_its_new_place_free_and_stays_on_the_screen() {
+        let mut places = std::collections::BTreeMap::new();
+        assert_eq!(spot_area("rock", &places), [2146.0, 456.0, 2514.0, 824.0]);
+        let mut put = |id: &str, at, size| {
+            places.insert(id.to_string(), OverlayPlace { at, size });
+            spot_area(id, &places)
+        };
+        let moved = put("rock", Some([100.0, 200.0]), OverlaySize::Normal);
+        assert_eq!(moved, [86.0, 186.0, 454.0, 554.0]);
+        // Larger at the edge it moves in.
+        let large = put("rock", Some([2300.0, 200.0]), OverlaySize::Large);
+        assert_eq!(large[2], 2560.0);
+        // The warnings are placed by their middle.
+        let warns = put("warnings", None, OverlaySize::Normal);
+        assert_eq!((warns[0] + warns[2]) / 2.0, 1280.0);
+    }
+
+    #[test]
+    fn the_flight_warnings_go_with_the_course_until_they_are_picked() {
+        let on = |s: &AppSettings| ["pull", "brake", "down"].map(|w| s.flight_warning(w));
+        assert_eq!(on(&with(&["mining"])), [false; 3]);
+        let mut s = with(&["nav"]);
+        assert_eq!(on(&s), [true; 3]);
+        // Left off the plate before, it does not come back as a sign.
+        s.overlay_nav.hidden = vec!["brake".into()];
+        assert_eq!(on(&s), [true, false, true]);
+        s.overlay_warnings = Some(vec!["brake".into()]);
+        assert_eq!(on(&s), [false, true, false]);
+        s.overlay_layers.clear();
+        assert_eq!(on(&s), [false, true, false]);
+        s.overlay_enabled = false;
+        assert_eq!(on(&s), [false; 3]);
     }
 
     #[test]

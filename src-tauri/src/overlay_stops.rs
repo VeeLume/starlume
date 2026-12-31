@@ -52,7 +52,7 @@ pub(crate) fn sync(app: &AppHandle) {
     let on = {
         let state = app.state::<AppState>();
         let s = state.settings.lock().unwrap();
-        s.overlay_enabled && s.telemetry_enabled && s.overlay_layers.iter().any(|l| l == LAYER)
+        s.telemetry_enabled && s.overlay_layer(LAYER)
     };
     state().on = on;
     if !on {

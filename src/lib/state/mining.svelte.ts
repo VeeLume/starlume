@@ -26,6 +26,7 @@ import {
   type MiningStateView,
   type PlaceSystemView,
   type SavedLoadoutView,
+  type OverlayRockView,
   type ScanReadingView,
 } from "$lib/bindings";
 import { cracksOf } from "$lib/modules/mining/group";
@@ -54,6 +55,8 @@ export interface RockSource {
   /** The rock type's heaviest roll (the finder's mass bars): where the
    *  "what if it weighs" axis ends. Null for a typed or read scan. */
   heaviest?: number | null;
+  /** The overlay read it over the game: which of its rocks (`at`). */
+  overlay?: number;
 }
 
 
@@ -393,8 +396,13 @@ export function useCapture(c: CaptureView): void {
   if (c.rock) useReading(c.rock);
 }
 
-/** Put a panel reading on the calculator (a capture's, or a rock the
- *  overlay read), labelled with when it was read. */
+/** A rock the overlay read over the game. */
+export function useOverlayRock(r: OverlayRockView): void {
+  useReading(r.view.reading, new Date(r.at));
+  if (_source) _source = { ..._source, overlay: r.at };
+}
+
+/** Put a panel reading on the calculator, labelled with when it was read. */
 export function useReading(r: ScanReadingView, readAt: Date = new Date()): void {
   if (!r.found) return;
   const rows = r.rows

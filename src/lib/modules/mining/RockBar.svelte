@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The calculator's row on top: which rock (this session's, to go back to),
+  // The calculator's row on top: which rock (this session's, to go back to, and
+  // the ones the overlay read over the game),
   // whether its figures are with the beam on or without, and the ways to get
   // another one. Read scan takes the game window as it is; its menu has the
   // rest. The one filled button of the page.
@@ -9,9 +10,11 @@
   import Chevron from "$lib/components/Chevron.svelte";
   import type { MiningCatalogView } from "$lib/bindings";
   import { dataStore } from "$lib/state/data.svelte";
-  import { captureScan, miningStore, parseNumber, pickRock, readScreenshot, type RockRow, type RockSource } from "$lib/state/mining.svelte";
+  import { captureScan, miningStore, parseNumber, pickRock, readScreenshot, type RockRow, type RockSource, useOverlayRock } from "$lib/state/mining.svelte";
+  import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
   import Choice from "./Choice.svelte";
   import { int, namesOf, rockName } from "./format";
+  import { titleOre } from "./plates";
 
   let {
     catalog,
@@ -32,10 +35,28 @@
     return { value: String(id), label: `${rockName(list, source?.rockType)}${t ? `, ${int(t)} t` : ""}`, detail: source?.place.split(",")[0] ?? "" };
   };
   const has = $derived(miningStore.rock.rows.some((r) => r.element) || !!miningStore.rock.mass.trim());
+  $effect(() => {
+    const reads = followOverlayReads();
+    return () => void reads.then((stop) => stop());
+  });
+  const here = $derived([miningStore.source, ...miningStore.recent.map((r) => r.source)].map((s) => s?.overlay));
+  /** The overlay's, but for those that came onto the calculator already. */
+  const over = $derived((overlayTabStore.status?.rocks ?? []).filter((r) => !here.includes(r.at)));
   const rocks = $derived([
     ...(has ? [option(miningStore.rockId, miningStore.rock.mass, miningStore.rock.rows, miningStore.source)] : []),
     ...miningStore.recent.filter((r) => r.id !== miningStore.rockId).map((r) => option(r.id, r.mass, r.rows, r.source)),
+    ...over.map(({ at, view: { reading: r } }) => ({
+      value: `o:${at}`,
+      label: `${titleOre(r.rockName ?? "") || "Unknown rock"}${r.mass === null ? "" : `, ${int(r.mass)} t`}`,
+      detail: new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      group: "Read over the game",
+    })),
   ]);
+  function pick(id: string) {
+    const rock = over.find((r) => `o:${r.at}` === id);
+    if (rock) useOverlayRock(rock);
+    else pickRock(Number(id));
+  }
 
   const busy = $derived(miningStore.capturing !== null);
   let menu = $state(false);
@@ -54,7 +75,7 @@
 
 <div class="bar">
   <div class="rock">
-    <Select label="Rock" options={rocks} value={has ? String(miningStore.rockId) : ""} placeholder="No rock yet" disabled={!rocks.length} onchange={(id) => pickRock(Number(id))} />
+    <Select label="Rock" options={rocks} value={has ? String(miningStore.rockId) : ""} placeholder="No rock yet" disabled={!rocks.length} onchange={pick} />
   </div>
   <Choice
     label="The rock's figures"

@@ -149,8 +149,9 @@ const THROTTLE_SCORE: f32 = 0.6;
 pub struct OverlayMiningSettings {
     /// The rock plate, right of SCAN RESULTS. Default ON.
     pub rock: bool,
-    /// What the rock plate shows besides its status line: `verdict`,
-    /// `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+    /// What the rock plate shows besides its name and weight: `verdict`,
+    /// `time`, `steps`. Older settings hold more (`mass`, `scu`, ...), which
+    /// is not drawn any more.
     pub rock_facts: Vec<String>,
     /// The live plate, under the LASER readout. Default ON.
     pub live: bool,
@@ -420,7 +421,7 @@ static HUD: Mutex<OverlayMiningHud> = Mutex::new(OverlayMiningHud {
 pub(crate) fn sync(app: &AppHandle) {
     let wanted = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
-        s.overlay_enabled && s.overlay_layers.iter().any(|l| l == LAYER)
+        s.overlay_layer(LAYER)
     };
     let mut worker = WORKER.lock().unwrap();
     match (wanted, worker.is_some()) {

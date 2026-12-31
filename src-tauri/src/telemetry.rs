@@ -211,6 +211,7 @@ async fn run(app: AppHandle, generation: u64) {
                     read(&app, generation, stream).await;
                     tracing::info!("telemetry: the stream ended");
                     crate::nav::on_stream_ended();
+                    crate::pull_up::on_quiet(&app);
                     crate::overlay_nav::stop(&app);
                     crate::overlay_needs::stop(&app);
                     crate::no_air::stop(&app);
@@ -251,6 +252,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
             // Quiet (menus, loading): let a held change out.
             Err(_) => {
                 crate::overlay_needs::on_quiet(app);
+                crate::pull_up::on_quiet(app);
                 crate::no_air::stop(app);
                 crate::overlay_stops::on_quiet(app);
                 throttle.flush(Instant::now())

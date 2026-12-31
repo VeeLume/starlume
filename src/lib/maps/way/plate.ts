@@ -1,24 +1,11 @@
-// The overlay's navigation plate as data: what it shows of the way to the
-// target. The overlay window (NavHud) and the Overlay page's preview
-// (NavPreview) draw the same plate from it. The ground ahead is worked out
-// here without a canvas, so it can be tested.
+// The overlay's course as data: what it shows of the way to the target. The
+// ground ahead is worked out here without a canvas, so it can be tested.
 
 import type { Ahead, Approach, Height, OverlayNavView, Stop } from "$lib/bindings";
 import { clock, closeBy, far, turn } from "$lib/maps/star/flight";
 
-/** The plate's spot on a 2560x1440 screen: low in the middle, under where
- *  one looks while flying. overlay.rs keeps the same area clear (LAYER_AREAS). */
-export const REF = { w: 2560, h: 1440 };
-export const SPOT = { x: 940, y: 1140, w: 680 };
-
-/** What a player can leave off the plate; turn and distance are always on. */
-export const NAV_FACTS = [
-  { id: "arrival", label: "Arrival" },
-  { id: "height", label: "Travel height" },
-  { id: "approach", label: "The way down" },
-  { id: "brake", label: "When to brake" },
-  { id: "ground", label: "Ground ahead" },
-] as const;
+/** Its width, px of the reference screen (spots.ts). */
+export const WIDE = 680;
 
 export interface BrakeShown {
   label: string;
@@ -57,11 +44,11 @@ export function brakeOf(stop: Stop | null): BrakeShown | null {
   if (stop?.brake === "later" && (stop.inS === null || stop.inS > BRAKE_FROM)) return null;
   switch (stop?.brake) {
     case "now":
-      return { label: "Stops in", value: far(stop.way), tone: "now" };
+      return { label: "stops in", value: far(stop.way), tone: "now" };
     case "soon":
-      return { label: "Brake in", value: clock(stop.inS ?? 0), tone: "soon" };
+      return { label: "brake in", value: clock(stop.inS ?? 0), tone: "soon" };
     case "later":
-      return { label: "Brake in", value: clock(stop.inS ?? 0), tone: "calm" };
+      return { label: "brake in", value: clock(stop.inS ?? 0), tone: "calm" };
     default:
       return null;
   }
@@ -93,7 +80,7 @@ const OFF = 5;
 export function countOf(view: OverlayNavView): BrakeShown | null {
   const inS = view.approach?.phase === "ahead" ? view.approach.inS : null;
   if (inS === null || (inS > DOWN_FROM && view.height?.go !== "land")) return null;
-  return { label: "Go down in", value: clock(Math.max(0, inS)), tone: inS < DOWN_SOON ? "soon" : "calm" };
+  return { label: "go down in", value: clock(Math.max(0, inS)), tone: inS < DOWN_SOON ? "soon" : "calm" };
 }
 
 export interface DownShown {
@@ -116,7 +103,7 @@ export function downOf(a: Approach | null): DownShown | null {
   return {
     angle: a.angle === null ? "–" : to === 0 ? "Level" : `${Math.abs(to)}° ${to > 0 ? "down" : "up"}`,
     off: Math.abs(off) <= OFF ? null : off > 0 ? "down" : "up",
-    speed: a.speed === null ? { label: "Speed", value: "Any" } : { label: "At most", value: `${Math.floor(a.speed / 10) * 10} m/s` },
+    speed: a.speed === null ? { label: "speed", value: "Any" } : { label: "at most", value: `${Math.floor(a.speed / 10) * 10} m/s` },
     fast: a.fast,
     go: a.phase === "down" && flown < angle / 3 && angle > 10,
   };
@@ -135,7 +122,15 @@ export function leadOf(view: OverlayNavView): string {
   if (!view.way) return view.elsewhere ? "On another body" : "Position not known";
   if (view.stop?.brake === "there") return "There";
   if (nearOf(view)) return "Close by";
-  return view.way.turn === null ? "–" : turn(view.way.turn);
+  const { turn: deg } = view.way;
+  return deg === null ? "–" : Math.abs(deg) < 1.5 ? "Ahead" : turn(deg);
+}
+
+/** How far off the distance may be, without its unit where it is the same. */
+export function sureOf(distance: number, sure: number | null): string {
+  if (sure === null) return "to go";
+  const both = distance >= 995 && sure >= 995;
+  return `give or take ${both ? far(sure).replace(" km", "") : far(sure)}`;
 }
 
 /** The ground ahead in a box `w` by `h`, the ship at its left edge. */
@@ -200,7 +195,7 @@ export function descentOf(a: Approach, to: number, w: number, h: number): { grou
 const hills = (i: number) => 180 + 140 * Math.sin(i / 5) + 70 * Math.sin(i / 2.3 + 1) + (i > 24 && i < 36 ? 620 * Math.sin(((i - 24) / 12) * Math.PI) : 0);
 const points = Array.from({ length: 49 }, (_, i) => i);
 
-/** What the Overlay page's preview shows. */
+/** What the Overlay page's picture shows: on the way there. */
 export const EXAMPLE: OverlayNavView = {
   name: "Sunset Mesa",
   height: { high: 2_000, go: "up" },
@@ -211,7 +206,7 @@ export const EXAMPLE: OverlayNavView = {
     ground: points.map(hills),
     peaks: points.map((i) => hills(i) + 60 + 50 * Math.sin(i / 3)),
     ship: points.map((i) => 950 - i * 6),
-    hits: 400 * 27,
+    hits: null,
   },
   approach: null,
   sure: 1_600,
@@ -220,7 +215,24 @@ export const EXAMPLE: OverlayNavView = {
 
 const slope = (i: number) => 420 + 160 * Math.sin(i / 4) + 90 * Math.sin(i / 1.7 + 1) + (i > 14 && i < 26 ? 1_900 * Math.sin(((i - 14) / 12) * Math.PI) : 0) - i * 6;
 const GATE_AT = 44;
-/** The same going down to it. */
+/** The same with a mountain in the way. */
+export const EXAMPLE_PULL: OverlayNavView = {
+  ...EXAMPLE,
+  way: { distance: 4_600, bearing: 74, turn: 0, arrival: 17 },
+  stop: { brake: "later", inS: 41, way: 900 },
+  ahead: { ...EXAMPLE.ahead!, step: 45, hits: 45 * 27 },
+  sure: 60,
+};
+/** Time to brake for it. */
+export const EXAMPLE_BRAKE: OverlayNavView = {
+  ...EXAMPLE,
+  way: { distance: 3_400, bearing: 74, turn: 2, arrival: 12 },
+  stop: { brake: "now", inS: 0, way: 3_200 },
+  height: { high: 300, go: "land" },
+  sure: 60,
+};
+
+/** Going down to it. */
 export const EXAMPLE_DOWN: OverlayNavView = {
   ...EXAMPLE,
   height: null,
@@ -241,4 +253,9 @@ export const EXAMPLE_DOWN: OverlayNavView = {
     ship: points.map((i) => 6_700 - i * 300 * Math.tan((36 * Math.PI) / 180)),
   },
   sure: 30,
+};
+/** Time to go down, and it flies on level. */
+export const EXAMPLE_GO: OverlayNavView = {
+  ...EXAMPLE_DOWN,
+  approach: { ...EXAMPLE_DOWN.approach!, flown: 1, ship: points.map(() => 6_700) },
 };

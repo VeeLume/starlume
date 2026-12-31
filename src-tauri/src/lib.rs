@@ -50,6 +50,7 @@ mod nav_display;
 mod no_air;
 pub mod notify;
 mod overlay;
+mod overlay_glass;
 mod overlay_mining;
 mod overlay_nav;
 mod overlay_needs;
