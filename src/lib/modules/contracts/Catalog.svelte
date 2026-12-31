@@ -11,13 +11,14 @@
   // `?bp=<blueprint guid>` the missions that can give one blueprint (Crafting,
   // Plans), `?unlock=<mission id>.<gate>` those that count toward one chain
   // gate of a mission (Plans), `?faction=&rank=` what a rank opens (Plans).
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { Placeholder, Popup, Surface, createBrowseState, createScroller, sampleRows, type Status } from "@veelume/ui";
+  import { Placeholder, Surface, createBrowseState, createScroller, sampleRows, type Status } from "@veelume/ui";
   import { Flag, Hammer, MapPin, Scale } from "lucide-svelte";
   import type { MissionEntryView } from "$lib/bindings";
-  import Chevron from "$lib/components/Chevron.svelte";
+  import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
+  import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
   import PageBar from "$lib/components/PageBar.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import type { FieldRow, FieldWord } from "$lib/components/WordField.svelte";
@@ -27,7 +28,6 @@
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { loadRunMinutes, sessionStore } from "$lib/state/session.svelte";
   import { loadStanding, standingStore } from "$lib/state/standing.svelte";
-  import CatalogBar, { type Filter } from "./CatalogBar.svelte";
   import FactionHead from "./FactionHead.svelte";
   import FactionRail from "./FactionRail.svelte";
   import MissionLine from "./MissionLine.svelte";
@@ -237,11 +237,8 @@
 
   // ── The picked mission ────────────────────────────────────────────────────
   const picked = $derived(v.sel ? (shown.find((r) => r.versions.some((x) => x.ids.includes(v.sel))) ?? null) : null);
-  let width = $state(0);
-  /** The factions beside the list; else a menu above it. */
-  const wide = $derived(width === 0 || width >= 1120);
   /** The mission beside the list; else in its place, once one is picked. */
-  const beside = $derived(width === 0 || width >= 840);
+  let beside = $state(true);
   const mission = $derived(picked ?? (beside ? (shown[0] ?? null) : null));
   const version = $derived(mission && (mission.versions.find((x) => x.ids.includes(v.sel)) ?? mission.versions[0]));
   const names = $derived(new Map(missions.flatMap((m) => (m.faction ? [[m.faction.guid, factionOf(m)] as const] : []))));
@@ -261,12 +258,6 @@
     if (id) openMission(id, true);
   }
   whenAsked(openLinked);
-
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key !== "Escape" || beside || !picked || e.defaultPrevented) return;
-    if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [role=listbox], [role=menu]")) return;
-    browse.set("sel", "");
-  }
 
   // ── The field ─────────────────────────────────────────────────────────────
   const blueprints = $derived.by(() => {
@@ -295,11 +286,6 @@
   ]);
 
   const heading = $derived(v.faction === "none" ? "No faction" : v.faction === "events" ? "Events" : v.faction || "All factions");
-  let railOpen = $state(false);
-  function pickFaction(name: string) {
-    railOpen = false;
-    show({ faction: name, rank: "", bp: "", unlock: "" });
-  }
 
   onMount(() => {
     void loadOwnedBlueprints();
@@ -319,11 +305,11 @@
   });
 </script>
 
-<svelte:window {onkeydown} />
-
 {#snippet bar()}
-  <CatalogBar
+  <BrowseBar
     q={v.q}
+    placeholder="Mission, place or blueprint"
+    sorts={SORTS}
     words={fieldWords}
     {offers}
     {filters}
@@ -334,15 +320,24 @@
   />
 {/snippet}
 
-{#snippet rail()}
-  <FactionRail {rows} {factions} picked={scoped ? "-" : v.faction} onpick={pickFaction} />
+{#snippet rail(close: () => void)}
+  <FactionRail
+    {rows}
+    {factions}
+    picked={scoped ? "-" : v.faction}
+    onpick={(name) => {
+      close();
+      show({ faction: name, rank: "", bp: "", unlock: "" });
+    }}
+  />
 {/snippet}
 
-{#snippet menu()}
-  <span class="menu">
-    <button type="button" aria-haspopup="dialog" aria-expanded={railOpen} onclick={() => (railOpen = !railOpen)}>{heading}<Chevron open={railOpen} /></button>
-    <Popup open={railOpen} onclose={() => (railOpen = false)} label="Factions" class="contracts-rail">{@render rail()}</Popup>
-  </span>
+{#snippet scopeHead()}
+  <ScopeHead missions={scoped ?? []} {blueprint} {unlock} />
+{/snippet}
+
+{#snippet factionHead(menu: Snippet | undefined)}
+  {#if faction}<FactionHead {faction} {rank} title={menu} onrank={(i) => show({ rank: i < 0 ? "" : faction.ladder!.ranks[i] })} />{/if}
 {/snippet}
 
 {#snippet nothing()}
@@ -358,55 +353,50 @@
     <NoGameData />
   {:else}
     {#if error}<p class="error">{error}</p>{/if}
-    <div class="cols" class:wide class:beside bind:clientWidth={width}>
-      {#if wide}<aside>{@render rail()}</aside>{/if}
-      {#if beside || !picked}
-        <section aria-label="Missions">
-          {#if scoped}
-            <div class="head"><ScopeHead missions={scoped} {blueprint} {unlock} /></div>
-          {:else if !wide || faction}
-            <div class="head">
-              {#if faction}
-                <FactionHead {faction} {rank} title={wide ? undefined : menu} onrank={(i) => show({ rank: i < 0 ? "" : faction.ladder!.ranks[i] })} />
-              {:else}
-                {@render menu()}
-              {/if}
-            </div>
-          {/if}
-          <div class="list">
-            <Surface.Root {descriptor} {browse} selected={mission?.key ?? null} class="min-h-0 flex-1">
-              <Surface.List {status} sample={SAMPLE} scroll={scroller} header={none} empty={nothing}>
-                {#snippet row(r: MissionRow)}
-                  <MissionLine
-                    row={r}
-                    selected={r === mission}
-                    {you}
-                    faction={!!faction}
-                    odds={blueprint ? oddsText(Math.max(...r.versions.map((x) => blueprintChance(x.m, blueprint.guid, (g) => knownBps && owns(g))))) : ""}
-                    onclick={() => browse.set("sel", r.key)}
-                  />
-                {/snippet}
-              </Surface.List>
-            </Surface.Root>
-          </div>
-        </section>
-      {/if}
-      {#if mission && version}
-        <MissionPane
-          row={mission}
-          {version}
-          {you}
-          factionName={(guid) => (guid && names.get(guid)) || undefined}
-          blueprint={blueprint?.guid}
-          onversion={(id) => browse.set("sel", id)}
-          onopen={(id) => openMission(id)}
-          ongate={(id, gate) => show({ ...NOTHING, unlock: `${id}.${gate}` })}
-          onback={beside ? undefined : () => browse.set("sel", "")}
-        />
-      {:else if beside}
-        <div class="blank">{#if status === "ready"}<Placeholder>Pick a mission to see what it asks and gives.</Placeholder>{/if}</div>
-      {/if}
-    </div>
+    <BrowseColumns
+      bind:beside
+      {rail}
+      railLabel="Factions"
+      {heading}
+      listLabel="Missions"
+      head={scoped ? scopeHead : faction ? factionHead : undefined}
+      picked={!!picked}
+      onback={() => browse.set("sel", "")}
+    >
+      {#snippet list()}
+        <Surface.Root {descriptor} {browse} selected={mission?.key ?? null} class="min-h-0 flex-1">
+          <Surface.List {status} sample={SAMPLE} scroll={scroller} header={none} empty={nothing}>
+            {#snippet row(r: MissionRow)}
+              <MissionLine
+                row={r}
+                selected={r === mission}
+                {you}
+                faction={!!faction}
+                odds={blueprint ? oddsText(Math.max(...r.versions.map((x) => blueprintChance(x.m, blueprint.guid, (g) => knownBps && owns(g))))) : ""}
+                onclick={() => browse.set("sel", r.key)}
+              />
+            {/snippet}
+          </Surface.List>
+        </Surface.Root>
+      {/snippet}
+      {#snippet pane()}
+        {#if mission && version}
+          <MissionPane
+            row={mission}
+            {version}
+            {you}
+            factionName={(guid) => (guid && names.get(guid)) || undefined}
+            blueprint={blueprint?.guid}
+            onversion={(id) => browse.set("sel", id)}
+            onopen={(id) => openMission(id)}
+            ongate={(id, gate) => show({ ...NOTHING, unlock: `${id}.${gate}` })}
+            onback={beside ? undefined : () => browse.set("sel", "")}
+          />
+        {:else}
+          <div>{#if status === "ready"}<Placeholder>Pick a mission to see what it asks and gives.</Placeholder>{/if}</div>
+        {/if}
+      {/snippet}
+    </BrowseColumns>
   {/if}
 </div>
 
@@ -423,81 +413,6 @@
   }
   .error {
     margin: 0;
-  }
-  /* The lists end at the window's edge, as a page that scrolls does. */
-  .cols {
-    flex: 1;
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    column-gap: 20px;
-    min-height: 0;
-    margin-bottom: calc(-1 * var(--content-pad));
-  }
-  .cols.beside {
-    grid-template-columns: minmax(0, 1fr) clamp(420px, 36%, 580px);
-  }
-  .cols.wide {
-    grid-template-columns: 252px minmax(0, 1fr) clamp(420px, 36%, 580px);
-  }
-  aside {
-    min-height: 0;
-    padding-right: 12px;
-    border-right: 1px solid var(--border);
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-  .head {
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--border);
-  }
-  .menu {
-    position: relative;
-    display: inline-flex;
-  }
-  .menu > button {
-    all: unset;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding-inline: 10px;
-    margin-left: -10px;
-    border-radius: var(--radius);
-    font: 600 var(--type-title) / 1.4 var(--font-sans);
-    cursor: pointer;
-  }
-  .menu > button:hover {
-    background: var(--secondary);
-  }
-  .menu > button:focus-visible {
-    outline: 2px solid var(--primary);
-  }
-  .menu :global(.contracts-rail) {
-    width: 300px;
-    height: min(640px, 70vh);
-    padding: 6px 6px 0;
-  }
-  .list {
-    flex: 1;
-    display: flex;
-    min-height: 0;
-    container: missions / inline-size;
-  }
-  /* The mission is what stands out, so the list lies on the page itself. */
-  .list :global([data-region]) {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  .list :global(li[data-key]) {
-    padding-left: 0 !important;
-  }
-  .list :global(li:not([data-key]) > div) {
-    padding-inline: 10px;
   }
   .nothing {
     padding: 28px 10px;

@@ -164,7 +164,8 @@ there keeps each page's search); a page puts its search into the layout's bar wi
 on a page are views of that page. Catalogs are
 `Surface.Root` → `Surface.List`; the windowed list, never a pager, and a page
 whose rows need whole records gives it a `sample` for the rows it draws while
-loading. `components/expand` (details that open under a row) is on its way out:
+loading. One with a rail and the picked thing beside its list (Contracts, Crafting) is
+built from `components/browse`, so both look and fold the same. `components/expand` (details that open under a row) is on its way out:
 the kit shows details beside a list, each page moves with its own design pass,
 and nothing new is built on it.
 

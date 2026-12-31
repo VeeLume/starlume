@@ -8,31 +8,34 @@
 </script>
 
 <script lang="ts">
-  // The page's one row: the search field, the four filters that narrow the
-  // list, how many are left, and the order. Typing also offers what the menus
-  // have no room for (a faction, a place, a blueprint, a rule); a pick stands
-  // in the field as a word.
+  // The one row of a page that browses a catalog (Contracts, Crafting): the
+  // search field, the filters that narrow the list, how many are left, and the
+  // order. Typing also offers what the menus have no room for; a pick stands in
+  // the field as a word.
   import { Select } from "@veelume/ui";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
-  import { SORTS } from "./model";
 
   let {
     q,
-    words,
+    placeholder,
+    words = [],
     offers,
     filters,
     count,
     sort,
+    sorts,
     onq,
     onfilter,
   }: {
     q: string;
-    words: FieldWord[];
-    /** What typing can find beside missions; the most frequent first. */
+    placeholder: string;
+    words?: FieldWord[];
+    /** What typing can find beside the rows; the most frequent first. */
     offers: { title: string; rows: FieldRow[] }[];
     filters: Filter[];
     count: string;
     sort: string;
+    sorts: { value: string; label: string }[];
     onq: (q: string) => void;
     onfilter: (id: string, value: string) => void;
   } = $props();
@@ -46,14 +49,14 @@
 
 <div class="bar">
   <div class="find">
-    <WordField {words} {q} placeholder={words.length ? "" : "Mission, place or blueprint"} {suggestions} {onq} onback={() => words.at(-1)?.remove?.()} />
+    <WordField {words} {q} placeholder={words.length ? "" : placeholder} {suggestions} {onq} onback={() => words.at(-1)?.remove?.()} />
   </div>
   <div class="menus">
     {#each filters as f (f.id)}
       <Select class="menu{f.value ? ' set' : ''}" label={f.label} options={f.options} value={f.value} onchange={(v) => onfilter(f.id, v)} />
     {/each}
     <span class="count">{count}</span>
-    <Select class="sort" label="Sort" options={SORTS} value={sort} onchange={(v) => onfilter("sort", v)} />
+    <Select class="sort" label="Sort" options={sorts} value={sort} onchange={(v) => onfilter("sort", v)} />
   </div>
 </div>
 
@@ -91,7 +94,8 @@
     color: var(--foreground);
   }
   .count {
-    flex: 0 1 104px;
+    flex: 0 1 auto;
+    width: 104px;
     min-width: max-content;
     margin-left: auto;
     text-align: right;
@@ -99,5 +103,24 @@
     color: var(--text-dim);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  /* A small window has the order beside the search, and the menus under it. */
+  @media (max-width: 900px) {
+    .find {
+      flex-basis: calc(100% - 194px);
+    }
+    .menus {
+      display: contents;
+    }
+    .menus > :global(.sort) {
+      order: 1;
+    }
+    .menus > :global(.menu) {
+      order: 2;
+    }
+    .count {
+      order: 3;
+      width: auto;
+    }
   }
 </style>

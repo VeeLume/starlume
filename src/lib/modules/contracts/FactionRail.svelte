@@ -1,10 +1,9 @@
 <script lang="ts">
   // The factions: how many missions each has for you now, and where you are on
-  // its ladder, which is empty where you have no rep yet. Its foot says how old the reading is, and reads again. Beside
-  // the list in a wide window, in the head's menu in a narrow one.
-  import { Button } from "@veelume/ui";
+  // its ladder, which is empty where you have no rep yet.
+  import BrowseRail from "$lib/components/browse/BrowseRail.svelte";
   import { refreshStanding, standingStore } from "$lib/state/standing.svelte";
-  import { ago } from "$lib/modules/plans/model";
+  import { ago } from "$lib/text";
   import { namesRanks, rankName, type FactionEntry, type MissionRow } from "./model";
 
   let {
@@ -47,35 +46,22 @@
   </button>
 {/snippet}
 
-<nav class="rail" aria-label="Factions">
-  <div class="scroll">
-    {#each top as t (t.id)}{@render entry(t.id, t.name, t.n)}{/each}
-    {#if factions.length}
-      <p class="label"><span>Factions</span><span>{known ? "You can take" : "Missions"}</span></p>
-      {#each factions as f (f.name)}{@render entry(f.name, f.name, known ? f.open : f.missions, known ? f : undefined)}{/each}
-    {/if}
-  </div>
-  <div class="foot">
-    <span>{standingStore.fetchedAt != null ? `Ranks read ${ago(standingStore.fetchedAt, Date.now())}` : "Your ranks are not read"}</span>
-    <Button variant={known ? "secondary" : "primary"} onclick={() => void refreshStanding()} disabled={standingStore.refreshing}>
-      {standingStore.refreshing ? "Reading…" : known ? "Read again" : "Read them"}
-    </Button>
-  </div>
-  {#if standingStore.error}<p class="error">{standingStore.error}</p>{/if}
-</nav>
+<BrowseRail
+  label="Factions"
+  note={standingStore.fetchedAt != null ? `Ranks read ${ago(standingStore.fetchedAt, Date.now())}` : "Your ranks are not read"}
+  read={known}
+  busy={standingStore.refreshing}
+  onread={() => void refreshStanding()}
+  error={standingStore.error}
+>
+  {#each top as t (t.id)}{@render entry(t.id, t.name, t.n)}{/each}
+  {#if factions.length}
+    <p class="label"><span>Factions</span><span>{known ? "You can take" : "Missions"}</span></p>
+    {#each factions as f (f.name)}{@render entry(f.name, f.name, known ? f.open : f.missions, known ? f : undefined)}{/each}
+  {/if}
+</BrowseRail>
 
 <style>
-  .rail {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-  }
-  .scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
   .fac {
     all: unset;
     box-sizing: border-box;
@@ -151,20 +137,5 @@
     justify-content: space-between;
     margin: 0;
     padding: 14px 10px 4px;
-  }
-  .foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 0 10px 10px;
-    border-top: 1px solid var(--border);
-    font-size: 0.75rem;
-    color: var(--text-dim);
-  }
-  .error {
-    margin: 0;
-    padding: 0 0 10px 10px;
-    font-size: 0.75rem;
   }
 </style>

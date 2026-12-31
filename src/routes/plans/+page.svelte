@@ -12,7 +12,7 @@
   // qualities that material comes in ($lib/quality). `?tab=` and `?plan=`
   // open a tab on a plan: Plan and Bookmark elsewhere link here.
   // Which plan is in view and which session choice is open are page-local.
-  import { sentence } from "$lib/text";
+  import { ago, sentence } from "$lib/text";
   import Pill from "$lib/components/Pill.svelte";
   import { onMount, untrack } from "svelte";
   import { flip } from "svelte/animate";
@@ -25,7 +25,7 @@
   import PageBar from "$lib/components/PageBar.svelte";
   import NowCard from "$lib/components/NowCard.svelte";
   import PlanGlyph, { type GlyphShape } from "$lib/modules/plans/PlanGlyph.svelte";
-  import { KIND_TEXT, KIND_TONE, TRACKS, ago, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
+  import { KIND_TEXT, KIND_TONE, TRACKS, amount, focusView, ledgerBars, stepFigure, type Focus } from "$lib/modules/plans/model";
   import { snapUp, stopsOf } from "$lib/quality";
   import { whenAsked } from "$lib/search/open.svelte";
   import { getBlueprints } from "$lib/state/catalog.svelte";

@@ -3,6 +3,7 @@
   // rank, and its ladder. A press on a rank shows what starts there, and Plan
   // and Bookmark are then for that rank.
   import type { Snippet } from "svelte";
+  import PartBar from "$lib/components/browse/PartBar.svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { addRankPlan, plansStore } from "$lib/state/plans.svelte";
   import { namesRanks, type FactionEntry } from "./model";
@@ -58,22 +59,13 @@
   {/if}
 </div>
 {#if ladder && ranked && ladder.ranks.length <= 9}
-  <div class="ladder" role="group" aria-label="Ranks">
-    {#each ladder.ranks as name, i (i)}
-      <button
-        type="button"
-        class:me={i === faction.you}
-        class:on={i === rank}
-        aria-pressed={i === rank}
-        data-tip="{name}, from {fmt(ladder.reps[i])} rep"
-        onclick={() => onrank(i === rank ? -1 : i)}
-      >
-        <i><u style:width="{fill(i)}%"></u></i>
-        <span>{name}</span>
-        <small>{fmt(faction.perRank[i])} <em>{faction.perRank[i] === 1 ? "mission" : "missions"}</em></small>
-      </button>
-    {/each}
-  </div>
+  <PartBar
+    label="Ranks"
+    unit={["mission", "missions"]}
+    parts={ladder.ranks.map((name, i) => ({ key: String(i), name, sub: faction.perRank[i], fill: fill(i), me: i === faction.you, tip: `${name}, from ${fmt(ladder.reps[i])} rep` }))}
+    picked={rank < 0 ? "" : String(rank)}
+    onpick={(key) => onrank(key ? Number(key) : -1)}
+  />
 {/if}
 
 <style>
@@ -98,80 +90,6 @@
   .fact b {
     margin-right: 5px;
     font-size: 0.875rem;
-    font-weight: var(--weight-semibold);
-    color: var(--text-strong);
-  }
-  .ladder {
-    container-type: inline-size;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    margin: 4px -4px -6px;
-  }
-  button {
-    all: unset;
-    display: block;
-    min-width: 0;
-    padding: 6px 4px;
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
-  }
-  i {
-    display: block;
-    height: 8px;
-    margin-bottom: 6px;
-    border-radius: 2px;
-    overflow: hidden;
-    background: var(--muted);
-  }
-  u {
-    display: block;
-    height: 100%;
-    background: var(--success);
-  }
-  button:hover {
-    background: var(--secondary);
-  }
-  .on,
-  .on:hover {
-    background: var(--accent);
-  }
-  .on i {
-    background: color-mix(in srgb, var(--text) 16%, transparent);
-  }
-  .on > span {
-    color: var(--text-strong);
-  }
-  button > span,
-  small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.75rem;
-    line-height: 1.3;
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-  }
-  small {
-    color: var(--text-faint);
-  }
-  em {
-    font-style: normal;
-  }
-  @container (max-width: 520px) {
-    em {
-      display: none;
-    }
-  }
-  button:hover > span {
-    color: var(--text);
-  }
-  .me > span {
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }
