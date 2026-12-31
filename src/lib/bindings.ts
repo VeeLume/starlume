@@ -66,6 +66,65 @@ async overlayCapturesReveal() : Promise<Result<null, AppError>> {
 }
 },
 /**
+ * The overlay's page: its pieces stand here now (none: nothing is drawn).
+ */
+async overlayGlassWatch(spots: GlassSpot[]) : Promise<void> {
+    await TAURI_INVOKE("overlay_glass_watch", { spots });
+},
+/**
+ * The brightness as it is now (catch-up for the overlay page).
+ */
+async overlayGlassState() : Promise<GlassLight[]> {
+    return await TAURI_INVOKE("overlay_glass_state");
+},
+/**
+ * The ship as it is now (catch-up for the overlay page).
+ */
+async overlayShip() : Promise<string | null> {
+    return await TAURI_INVOKE("overlay_ship");
+},
+/**
+ * The pictures there are.
+ */
+async overlayPictures() : Promise<OverlayPicture[]> {
+    return await TAURI_INVOKE("overlay_pictures");
+},
+/**
+ * Take a picture of the game now, for a ship or (`None`) for all without
+ * their own. It replaces the one before.
+ */
+async overlayPictureTake(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_take", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Use a screenshot file likewise. A copy is kept; the file stays as it is.
+ */
+async overlayPictureUse(ship: string | null, path: string) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_use", { ship, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Take a picture away again: the ship then has that of every ship, and those
+ * the example.
+ */
+async overlayPictureRemove(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_remove", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The plate as it is now (catch-up for the overlay page).
  */
 async overlayNavState() : Promise<OverlayNavView | null> {
@@ -82,6 +141,12 @@ async overlayNeedsState() : Promise<OverlayNeedsView | null> {
  */
 async overlayStopsState() : Promise<Stops | null> {
     return await TAURI_INVOKE("overlay_stops_state");
+},
+/**
+ * The sign as it is now (catch-up for the overlay page).
+ */
+async pullUpState() : Promise<PullUpView | null> {
+    return await TAURI_INVOKE("pull_up_state");
 },
 /**
  * Whether the frontend's startup update check is due, and if so, mark it
@@ -2340,6 +2405,33 @@ overlay_enabled: boolean;
  */
 overlay_keep_beside: boolean; 
 /**
+ * Darken the shade under the overlay's text over a bright picture
+ * (`overlay_glass.rs`). Default ON.
+ */
+overlay_dark: boolean; 
+/**
+ * Where the player put a piece of the overlay and how large it is, by
+ * piece (`overlay::SPOTS`). Default: none moved.
+ */
+overlay_places: Partial<{ [key in string]: OverlayPlace }>; 
+/**
+ * The same for single ships, by class (`DRAK_Golem`): a piece named here
+ * stands so in that ship, the others as in `overlay_places`
+ * ([`Self::places_in`]). Default: none.
+ */
+overlay_ships: Partial<{ [key in string]: Partial<{ [key in string]: OverlayPlace }> }>; 
+/**
+ * The flight warnings over the game that are on: `"pull"`, `"brake"`,
+ * `"down"`. `None` until the player picks: then they go with the
+ * navigation layer, whose plate had them ([`Self::flight_warning`]).
+ */
+overlay_warnings: string[] | null; 
+/**
+ * Parts left off a piece that has no list of its own: `"stops:sides"`,
+ * `"air:health"`.
+ */
+overlay_hidden: string[]; 
+/**
  * The mining layer's plates and what they show.
  */
 overlay_mining: OverlayMiningSettings; 
@@ -3705,6 +3797,14 @@ pickShare: number | null;
  * The sample's masses as bars, lightest first.
  */
 masses: MassBucketView[] }
+/**
+ * How bright the game is behind a piece, 0 to 1.
+ */
+export type GlassLight = { id: string; light: number }
+/**
+ * Where a piece of the overlay stands, in physical px of its window.
+ */
+export type GlassSpot = { id: string; x: number; y: number; w: number; h: number }
 export type Go = "up" | 
 /**
  * Where the ship is, it is as fast.
@@ -5015,8 +5115,9 @@ export type OverlayMiningSettings = {
  */
 rock: boolean; 
 /**
- * What the rock plate shows besides its status line: `verdict`,
- * `mass`, `time`, `tries`, `scu`, `composition`, `heaviest`, `steps`.
+ * What the rock plate shows besides its name and weight: `verdict`,
+ * `time`, `steps`. Older settings hold more (`mass`, `scu`, ...), which
+ * is not drawn any more.
  */
 rock_facts: string[]; 
 /**
@@ -5067,7 +5168,7 @@ error: string | null }
  */
 export type OverlayNavSettings = { 
 /**
- * `arrival`, `height`, `approach`, `brake`, `ground`. Default: none, so that a part
+ * `arrival`, `height`, `sure`, `approach`, `ground`. Default: none, so that a part
  * that comes later is there.
  */
 hidden: string[] }
@@ -5127,6 +5228,35 @@ hidden: string[] }
  */
 export type OverlayNeedsView = { thirst: NeedView | null; hunger: NeedView | null }
 /**
+ * A picture of the game the player gave the Overlay page.
+ */
+export type OverlayPicture = { 
+/**
+ * The ship's class; `None`: for every ship without its own.
+ */
+ship: string | null; 
+/**
+ * Local path, for `convertFileSrc`.
+ */
+path: string; 
+/**
+ * Its size in px: the shape of the player's screen.
+ */
+width: number; height: number; 
+/**
+ * When it was given, Unix ms: tells a new one from the one before.
+ */
+at: number }
+/**
+ * Where the player put a piece, and how large it is.
+ */
+export type OverlayPlace = { 
+/**
+ * Its top left corner (the warnings': the middle of their top edge), in
+ * px of a 2560x1440 picture. `None`: its own place.
+ */
+at: [number, number] | null; size: OverlaySize }
+/**
  * A rock the layer read and solved, for the Mining page's Overlay tab.
  */
 export type OverlayRockView = { 
@@ -5134,6 +5264,10 @@ export type OverlayRockView = {
  * When it was first read, ms since the epoch.
  */
 at: number; view: OverlayMiningView }
+/**
+ * How large a piece of the overlay is.
+ */
+export type OverlaySize = "small" | "normal" | "large"
 /**
  * The owned-blueprint set as it crosses IPC (specta mirror of
  * `svc_dossier::OwnedBlueprints`).
@@ -5794,6 +5928,14 @@ on: boolean;
  * Per cent.
  */
 volume: number }
+/**
+ * The sign over the game while it is up.
+ */
+export type PullUpView = { 
+/**
+ * Leaving navigation mode comes first: that brakes hardest.
+ */
+combat: boolean }
 /**
  * A place quantum travel can go.
  */

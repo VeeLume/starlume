@@ -37,6 +37,12 @@ impl Session {
         sc_nav_capture::Session::open().map(Self)
     }
 
+    /// Open a capture of another program's window (`notepad.exe`), as a dev
+    /// build's overlay follows one.
+    pub fn open_exe(exe: &str) -> Result<Self, CaptureError> {
+        sc_nav_capture::Session::open_exe(exe).map(Self)
+    }
+
     /// The newest frame, whole.
     pub fn frame(&mut self) -> Result<Frame, CaptureError> {
         self.0.frame().map(Frame)

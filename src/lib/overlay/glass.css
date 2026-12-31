@@ -1,0 +1,98 @@
+/* What the pieces of the overlay share: light text on a soft shade, straight
+ * on the game. Sizes are px of a 2560x1440 screen times --s, which a piece's
+ * Glass sets; they do not follow the text size chosen for the app. */
+.ov {
+  position: absolute;
+  isolation: isolate;
+  color: var(--foreground);
+  font: 400 calc(var(--s) * 18px) / 1.25 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  text-shadow:
+    0 0 calc(var(--s) * 3px) var(--sunk),
+    0 0 calc(var(--s) * 9px) var(--sunk);
+  white-space: nowrap;
+}
+.ov * {
+  box-sizing: border-box;
+}
+/* The shade: --dark (0 to 1) is how bright the game is behind it (light.ts).
+ * It gets denser and wider then, since its soft edge is its lightest part. */
+.ov::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--s) * (-8px - 12px * var(--dark, 0))) calc(var(--s) * (-14px - 14px * var(--dark, 0)));
+  border-radius: calc(var(--s) * 40px);
+  background-color: color-mix(in srgb, var(--sunk) calc(66% + 30% * var(--dark, 0)), transparent);
+  filter: blur(calc(var(--s) * 18px));
+  transition:
+    background-color 0.4s linear,
+    inset 0.4s linear;
+}
+.ov.mid {
+  transform: translateX(-50%);
+}
+.ov.faded {
+  opacity: 0.55;
+}
+
+/* The one thing to read first. */
+.ov-lead {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 9px);
+  font: 700 calc(var(--s) * 44px) / 1 var(--font-display);
+}
+.ov-lead.small {
+  gap: calc(var(--s) * 7px);
+  font-size: calc(var(--s) * 38px);
+}
+.ov-lead,
+.ov-glow {
+  text-shadow:
+    0 0 calc(var(--s) * 3px) var(--sunk),
+    0 0 calc(var(--s) * 12px) currentColor;
+}
+.ov small {
+  font-size: calc(var(--s) * 16px);
+  color: color-mix(in srgb, var(--foreground) 82%, transparent);
+}
+/* A figure over its word. */
+.ov-f {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--s) * 2px);
+}
+.ov-f b {
+  font: 700 calc(var(--s) * 24px) / 1.2 var(--font-display);
+}
+.ov-green {
+  color: var(--success-text);
+}
+.ov-amber {
+  color: var(--warning-text);
+}
+.ov-red {
+  color: var(--destructive-text);
+}
+.ov-accent {
+  color: var(--primary-text);
+}
+
+/* What the laser does at a charge, as the Calculator's plan colours it. */
+.ov-climb {
+  --c: color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+.ov-good {
+  --c: color-mix(in srgb, var(--success) 88%, transparent);
+}
+.ov-warn1 {
+  --c: color-mix(in srgb, var(--destructive) 42%, transparent);
+}
+.ov-warn2 {
+  --c: color-mix(in srgb, var(--destructive) 70%, transparent);
+}
+.ov-bad {
+  --c: var(--destructive);
+}

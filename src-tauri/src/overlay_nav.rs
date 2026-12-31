@@ -3,8 +3,8 @@
 //! there the soonest, when to brake, the ground ahead, and the way down. Without a target it
 //! is the height over the thick air, while one travels lower than that.
 //!
-//! **Gate.** The overlay's switch, this layer's, and the telemetry's own
-//! opt-in: without the stream nothing says where the ship is. Local reads
+//! **Gate.** The overlay's switch, this layer's or that of a warning told
+//! from it ("Brake", "Go down"), and the telemetry's own opt-in: without the stream nothing says where the ship is. Local reads
 //! only, no network.
 //!
 //! **Cost.** Nothing runs of its own: the telemetry's frames drive it
@@ -41,7 +41,7 @@ const THERE: f64 = 3_000.0;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct OverlayNavSettings {
-    /// `arrival`, `height`, `approach`, `brake`, `ground`. Default: none, so that a part
+    /// `arrival`, `height`, `sure`, `approach`, `ground`. Default: none, so that a part
     /// that comes later is there.
     pub hidden: Vec<String>,
 }
@@ -103,7 +103,9 @@ pub(crate) fn sync(app: &AppHandle) {
     let on = {
         let state = app.state::<AppState>();
         let s = state.settings.lock().unwrap();
-        s.overlay_enabled && s.telemetry_enabled && s.overlay_layers.iter().any(|l| l == LAYER)
+        // Two of the warnings are told from the way to the target too.
+        let warns = s.flight_warning("brake") || s.flight_warning("down");
+        s.telemetry_enabled && (s.overlay_layer(LAYER) || warns)
     };
     state().on = on;
     if !on {

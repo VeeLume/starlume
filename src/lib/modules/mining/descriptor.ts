@@ -29,7 +29,6 @@ export const miningModule: ModuleDescriptor = {
         { path: "/mining/rocks", label: "Rock finder" },
         { path: "/mining/loadouts", label: "Loadouts" },
         { path: "/mining/crew", label: "Crew" },
-        { path: "/mining/overlay", label: "Overlay" },
       ],
     },
   ],

@@ -166,6 +166,7 @@ pub fn run() {
             // has run out (online-gated, silent offline).
             crate::uex::spawn_refresher(app.handle());
             crate::ships::allow_images(app.handle());
+            crate::overlay_setup::allow_pictures(app.handle());
 
             // The game's local telemetry stream: starts its reader only when
             // the opt-in is on (loopback; waits for the game, no gate).

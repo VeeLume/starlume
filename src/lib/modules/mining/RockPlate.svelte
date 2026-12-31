@@ -1,107 +1,75 @@
 <script lang="ts">
-  // The mining layer's rock plate (decision 01a21715): what the layer waits
-  // for, then the rock and the facts the player picked (plates.ts). Sized
-  // in px of a 2560x1440 screen times --s, which the host sets.
-  import type { RockFacts, Status } from "./plates";
+  // The rock over the game: what it is, whether it cracks and how long that
+  // takes, and what the laser does at which charge. Before a scan, what the
+  // overlay waits for. Sizes as in $lib/overlay/glass.css.
+  import OreCube from "./OreCube.svelte";
+  import type { RockShown } from "./plates";
 
-  let { status, rock, charge = null }: { status: Status; rock: RockFacts | null; charge?: number | null } = $props();
-
-  const pct = (v: number) => Math.round(v * 100);
-  const nowRow = $derived(charge === null || !rock?.rows ? -1 : rock.rows.findIndex((r) => charge < r.to));
+  let { wait, rock, charge = null }: { wait: string; rock: RockShown | null; charge?: number | null } = $props();
 </script>
 
-<div class="status">
-  <span class="dot {status.tone}" aria-hidden="true"></span>{status.text}{#if status.aside}<em>{status.aside}</em>{/if}
-</div>
 {#if rock}
   <!-- Keyed on the rock: a result that changes (a corrected read, the next
-       rock) redraws the line with a short tint, so it never swaps numbers
+       rock) redraws the head with a short tint, so it never swaps figures
        unseen (playtest 2026-12-09). The tint is a background: no shift. -->
   {#key `${rock.name} ${rock.mass}`}
-    <div class="name changed">
-      <b>{rock.name}</b>
-      {#if rock.mass}<span>{rock.mass}</span>{/if}
-      {#if rock.verdict}<span class="chip" style:--hue={rock.verdict.hue}>{rock.verdict.word}</span>{/if}
-    </div>
+    <header class="changed">
+      <i><OreCube hue={rock.hue} /></i>
+      <b class="ov-glow">{rock.name}</b>
+      {#if rock.verdict}<span class="verdict ov-glow" style:color={rock.verdict.hue}>{rock.verdict.word}</span>{/if}
+      <small><span>{rock.mass}</span><span>{rock.time}</span></small>
+    </header>
   {/key}
-  {#if rock.tiles.length}
-    <div class="tiles">
-      {#each rock.tiles as t (t.label)}
-        <div class="tile"><b>{t.value}</b><span>{t.label}</span></div>
-      {/each}
-    </div>
+  {#if rock.no}
+    <div class="no"><b class="ov-glow ov-red">{rock.no.word}</b>{#if rock.no.say}<span>{rock.no.say}</span>{/if}</div>
   {/if}
-  {#if rock.tries}
-    {@const t = rock.tries}
-    <div class="tries">
-      <div class="tbar">
-        <i class="t-good" style:flex={t.crack}></i>
-        <i class="t-warn2" style:flex={t.over}></i>
-        <i class="t-climb" style:flex={t.slow}></i>
-      </div>
-      <div class="tl">
-        <span>{t.runs} tries</span><span>{t.crack} crack</span>
-        {#if t.over}<span>{t.over} overcharge</span>{/if}
-        {#if t.slow}<span>{t.slow} too slow</span>{/if}
-      </div>
-    </div>
-  {/if}
-  {#if rock.composition}
-    <div class="comp">
-      {#each rock.composition as c, i (i)}
-        <div class="cr" class:inert={c.inert}>
-          <span>{c.name}</span><span class="track"><i style:width="{c.pct}%"></i></span><small>{c.pct.toFixed(1)}%</small>
-        </div>
+  {#if rock.back}<p>{rock.back}</p>{/if}
+  {#if rock.ladder}
+    <div class="ladder">
+      {#each rock.ladder.steps as t (t.from)}
+        <i class="ov-{t.tone}" style:bottom="{t.from * 100}%" style:height="calc({(t.to - t.from) * 100}% - 2px)"></i>
       {/each}
-    </div>
-  {/if}
-  {#if rock.rows?.length}
-    <div class="steps">
-      <div class="step head"><span></span><span>charge</span><span>laser</span></div>
-      {#each rock.rows as r, i (r.from)}
-        <div class="step t-{r.tone}" class:now={i === nowRow}>
-          <i></i><small>{pct(r.from)} – {pct(r.to)}</small><span>{r.value}{#if r.word}&nbsp;{r.word}{/if}</span>
-        </div>
+      {#each rock.ladder.labels as l (l.at)}
+        <span class="say" class:good={l.good} class:ov-glow={l.good} style:bottom="{l.at * 100}%">{l.text}</span>
       {/each}
+      {#each rock.ladder.marks as m (m)}
+        <span class="mark" style:bottom="{m * 100}%">{Math.round(m * 100)}</span>
+      {/each}
+      {#if charge !== null}<em style:bottom="{charge * 100}%"></em>{/if}
     </div>
   {/if}
   {#if rock.why}<p class="why">{rock.why}</p>{/if}
+{:else}
+  <p>{wait}</p>
 {/if}
 
 <style>
-  .status {
-    display: flex;
+  header {
+    display: grid;
+    grid-template-columns: calc(var(--s) * 28px) minmax(0, 1fr) auto;
     align-items: center;
-    gap: calc(var(--s) * 8px);
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 14px);
-    color: var(--text-dim);
+    column-gap: calc(var(--s) * 10px);
+    margin: calc(var(--s) * 16px) calc(var(--s) * 18px) calc(var(--s) * 14px);
   }
-  .status em {
-    font-style: normal;
-    margin-left: auto;
+  header b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: 700 calc(var(--s) * 34px) / 1.1 var(--font-display);
   }
-  .dot {
-    width: calc(var(--s) * 8px);
-    height: calc(var(--s) * 8px);
-    border-radius: 50%;
-    flex: none;
+  /* The glow is not cut with a long name. */
+  header b {
+    padding-block: calc(var(--s) * 8px);
+    margin-block: calc(var(--s) * -8px);
   }
-  .dot.good {
-    background: var(--success);
-    box-shadow: 0 0 calc(var(--s) * 6px) var(--success);
+  .verdict {
+    font-size: calc(var(--s) * 22px);
+    font-weight: 600;
   }
-  .dot.wait {
-    background: var(--text-dim);
-  }
-  .dot.warn {
-    background: var(--warning);
-    box-shadow: 0 0 calc(var(--s) * 6px) var(--warning);
-  }
-  .name {
+  header small {
+    grid-column: 2 / -1;
     display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 10px);
+    justify-content: space-between;
+    min-height: 1.25em;
   }
   .changed {
     border-radius: calc(var(--s) * 5px);
@@ -122,161 +90,64 @@
       animation: none;
     }
   }
-  .name b {
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: calc(var(--s) * 24px);
-    color: var(--text-strong);
+  p,
+  .no {
+    margin: calc(var(--s) * 14px) calc(var(--s) * 18px);
+    font-size: calc(var(--s) * 20px);
+    white-space: normal;
   }
-  .name span {
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 16px);
-    color: var(--text-dim);
+  .no b {
+    display: block;
+    font: 700 calc(var(--s) * 34px) / 1.1 var(--font-display);
   }
-  .name .chip {
-    margin-left: auto;
-    font-size: calc(var(--s) * 14px);
-    font-weight: 500;
-    padding: calc(var(--s) * 3px) calc(var(--s) * 10px);
-    border-radius: 999px;
-    color: var(--hue);
-    background: color-mix(in srgb, var(--hue) 16%, transparent);
-    white-space: nowrap;
-  }
-  .tiles {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: calc(var(--s) * 8px);
-  }
-  .tile {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--s) * 2px);
-    padding: calc(var(--s) * 6px) calc(var(--s) * 10px);
-    border-radius: calc(var(--s) * 7px);
-    background: color-mix(in srgb, var(--bg-sunk) 80%, transparent);
-  }
-  .tile b {
-    font-family: var(--font-mono);
-    font-weight: 500;
-    font-size: calc(var(--s) * 19px);
-    color: var(--text-strong);
-  }
-  .tile span {
-    font-size: calc(var(--s) * 13px);
-    color: var(--text-dim);
-  }
-  .tries {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--s) * 4px);
-  }
-  .tbar {
-    display: flex;
-    gap: 1px;
-    height: calc(var(--s) * 8px);
-    border-radius: calc(var(--s) * 3px);
-    overflow: hidden;
-  }
-  .tl {
-    display: flex;
-    gap: calc(var(--s) * 12px);
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 12px);
-    color: var(--text-dim);
-  }
-  .comp {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--s) * 4px);
-  }
-  .cr {
-    display: grid;
-    grid-template-columns: calc(var(--s) * 70px) 1fr calc(var(--s) * 44px);
-    gap: calc(var(--s) * 8px);
-    align-items: center;
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 13px);
-    color: var(--text);
-  }
-  .cr .track {
-    position: relative;
-    height: calc(var(--s) * 7px);
-    border-radius: calc(var(--s) * 3px);
-    overflow: hidden;
-    background: color-mix(in srgb, var(--text) 12%, transparent);
-  }
-  .cr .track i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: color-mix(in srgb, var(--hue-teal) 70%, transparent);
-  }
-  .cr.inert {
-    color: var(--text-dim);
-  }
-  .cr.inert .track i {
-    background: color-mix(in srgb, var(--text) 28%, transparent);
-  }
-  .cr small {
-    font-size: calc(var(--s) * 12px);
-    color: var(--text-dim);
-    text-align: right;
-  }
-  .steps {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--s) * 4px);
-  }
-  .step {
-    display: grid;
-    grid-template-columns: calc(var(--s) * 12px) calc(var(--s) * 84px) 1fr;
-    align-items: center;
-    gap: calc(var(--s) * 8px);
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 15px);
-    border-radius: calc(var(--s) * 4px);
-  }
-  .step.head {
-    font-size: calc(var(--s) * 12px);
-    color: var(--text-dim);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .step i {
-    width: calc(var(--s) * 12px);
-    height: calc(var(--s) * 12px);
-    border-radius: calc(var(--s) * 3px);
-  }
-  .step small {
-    font-size: calc(var(--s) * 13px);
-    color: var(--text-dim);
-  }
-  .step.now {
-    background: color-mix(in srgb, var(--text) 8%, transparent);
-  }
-  .step.t-good span {
-    color: var(--success-text);
+  .no span {
+    display: block;
+    margin-top: calc(var(--s) * 6px);
   }
   .why {
-    margin: 0;
-    font-size: calc(var(--s) * 13px);
-    color: var(--text-dim);
+    font-size: calc(var(--s) * 16px);
   }
-  /* the steps' tones, as the Calculator's charge bar draws them */
-  .t-climb {
-    --tone: color-mix(in srgb, var(--text) 22%, transparent);
+  .ladder {
+    position: relative;
+    height: calc(var(--s) * 200px);
+    margin: calc(var(--s) * 4px) calc(var(--s) * 18px) calc(var(--s) * 18px);
   }
-  .t-good {
-    --tone: color-mix(in srgb, var(--success) 75%, transparent);
+  .ladder i {
+    position: absolute;
+    left: 0;
+    width: calc(var(--s) * 7px);
+    border-radius: calc(var(--s) * 4px);
+    background: var(--c);
+    box-shadow: 0 0 calc(var(--s) * 8px) var(--c);
   }
-  .t-warn1 {
-    --tone: color-mix(in srgb, var(--destructive) 40%, transparent);
+  .say,
+  .mark {
+    position: absolute;
+    transform: translateY(50%);
   }
-  .t-warn2 {
-    --tone: color-mix(in srgb, var(--destructive) 70%, transparent);
+  .say {
+    left: calc(var(--s) * 26px);
+    font-size: calc(var(--s) * 20px);
+    color: color-mix(in srgb, var(--foreground) 88%, transparent);
   }
-  .step i,
-  .tbar i {
-    background: var(--tone);
+  .say.good {
+    font-size: calc(var(--s) * 24px);
+    font-weight: 600;
+    color: var(--success-text);
+  }
+  .mark {
+    right: 0;
+    font: 700 calc(var(--s) * 18px) / 1 var(--font-display);
+    color: color-mix(in srgb, var(--foreground) 82%, transparent);
+  }
+  em {
+    position: absolute;
+    left: calc(var(--s) * -7px);
+    width: calc(var(--s) * 22px);
+    height: calc(var(--s) * 3px);
+    border-radius: calc(var(--s) * 2px);
+    background: var(--foreground);
+    box-shadow: 0 0 0 calc(var(--s) * 2px) color-mix(in srgb, var(--sunk) 70%, transparent);
+    transform: translateY(50%);
   }
 </style>

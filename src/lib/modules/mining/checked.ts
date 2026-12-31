@@ -31,7 +31,7 @@ export function checkedNote(seat: Seat, checked: CheckedSetup[] = CHECKED): stri
   }[seat.kind];
   return [
     `The values are checked against the game on ${setups}.`,
-    "Other ships and screen sizes are read too, but not checked. Compare the plates with the game's scan panel.",
+    "Other ships and screen sizes are read too, but not checked. Compare them with the game's scan panel.",
     "The ROC still uses an older reader that misreads more often. Small screens such as 1280x720 read poorly.",
     now,
   ];

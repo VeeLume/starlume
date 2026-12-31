@@ -1,65 +1,57 @@
 <script lang="ts">
-  // The ship from above, with how far it flies until it stands at the side it
-  // flies ahead with; up and down stand apart. Sized in px of a 2560x1440
-  // screen times --s, which the host sets.
+  // How far the ship flies until it stands: the side that takes the least, and
+  // the ship from above with the way at each side it flies ahead with. Sizes as
+  // in glass.css.
   import type { Stops } from "$lib/bindings";
   import { far } from "$lib/maps/star/flight";
-  import { ArrowDown, ArrowUp } from "lucide-svelte";
-  import { soonest, SPOT, type Side } from "./stops";
+  import { bestOf, sidesOf, soonest, type Side } from "./stops";
 
-  let { view, left, top }: { view: Stops; left: number; top: number } = $props();
+  let { view, sides = true }: { view: Stops; sides?: boolean } = $props();
 
   const best = $derived(soonest(view));
+  const lead = $derived(bestOf(view));
+  const figures = $derived(sidesOf(view));
 </script>
 
 {#snippet figure(side: Side, label: string)}
-  <b class="f-{side}" class:best={best.includes(side)} aria-label={label}>{far(view[side])}</b>
+  <b class="f-{side}" class:best={best.includes(side)} aria-label={label}>{figures[side]}</b>
+{/snippet}
+{#snippet arrow(down: boolean)}
+  <svg class="ud" class:turned={down} viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 7H7.6V11H4.4V7H1z" /></svg>
 {/snippet}
 
-<section class="plate" aria-label="Stopping distance" style:left="{left}px" style:top="{top}px" style:--w={SPOT.w}>
-  <span class="title">Stops in</span>
-  {@render figure("nose", "Nose first")}
-  {@render figure("left", "Left side first")}
-  <svg class="ship" viewBox="0 0 40 48" aria-hidden="true"><path d="M20 2 L26 20 L38 34 L38 39 L25 36 L23 45 L17 45 L15 36 L2 39 L2 34 L14 20 Z" /></svg>
-  {@render figure("right", "Right side first")}
-  {@render figure("tail", "Tail first")}
-  <span class="up"><i><ArrowUp /></i>{@render figure("top", "Upwards")}</span>
-  <span class="down"><i><ArrowDown /></i>{@render figure("bottom", "Downwards")}</span>
-</section>
+<div class="top"><span class="ov-lead small ov-accent">{far(lead.way)}</span><small>{lead.word}</small></div>
+{#if sides}
+  <div class="ship">
+    <span class="up">{@render arrow(false)}{@render figure("top", "Upwards")}</span>
+    {@render figure("nose", "Nose first")}
+    <span class="down">{@render arrow(true)}{@render figure("bottom", "Downwards")}</span>
+    {@render figure("left", "Left side first")}
+    <svg class="hull" viewBox="0 0 40 48" aria-hidden="true"><path d="M20 2 L26 20 L38 34 L38 39 L25 36 L23 45 L17 45 L15 36 L2 39 L2 34 L14 20 Z" /></svg>
+    {@render figure("right", "Right side first")}
+    {@render figure("tail", "Tail first")}
+  </div>
+{/if}
 
 <style>
-  .plate {
-    position: absolute;
-    box-sizing: border-box;
-    width: calc(var(--s) * var(--w) * 1px);
+  .top {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--s) * 10px);
+    padding: calc(var(--s) * 14px) calc(var(--s) * 18px) 0;
+  }
+  .ship {
     display: grid;
-    grid-template-columns: 1fr calc(var(--s) * 40px) 1fr;
-    grid-template-rows: calc(var(--s) * 28px) calc(var(--s) * 56px) calc(var(--s) * 28px) calc(var(--s) * 36px);
-    grid-template-areas: "title nose ." "left ship right" ". tail ." "up up down";
+    grid-template: "up nose down" "left hull right" ". tail ." / 1fr calc(var(--s) * 46px) 1fr;
     align-items: center;
     justify-items: center;
-    padding: calc(var(--s) * 10px) calc(var(--s) * 14px);
-    background: color-mix(in srgb, var(--bg) 84%, transparent);
-    border-radius: calc(var(--s) * 10px);
-    color: var(--text);
-    font-family: var(--font-mono);
-    font-size: calc(var(--s) * 19px);
-    white-space: nowrap;
-    pointer-events: none;
+    row-gap: calc(var(--s) * 2px);
+    margin: calc(var(--s) * 8px) calc(var(--s) * 18px) calc(var(--s) * 14px);
+    font: 700 calc(var(--s) * 19px) / 1.3 var(--font-display);
+    color: color-mix(in srgb, var(--foreground) 82%, transparent);
   }
-  .title {
-    grid-area: title;
-    justify-self: start;
-    font-family: var(--font-body);
-    font-size: calc(var(--s) * 16px);
-    color: var(--text-dim);
-  }
-  b {
-    font-weight: 500;
-  }
-  b.best {
+  .best {
     color: var(--primary-text);
-    font-weight: 600;
   }
   .f-nose {
     grid-area: nose;
@@ -69,19 +61,15 @@
   }
   .f-left {
     grid-area: left;
-    justify-self: end;
-    margin-right: calc(var(--s) * 10px);
   }
   .f-right {
     grid-area: right;
-    justify-self: start;
-    margin-left: calc(var(--s) * 10px);
   }
-  .ship {
-    grid-area: ship;
-    height: calc(var(--s) * 48px);
-    fill: color-mix(in srgb, var(--text) 22%, transparent);
-    stroke: var(--text-dim);
+  .hull {
+    grid-area: hull;
+    height: calc(var(--s) * 50px);
+    fill: color-mix(in srgb, var(--foreground) 24%, transparent);
+    stroke: color-mix(in srgb, var(--foreground) 70%, transparent);
     stroke-width: 1.5;
     stroke-linejoin: round;
   }
@@ -89,8 +77,7 @@
   .down {
     display: flex;
     align-items: center;
-    gap: calc(var(--s) * 6px);
-    align-self: end;
+    gap: calc(var(--s) * 5px);
   }
   .up {
     grid-area: up;
@@ -100,14 +87,12 @@
     grid-area: down;
     justify-self: end;
   }
-  i {
-    width: calc(var(--s) * 16px);
-    height: calc(var(--s) * 16px);
-    color: var(--text-dim);
+  .ud {
+    width: calc(var(--s) * 13px);
+    height: calc(var(--s) * 13px);
+    fill: currentColor;
   }
-  i :global(svg) {
-    display: block;
-    width: 100%;
-    height: 100%;
+  .turned {
+    transform: rotate(180deg);
   }
 </style>
