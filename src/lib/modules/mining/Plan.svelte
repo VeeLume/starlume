@@ -52,12 +52,12 @@
   // there are (a crew ship just taken off): never index past either.
   const ops = $derived(yours.operators);
   const laserNames = $derived(operatorNames(loadout.lasers));
-  const names = $derived(ops.map((_, k) => laserNames[k] ?? "?"));
+  const names = $derived(ops.map((o) => laserNames[o.index] ?? "?"));
   const saved = $derived(miningStore.state?.saved ?? []);
   const places = $derived(
-    ops.map((_, i) => {
-      if (i >= loadout.lasers.length) return "";
-      const at = operatorPlace(loadout.lasers, i, (id) => saved.find((s) => s.id === id)?.name);
+    ops.map((o, i) => {
+      if (o.index >= loadout.lasers.length) return "";
+      const at = operatorPlace(loadout.lasers, o.index, (id) => saved.find((s) => s.id === id)?.name);
       return at.toLowerCase() === names[i].toLowerCase() ? "" : at;
     }),
   );

@@ -6,7 +6,7 @@
   // second loadout below the line on the same rocks, in the same height, so
   // nothing moves (the try-out above, the saved one below). `top` is the
   // shared scale when several are drawn together.
-  import { BIN_HUES, BINS, STACK } from "./comfort";
+  import { BIN_FILLS, BINS, STACK } from "./comfort";
   import { MASS_SCALE, massAt } from "./format";
 
   let {
@@ -15,12 +15,15 @@
     top,
     height,
     axis = false,
+    fills = BIN_FILLS,
   }: {
     bins: number[][];
     mirror?: number[][] | null;
     top: number;
     height: number;
     axis?: boolean;
+    /** Another set of colours, for bins that count something else. */
+    fills?: string[];
   } = $props();
 
   /** Below this a class is not worth its sliver. */
@@ -30,7 +33,7 @@
   const half = $derived(mirror ? height / 2 : height);
   /** One path per class. */
   function paths(list: number[][], up: boolean): { d: string; c: number }[] {
-    const d = BIN_HUES.map(() => "");
+    const d = fills.map(() => "");
     list.forEach((bin, j) => {
       let y = 0;
       for (const c of STACK) {
@@ -48,7 +51,7 @@
 <div class="zone">
   <svg viewBox="0 0 {BINS * STEP} {height + 1}" preserveAspectRatio="none" style:height="{height}px" role="img" aria-label="Rocks by mass, coloured by how they go">
     <line x1="0" x2={BINS * STEP} y1={half + 0.5} y2={half + 0.5} />
-    {#each shapes as s, i (i)}<path d={s.d} class:grey={s.c === 4} style:--hue={BIN_HUES[s.c]} />{/each}
+    {#each shapes as s, i (i)}<path d={s.d} style:fill={fills[s.c]} />{/each}
   </svg>
   {#if mirror}<span class="which">Try-out</span><span class="which below" style:top="{height - 16}px">Saved</span>{/if}
   {#if axis}
@@ -70,12 +73,6 @@
   line {
     stroke: var(--border);
     vector-effect: non-scaling-stroke;
-  }
-  path {
-    fill: color-mix(in srgb, var(--hue) 78%, transparent);
-  }
-  .grey {
-    fill: color-mix(in srgb, var(--hue) 45%, transparent);
   }
   .which {
     position: absolute;

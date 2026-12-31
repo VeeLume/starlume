@@ -3,7 +3,8 @@
 // ore looks like. Green, amber and red stay out of it: they say how a crack
 // goes.
 
-import { oreName } from "./format";
+import type { AreaView } from "$lib/bindings";
+import { int, oreName } from "./format";
 
 const mix = (a: string, share: number, b: string) => `color-mix(in oklab, var(--${a}) ${share}%, var(--${b}))`;
 const [SAND, APRICOT, ROSE, TEAL, SKY] = ["hue-sand", "hue-apricot", "hue-rose", "hue-teal", "hue-sky"];
@@ -67,3 +68,12 @@ export function partsOf(rows: { name: string; percent: number; quality: number |
   const rest = 100 - ores.reduce((t, o) => t + o.percent, 0);
   return rest > 0.05 ? [...ores, { name: "Inert", percent: rest, quality: null, inert: true, hue: INERT_HUE }] : ores;
 }
+
+/** Every ore that spawns in some rock, by name. */
+export const spawningOres = (areas: AreaView[], names: Map<string, string>): { id: string; name: string }[] =>
+  [...new Set(areas.flatMap((a) => a.rocks.filter((r) => r.rollable).flatMap((r) => r.ores.map((o) => o.element))))]
+    .map((id) => ({ id, name: oreName(names.get(id) ?? "?") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+/** The calculator's rock: "Quantainium, 85,833 t"; "" without one. */
+export const rockLabel = (mass: number | null, type: string | null): string => (mass === null ? "" : `${type ? `${oreName(type)}, ` : ""}${int(mass)} t`);

@@ -12,7 +12,7 @@
   // about a second, and what each swap would do takes a hundred and more: they
   // fill in, the ones on show first.
   import { onDestroy, untrack } from "svelte";
-  import { Button, Placeholder, Select, type SelectOption } from "@veelume/ui";
+  import { Button, Placeholder } from "@veelume/ui";
   import { Pickaxe } from "lucide-svelte";
   import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView } from "$lib/bindings";
   import BarLead from "$lib/components/BarLead.svelte";
@@ -29,19 +29,22 @@
     useLoadout,
     wantComfort,
   } from "$lib/state/mining.svelte";
-  import { BIN_HUES, STACK, binsOf, comfortRows, scoresOf, topOf, type ComfortFilter, type Scores } from "./comfort";
+  import { BIN_FILLS, STACK, binsOf, comfortRows, scoresOf, toneOf, topOf, type ComfortFilter, type Scores } from "./comfort";
+  import { choicesOf, craftPart, fittedWith, insteadOf, openPart, pickPart, type OpenPart } from "./choices";
+  import ClassKey, { type KeyPart } from "./ClassKey.svelte";
   import ComfortZone from "./ComfortZone.svelte";
   import CraftStrip from "./CraftStrip.svelte";
-  import { CLASSES, int, laserShort, moduleShort, namesOf, oreName, ownLasers, signed } from "./format";
+  import { CLASSES, namesOf, oreName, ownLasers } from "./format";
+  import Headline from "./Headline.svelte";
   import LoadoutPane, { type SwapList, type Try } from "./LoadoutPane.svelte";
-  import OreCube from "./OreCube.svelte";
-  import { oreHue } from "./ores";
+  import MeasureBar from "./MeasureBar.svelte";
+  import OreTiles from "./OreTiles.svelte";
+  import { spawningOres } from "./ores";
   import OutcomeBar from "./OutcomeBar.svelte";
   import PartOptions, { type PartRow } from "./PartOptions.svelte";
   import { target, withPart } from "./parts";
   import Pending from "./Pending.svelte";
-  import { bestSwaps, crackingModules, plain, swapsOf, tryWords, withSpares, type Figures } from "./swaps";
-  import { laserTip, moduleTip } from "./tips";
+  import { bestSwaps, plain, swapsOf, tryWords, type Figures } from "./swaps";
 
   let { catalog, channel, loadout }: { catalog: MiningCatalogView; channel: string; loadout: LoadoutView } = $props();
 
@@ -64,9 +67,8 @@
   let draft = $state.raw<LaserInputView[]>([]);
   let draftName = $state("");
   let error = $state("");
-  /** The part whose options are open: the heads as they were then, so each pick
-   *  goes in the same place, and the one picked last. */
-  let open = $state.raw<{ key: string; from: LaserInputView[]; picked: string | null } | null>(null);
+  /** The part whose options are open. */
+  let open = $state.raw<OpenPart | null>(null);
 
   const sel = $derived(mine.find((s) => s.id === selected) ?? null);
   const isNew = $derived(selected === NEW);
@@ -90,31 +92,19 @@
     const first = mine.find((s) => s.id === mstate?.basedOn)?.id ?? mine[0]?.id ?? "";
     if (first) untrack(() => select(first));
   });
-  function change(next: LaserInputView[]) {
+  function setHeads(next: LaserInputView[]) {
     draft = next;
     open = null;
   }
 
-  const partAt = (lasers: LaserInputView[], key: string): string | null => {
-    const t = target(key);
-    const l = lasers[t.head];
-    return (t.laser ? l?.laser : l?.modules[t.slot]) || null;
-  };
-  const fromOf = (key: string) => {
-    const t = target(key);
-    return t.laser ? withSpares(catalog, savedLasers, draft, t.head) : draft;
-  };
-  const opened = (key: string) => ({ key, from: fromOf(key), picked: partAt(draft, key) });
+  const opened = (key: string) => openPart(catalog, savedLasers, draft, key);
   function pick(id: string | null) {
     if (!part) return;
-    draft = withPart(catalog, part.from, part.key, id);
+    draft = pickPart(catalog, part, id);
     open = { ...part, picked: id };
   }
   function craft(quality: number | null) {
-    if (!part) return;
-    const { head } = target(part.key);
-    draft = draft.map((l, i) => (i === head ? { ...l, quality } : l));
-    open = { ...part, from: fromOf(part.key) };
+    if (part) ({ lasers: draft, open } = craftPart(catalog, savedLasers, draft, part, quality));
   }
 
   // ── What it is measured on ───────────────────────────────────────────────
@@ -180,49 +170,10 @@
   }
 
   // ── The options of the open part ─────────────────────────────────────────
-  const cracking = $derived(crackingModules(catalog));
-  const cracks = $derived(new Set(cracking.map((m) => m.id)));
-  const options = $derived.by(() => {
-    if (!part) return [];
-    const at = part;
-    const t = target(at.key);
-    const fitted = savedLasers?.[t.head] ? partAt(savedLasers, at.key) : undefined;
-    const make = (id: string | null, name: string, what: string, tip: PartRow["tip"]) => {
-      const lasers = withPart(catalog, at.from, at.key, id);
-      const quality = t.laser ? (lasers[t.head]?.quality ?? null) : null;
-      return { id, name, what: quality !== null ? `Crafted at ${quality}` : id === fitted ? "Fitted" : what, tip, lasers };
-    };
-    if (t.laser) {
-      const size = catalog.lasers.find((l) => l.id === at.from[t.head]?.laser)?.size;
-      return catalog.lasers
-        .filter((l) => size === undefined || l.size === size)
-        .map((l) =>
-          make(l.id, laserShort(l.name), size === undefined ? `Size ${l.size}` : `${l.moduleSlots || "No"} module slot${l.moduleSlots === 1 ? "" : "s"}`, laserTip(l)),
-        );
-    }
-    return [
-      make(null, "Empty", "", null),
-      ...[...cracking, ...catalog.modules.filter((m) => !cracks.has(m.id))].map((m) =>
-        make(m.id, moduleShort(m.name), !cracks.has(m.id) ? "No effect on the crack" : m.active ? "Switched on by hand" : "", moduleTip(m)),
-      ),
-    ];
-  });
+  const options = $derived(part ? choicesOf(catalog, savedLasers, part) : []);
   const optionRows = $derived(options.map((o) => ({ ...o, to: figuresOf(o.lasers) })));
-  /** The heads with the part that is fitted there, which the options are read
-   *  against; null on a head that is not saved. */
-  const fittedHeads = $derived.by(() => {
-    if (!part) return null;
-    const { laser, head } = target(part.key);
-    const was = savedLasers?.[head];
-    if (!savedLasers || !was) return null;
-    const fitted = withPart(catalog, part.from, part.key, partAt(savedLasers, part.key));
-    return laser ? fitted.map((l, i) => (i === head ? { ...l, quality: was.quality ?? null } : l)) : fitted;
-  });
-  const instead = $derived.by(() => {
-    if (!part || !savedLasers?.[target(part.key).head]) return "";
-    const id = partAt(savedLasers, part.key);
-    return id === null ? "an empty slot" : laserShort(moduleShort(names.get(id) ?? "Unknown part"));
-  });
+  const fittedHeads = $derived(part ? fittedWith(catalog, savedLasers, part) : null);
+  const instead = $derived(part ? insteadOf(names, savedLasers, part) : "");
 
   // ── What the parts are worth ─────────────────────────────────────────────
   const less = (i: number, s: number) => withPart(catalog, draft, `S${i}:${s}`, null);
@@ -309,6 +260,8 @@
 
   // ── The middle ───────────────────────────────────────────────────────────
   const cur = $derived(figuresOf(draft));
+  /** What the try-out changed. */
+  const change = (by: keyof Figures) => (partsChanged && cur && now ? cur[by] - now[by] : 0);
   const scores = $derived(onRock ? null : scoresFor(draft));
   const zone = $derived(onRock ? null : zoneOf(draft));
   const savedZone = $derived(!onRock && partsChanged && savedLasers ? zoneOf(savedLasers) : null);
@@ -323,23 +276,21 @@
     return zone ? topOf(zone) : 1;
   });
   const nothing = $derived(!onRock && scores?.n === 0);
-  const tone = (v: number) => (v >= 65 ? "good" : v >= 40 ? "warn" : "bad");
-  const key = $derived.by(() => {
+  const key = $derived.by<KeyPart[]>(() => {
     if (onRock) {
       const d = outcome?.difficulty;
       if (!d) return [];
       return [
-        { label: "Clean", hue: "var(--success)", share: d.controlled, grey: false },
-        { label: "Overcharged", hue: "var(--destructive)", share: d.overcharged, grey: false },
-        { label: "Out of time", hue: "var(--text-faint)", share: d.timedOut, grey: true },
+        { label: "Clean", fill: BIN_FILLS[1], share: d.controlled },
+        { label: "Overcharged", fill: BIN_FILLS[3], share: d.overcharged },
+        { label: "Out of time", fill: BIN_FILLS[4], share: d.timedOut },
       ];
     }
     return STACK.map((c) => {
       const { label } = CLASSES[c];
-      return { label: label[0].toUpperCase() + label.slice(1), hue: BIN_HUES[c], share: scores?.mix[c] ?? 0, grey: c === 4 };
+      return { label: label[0].toUpperCase() + label.slice(1), fill: BIN_FILLS[c], share: scores?.mix[c] ?? 0 };
     });
   });
-  const keyShown = $derived(key.filter((k) => p100(k.share)));
   /** Why the rock does not break. */
   const tooWeak = $derived.by(() => {
     if (!outcome || outcome.difficulty) return "";
@@ -347,15 +298,7 @@
     return m > 0 && m < 1 ? `Can't break it, that takes ${(1 / m).toFixed(1)} times the power` : "Can't break it";
   });
 
-  const ores = $derived(
-    [
-      ...new Set(
-        (miningStore.areas?.areas ?? []).flatMap((a) => a.rocks.filter((r) => r.rollable).flatMap((r) => r.ores.map((o) => o.element))),
-      ),
-    ]
-      .map((id) => ({ id, name: oreName(names.get(id) ?? "?") }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  );
+  const ores = $derived(spawningOres(miningStore.areas?.areas ?? [], names));
   const onOre = (lasers: LaserInputView[], ore: string): number | null => {
     const s = scoresFor(lasers, { ore, sys: miningUi.measureSys });
     return s?.n ? p100(s.everyday) : null;
@@ -380,33 +323,6 @@
       .sort((a, b) => (a.to && b.to ? b.to.main - a.to.main || (b.to.second - a.to.second) * (onRock ? -1 : 1) : Number(!!b.to) - Number(!!a.to))),
   );
   const onCalc = (id: string) => id === mstate?.basedOn;
-
-  // ── The bar ──────────────────────────────────────────────────────────────
-  const TONES = { good: "success", warn: "warning", bad: "destructive" } as const;
-  /** How the picked loadout does there, so the menu says where it is worth a look. */
-  const figureFor = (ore: string) => {
-    const v = savedLasers && !onRock ? onOre(savedLasers, ore) : null;
-    return v === null ? {} : { meter: v / 100, detail: `${v}%`, tone: TONES[tone(v)] };
-  };
-  const rockName = $derived.by(() => {
-    const r = miningStore.report?.rock;
-    const src = miningStore.source;
-    return r ? `${src ? `${oreName(src.rockType)}, ` : ""}${int(r.mass)} t` : "";
-  });
-  const measureOptions = $derived<SelectOption[]>([
-    { value: "all", label: "Every rock", ...figureFor("") },
-    { value: "rock", label: "The calculator's rock", ...(rockName ? { detail: rockName } : {}) },
-    ...ores.map((o) => ({ value: o.id, label: o.name, group: "One ore", ...figureFor(o.id) })),
-  ]);
-  function setMeasure(v: string) {
-    open = null;
-    miningUi.measure = v === "rock" ? "rock" : "all";
-    miningUi.measureOre = v === "rock" || v === "all" ? "" : v;
-  }
-  const systemOptions = $derived([
-    { value: "all", label: "All systems" },
-    ...(miningStore.places ?? []).map((s) => ({ value: s.name, label: s.name })),
-  ]);
 
   // ── Actions ──────────────────────────────────────────────────────────────
   async function save(id: string | null, name: string) {
@@ -445,10 +361,7 @@
 </script>
 
 <BarLead>
-  <Select label="Measured on" options={measureOptions} value={onRock ? "rock" : miningUi.measureOre || "all"} onchange={setMeasure} />
-  {#if !onRock}
-    <Select label="System" options={systemOptions} value={miningUi.measureSys} onchange={(v) => (miningUi.measureSys = v)} />
-  {/if}
+  <MeasureBar {catalog} cracks={(ore) => (savedLasers ? onOre(savedLasers, ore) : null)} onchange={() => (open = null)} />
   <span class="grow"></span>
   <Button variant="secondary" onclick={startNew}>New loadout</Button>
 </BarLead>
@@ -470,11 +383,6 @@
 {#snippet craftStrip()}
   {#if part && target(part.key).laser}<div class="craft"><CraftStrip {catalog} head={draft[target(part.key).head] ?? null} onchange={craft} /></div>{/if}
 {/snippet}
-{#snippet diff(by: keyof Figures)}
-  {@const d = partsChanged && cur && now ? cur[by] - now[by] : 0}
-  {@const good = by === "second" && onRock ? d < 0 : d > 0}
-  {#if d}<em class:good class:bad={!good}>{signed(d)}</em>{/if}
-{/snippet}
 
 {#if onRock && !miningStore.rockKey}
   <Placeholder>There is no rock on the calculator. Read, type or roll one to measure on it.</Placeholder>
@@ -486,24 +394,19 @@
       {#each list as { s, to } (s.id)}
         <button type="button" class="ship" class:on={s.id === selected} aria-pressed={s.id === selected} onclick={() => select(s.id)}>
           <b>{s.name}{#if onCalc(s.id)}<i data-tip="On the calculator"><Pickaxe size={14} /></i>{/if}</b>
-          <strong class={to ? tone(to.main) : ""}>{to ? `${to.main}%` : ""}</strong>
+          <strong class={to ? toneOf(to.main) : ""}>{to ? `${to.main}%` : ""}</strong>
           <span class="fig">{@render small(s.loadout.lasers, SMALL)}</span>
         </button>
       {/each}
     </nav>
 
     <section class="mid" aria-label={draftName || "New loadout"}>
-      <header>
+      <Headline
+        main={{ value: cur ? `${cur.main}%` : "", tone: cur ? toneOf(cur.main) : "", diff: change("main"), better: change("main") > 0, label: onRock ? "clean cracks" : `of ${oreLabel || "rocks"} you crack` }}
+        second={{ value: cur ? `${cur.second}%` : "", diff: change("second"), better: change("second") > 0 !== onRock, label: onRock ? "of tries overcharge" : "you can break at all" }}
+      >
         <input class="name" bind:value={draftName} placeholder="Name it" aria-label="Loadout name" />
-        <div class="big">
-          <span><b class={cur ? tone(cur.main) : ""}>{cur ? `${cur.main}%` : ""}</b>{@render diff("main")}</span>
-          <small>{onRock ? "clean cracks" : `of ${oreLabel || "rocks"} you crack`}</small>
-        </div>
-        <div class="big two">
-          <span><b>{cur ? `${cur.second}%` : ""}</b>{@render diff("second")}</span>
-          <small>{onRock ? "of tries overcharge" : "you can break at all"}</small>
-        </div>
-      </header>
+      </Headline>
 
       {#if !draft.length}
         <div class="blank"><Placeholder>Pick a laser to see what it cracks.</Placeholder></div>
@@ -519,10 +422,7 @@
       {:else}
         <div class="waiting"><Pending height={BIG} label="Measuring" /></div>
       {/if}
-      <p class="key">
-        {#if tooWeak}<span>{tooWeak}</span>{/if}
-        {#each keyShown as k (k.label)}<span><i class:grey={k.grey} style:--hue={k.hue}></i>{k.label}<b>{p100(k.share)}%</b></span>{/each}
-      </p>
+      {#if tooWeak}<p class="weak">{tooWeak}</p>{:else}<ClassKey parts={key} />{/if}
 
       <div class="under">
         {#if part}
@@ -542,23 +442,7 @@
             />
           {/key}
         {:else}
-          <div class="ores">
-            {#each tiles as o (o.id)}
-              <button
-                type="button"
-                class="ore"
-                class:on={o.id === miningUi.measureOre}
-                aria-pressed={o.id === miningUi.measureOre}
-                style:--share="{(o.v ?? 0) * 0.42}%"
-                onclick={() => (miningUi.measureOre = o.id === miningUi.measureOre ? "" : o.id)}
-              >
-                <OreCube hue={oreHue(o.name)} size={18} />
-                <span>{o.name}</span>
-                {#if o.diff}<small class:good={o.diff > 0} class:bad={o.diff < 0}>{signed(o.diff)}</small>{/if}
-                <b>{o.v === null ? "" : `${o.v}%`}</b>
-              </button>
-            {/each}
-          </div>
+          <OreTiles {tiles} />
         {/if}
       </div>
     </section>
@@ -583,9 +467,9 @@
           onCalculator={sel !== null && onCalc(sel.id)}
           {error}
           onopen={(k) => (open = open?.key === k ? null : opened(k))}
-          onchange={change}
-          onswap={(s) => savedLasers && change(changesFrom(s.lasers, draft) === 0 ? savedLasers : s.lasers)}
-          ontry={change}
+          onchange={setHeads}
+          onswap={(s) => savedLasers && setHeads(changesFrom(s.lasers, draft) === 0 ? savedLasers : s.lasers)}
+          ontry={setHeads}
           onrevert={revert}
           onsave={() => void save(sel?.id ?? null, draftName)}
           onsaveas={(n) => save(null, n)}
@@ -693,16 +577,8 @@
     min-height: 10px;
   }
 
-  header {
-    display: flex;
-    align-items: flex-end;
-    gap: 36px;
-    flex: none;
-    padding: 8px 0 22px;
-  }
   .name {
-    flex: 1;
-    min-width: 0;
+    width: calc(100% + 9px);
     margin-left: -9px;
     padding: 2px 8px;
     border: 1px solid transparent;
@@ -719,41 +595,6 @@
   .name:focus {
     border-color: var(--border);
     outline: none;
-  }
-  .big {
-    flex: none;
-    white-space: nowrap;
-  }
-  .big span {
-    display: flex;
-    align-items: baseline;
-    min-height: 46px;
-  }
-  .big b {
-    font-size: 2.875rem;
-    line-height: 46px;
-    letter-spacing: -0.02em;
-  }
-  .big.two span {
-    align-items: flex-end;
-  }
-  .big.two b {
-    font-size: 1.625rem;
-    line-height: 34px;
-    letter-spacing: 0;
-  }
-  .big.two em {
-    line-height: 30px;
-  }
-  .big em {
-    margin-left: 8px;
-    font-style: normal;
-    font-weight: var(--weight-semibold);
-  }
-  .big small {
-    display: block;
-    margin-top: 6px;
-    font-size: 0.8125rem;
   }
   .waiting {
     padding-bottom: 22px;
@@ -786,33 +627,13 @@
     line-height: 26px;
     color: var(--text-strong);
   }
-  .key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 18px;
+  .weak {
     flex: none;
     min-height: 32px;
     margin: 0;
     padding-top: 12px;
     font-size: 0.8125rem;
     color: var(--text-dim);
-  }
-  .key span {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .key b {
-    color: var(--text);
-  }
-  .key i {
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--hue) 78%, transparent);
-  }
-  .key i.grey {
-    background: color-mix(in srgb, var(--hue) 45%, transparent);
   }
   .under {
     display: flex;
@@ -823,47 +644,6 @@
   }
   .under > :global(section) {
     flex: 1;
-  }
-  .ores {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
-    gap: 8px;
-    padding-bottom: 20px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
-  }
-  .lo .ore {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 46px;
-    padding: 0 10px;
-    border-radius: 8px;
-    background: color-mix(in oklab, var(--success) var(--share), var(--card));
-  }
-  .lo .ore:hover {
-    box-shadow: inset 0 0 0 1px var(--ring);
-  }
-  .lo .ore.on {
-    box-shadow: inset 0 0 0 2px var(--primary);
-  }
-  .ore span {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  .ore small {
-    font-weight: var(--weight-semibold);
-  }
-  .ore small.good {
-    color: var(--success-text);
-  }
-  .ore small.bad {
-    color: var(--destructive-text);
   }
   @media (max-width: 1500px) {
     .lo {
@@ -887,9 +667,6 @@
     .name {
       font-size: 1.75rem;
     }
-    header {
-      gap: 24px;
-    }
   }
   @media (max-width: 900px) {
     .lo {
@@ -899,12 +676,6 @@
     .mid,
     .pane {
       grid-area: auto;
-    }
-    header {
-      flex-wrap: wrap;
-    }
-    .name {
-      flex-basis: 100%;
     }
   }
 </style>

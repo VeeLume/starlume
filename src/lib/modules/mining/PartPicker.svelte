@@ -23,7 +23,6 @@
     target,
     lasers,
     build,
-    minus = null,
     onpick,
     oncraft,
     onclose,
@@ -36,8 +35,6 @@
     lasers: LaserInputView[];
     /** The whole setup on the rock for some heads (crew mates, gadget). */
     build: (lasers: LaserInputView[]) => LoadoutView;
-    /** Subtracted from every crack: a crew mate's options read as what they add. */
-    minus?: number | null;
     onpick: (next: LaserInputView[]) => void;
     /** The heads with the open laser's crafted mark changed; the picker
      *  stays open. Left out: the change goes through `onpick`. */
@@ -100,7 +97,7 @@
   const crackOf = (id: string | null) => {
     if (!cracks) return undefined;
     const v = cracks.get(id ?? "");
-    return v === undefined || v === null ? null : v - (minus ?? 0);
+    return v === undefined || v === null ? null : v;
   };
   const deltaOf = (id: string | null) => {
     const a = crackOf(id);
@@ -144,7 +141,7 @@
   {#if isLaser}<CraftStrip {catalog} head={current} onchange={setCraft} />{/if}
 
   {#if isLaser}
-    <div class="row h lz"><span>Laser</span><span>power</span><span>range</span><span>resist.</span><span>instab.</span><span>window</span><span>{minus === null ? "crack here" : "adds"}</span></div>
+    <div class="row h lz"><span>Laser</span><span>power</span><span>range</span><span>resist.</span><span>instab.</span><span>window</span><span>crack here</span></div>
     {#each lasersBySize as g (g.size)}
       <div class="grp"><p class="label">Size {g.size}</p></div>
       <div class="fam">
@@ -155,17 +152,17 @@
             <span class="v">{Math.round(l.power).toLocaleString("en-US")}</span>
             <span class="v">{l.optimalRangeM !== null && l.maxRangeM !== null ? `${l.optimalRangeM.toFixed(0)}–${l.maxRangeM.toFixed(0)} m` : ""}</span>
             {@render cell("resistance", fx.resistance)}{@render cell("instability", fx.instability)}{@render cell("window", fx.window)}
-            <CrackCell value={crackOf(l.id)} delta={deltaOf(l.id)} adds={minus !== null} />
+            <CrackCell value={crackOf(l.id)} delta={deltaOf(l.id)} />
           </button>
         {/each}
       </div>
     {/each}
   {:else}
-    <div class="row h"><span>Module</span>{#each FX_COLUMNS as c (c.key)}<span>{c.label}</span>{/each}<span>{minus === null ? "crack here" : "adds"}</span></div>
+    <div class="row h"><span>Module</span>{#each FX_COLUMNS as c (c.key)}<span>{c.label}</span>{/each}<span>crack here</span></div>
     {#if !query}
       <button type="button" class="row" class:cur={currentId === null} onclick={() => pick(null)}>
         <span class="nm"><b class="faint">Empty slot</b></span>{#each FX_COLUMNS as c (c.key)}<span class="v z">·</span>{/each}
-        <CrackCell value={crackOf(null)} delta={deltaOf(null)} adds={minus !== null} />
+        <CrackCell value={crackOf(null)} delta={deltaOf(null)} />
       </button>
     {/if}
     {#each [["Passive", "always on", modules.passive], ["Active", "switched on while mining, uses × duration", modules.active]] as const as [label, sub, fams] (label)}
@@ -180,7 +177,7 @@
                   >{/if}</span
               >
               {#each FX_COLUMNS as c (c.key)}{@render cell(c.key, r.fx[c.key])}{/each}
-              <CrackCell value={crackOf(r.m.id)} delta={deltaOf(r.m.id)} adds={minus !== null} />
+              <CrackCell value={crackOf(r.m.id)} delta={deltaOf(r.m.id)} />
             </button>
           {/each}
         </div>
