@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayNavView } from "$lib/bindings";
-import { EXAMPLE, EXAMPLE_DOWN, arrowOf, brakeOf, countOf, descentOf, downOf, groundIn, heightOf, leadOf, overOf, profileOf } from "./plate";
+import { EXAMPLE, EXAMPLE_AHEAD, EXAMPLE_DOWN, EXAMPLE_PULL, arrowOf, brakeOf, countOf, descentOf, downOf, groundIn, heightOf, leadOf, overOf, profileOf } from "./plate";
 
 const flat = (hits: number | null = null) => ({
   step: 100,
@@ -113,5 +113,21 @@ describe("the navigation plate", () => {
     // Past the box, or already braking: no mark.
     expect(profileOf(flat(), { ...view, way: { ...view.way!, distance: 5000 } }, 100, 100).target).toBeNull();
     expect(profileOf(flat(), { ...view, stop: { brake: "now", inS: 0, way: 900 } }, 100, 100).brake).toBeNull();
+  });
+});
+
+describe("the Overlay page's examples", () => {
+  it("show each chart at its moment, and none on the way", () => {
+    expect([groundIn(EXAMPLE), downOf(EXAMPLE.approach)]).toEqual([null, null]);
+    expect(groundIn(EXAMPLE_DOWN)).toBeNull();
+    expect(downOf(EXAMPLE_DOWN.approach)).not.toBeNull();
+    for (const e of [EXAMPLE_AHEAD, EXAMPLE_PULL]) {
+      const { hits, step, ground, ship } = e.ahead!;
+      expect(groundIn(e)).toBe(hits);
+      // It is marked where the way meets the ground, not in the air.
+      const i = hits! / step;
+      expect(ship[i]).toBeLessThanOrEqual(ground[i]);
+      expect(ship[i - 1]).toBeGreaterThan(ground[i - 1]);
+    }
   });
 });

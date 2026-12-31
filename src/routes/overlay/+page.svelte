@@ -15,6 +15,7 @@
   import { checkedNote, type Seat } from "$lib/modules/mining/checked";
   import Pictures from "$lib/overlay/Pictures.svelte";
   import { GROUPS, isOn, isWarning, type PieceId, show, shows, spotFor, turn } from "$lib/overlay/pieces";
+  import type { Moment } from "$lib/overlay/shown";
   import SetupBar from "$lib/overlay/SetupBar.svelte";
   import { isOwn, ownSetups, pictureOf, placesIn, put, type SetupId, setupOptions, shipName } from "$lib/overlay/setups";
   import { SIZES, type SpotId } from "$lib/overlay/spots";
@@ -74,6 +75,18 @@
     const reads = followOverlayReads();
     return () => void reads.then((stop) => stop());
   });
+
+  // What the course's example shows. Its charts come up only at their moment, so
+  // switching them goes there.
+  let moment = $state<Moment>("way");
+  function showFact(fact: string, on: boolean) {
+    if (!settings) return;
+    if (picked === "course") {
+      if (fact === "chart" && moment === "way") moment = "down";
+      else if (fact === "height") moment = "way";
+    }
+    void apply(show(picked, fact, on, settings));
+  }
 
   async function apply(patch: Parameters<typeof applySettings>[0]) {
     error = "";
@@ -194,6 +207,7 @@
           {settings}
           saved={places}
           picture={pictureOf(overlayPictures.all, ship)}
+          bind:moment
           onpick={pickSpot}
           onplace={(id, at) => place(id, { at, size: places[id]?.size ?? "normal" })}
         />
@@ -205,7 +219,7 @@
             <h3>What it shows</h3>
             <div class="box">
               {#each piece.facts as f (f.id)}
-                {@render toggle(f.label, shows(picked, f.id, settings), (v) => void apply(show(picked, f.id, v, settings)))}
+                {@render toggle(f.label, shows(picked, f.id, settings), (v) => showFact(f.id, v))}
               {/each}
             </div>
           </section>

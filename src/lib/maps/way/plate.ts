@@ -194,6 +194,9 @@ export function descentOf(a: Approach, to: number, w: number, h: number): { grou
 
 const hills = (i: number) => 180 + 140 * Math.sin(i / 5) + 70 * Math.sin(i / 2.3 + 1) + (i > 24 && i < 36 ? 620 * Math.sin(((i - 24) / 12) * Math.PI) : 0);
 const points = Array.from({ length: 49 }, (_, i) => i);
+const flown = (i: number) => 950 - i * 6;
+/** Where that way meets the mountain. */
+const MEETS = points.findIndex((i) => flown(i) <= hills(i));
 
 /** What the Overlay page's picture shows: on the way there. */
 export const EXAMPLE: OverlayNavView = {
@@ -205,7 +208,7 @@ export const EXAMPLE: OverlayNavView = {
     step: 400,
     ground: points.map(hills),
     peaks: points.map((i) => hills(i) + 60 + 50 * Math.sin(i / 3)),
-    ship: points.map((i) => 950 - i * 6),
+    ship: points.map(flown),
     hits: null,
   },
   approach: null,
@@ -215,12 +218,14 @@ export const EXAMPLE: OverlayNavView = {
 
 const slope = (i: number) => 420 + 160 * Math.sin(i / 4) + 90 * Math.sin(i / 1.7 + 1) + (i > 14 && i < 26 ? 1_900 * Math.sin(((i - 14) / 12) * Math.PI) : 0) - i * 6;
 const GATE_AT = 44;
-/** The same with a mountain in the way. */
+/** The same with a mountain in the way, */
+export const EXAMPLE_AHEAD: OverlayNavView = { ...EXAMPLE, ahead: { ...EXAMPLE.ahead!, hits: 400 * MEETS } };
+/** and close before it. */
 export const EXAMPLE_PULL: OverlayNavView = {
   ...EXAMPLE,
   way: { distance: 4_600, bearing: 74, turn: 0, arrival: 17 },
   stop: { brake: "later", inS: 41, way: 900 },
-  ahead: { ...EXAMPLE.ahead!, step: 45, hits: 45 * 27 },
+  ahead: { ...EXAMPLE.ahead!, step: 40, hits: 40 * MEETS },
   sure: 60,
 };
 /** Time to brake for it. */
