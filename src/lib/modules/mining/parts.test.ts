@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LaserInputView, MiningCatalogView, MiningLaserView } from "$lib/bindings";
-import { changeLabel, withPart } from "./parts";
+import { withPart } from "./parts";
 
 const laser = (id: string, name: string): MiningLaserView => ({
   id,
@@ -37,11 +37,5 @@ describe("a crafted head", () => {
     const next = withPart(catalog, [head({ quality: 900 })], "L0", "h");
     expect(next[0].laser).toBe("h");
     expect(next[0].quality).toBeNull();
-  });
-
-  it("says a mark as a change against the saved loadout", () => {
-    expect(changeLabel(catalog, [head()], [head({ quality: 800 })])).toBe("crafted Q800");
-    expect(changeLabel(catalog, [head({ quality: 800 })], [head({ quality: null })])).toBe("as sold");
-    expect(changeLabel(catalog, [head()], [head()])).toBe("as saved");
   });
 });

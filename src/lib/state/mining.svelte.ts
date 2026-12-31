@@ -116,16 +116,22 @@ let _classReq = 0;
 
 // ── Comfort solves (design pass 5) ──
 // Every rock that spawns, per loadout: the Loadouts page's scores and comfort
-// zones, the finder's class split. A solve takes a few seconds, so results
+// zones, the finder's class split. A solve takes about a second, so results
 // stay for the session (and on disk Rust-side, per build) and run one at a
-// time, the urgent ones (the sheet, the calculator's loadout) first.
+// time. One with its masses is some hundred kilobytes, and Loadouts measures a
+// few hundred of them: the masses stay for the ones a zone is drawn for, the
+// class shares (what the scores need) for all.
 const COMFORT_KEEP = 96;
+const SHARES_KEEP = 800;
+export type ComfortShares = Pick<ComfortView, "dist" | "classes">[];
 let _comfort = $state.raw(new Map<string, ComfortView[]>());
-let _comfortFailed = new Set<string>();
-type ComfortJob = { key: string; channel: string; loadout: LoadoutView; done: ((c: ComfortView[] | null) => void)[] };
+let _shares = $state.raw(new Map<string, ComfortShares>());
+let _comfortFailed = $state.raw(new Set<string>());
+/** `done`: who waits for it; none for the ones a page only wants to show.
+ *  `masses`: whether they are kept. */
+type ComfortJob = { key: string; channel: string; loadout: LoadoutView; masses: boolean; done: ((c: ComfortView[] | null) => void)[] };
 const _comfortQueue: ComfortJob[] = [];
 let _comfortRunning: ComfortJob | null = null;
-let _comfortBusy = $state(false);
 let _comfortRunningKey = $state("");
 
 /** What the pages have selected (session state). */
@@ -136,11 +142,8 @@ export const miningUi = $state({
   measureOre: "",
   measureSys: "all",
   /** This session's try-outs per saved loadout (Loadouts' "Tried this
-   *  session"), and the ones kept (their heads as JSON). */
+   *  session"). */
   tries: {} as Record<string, LaserInputView[][]>,
-  kept: [] as string[],
-  /** Loadouts' part overlay: every option measured, or the stat table. */
-  partView: "measured" as "measured" | "stats",
   /** The finder browses by place or by ore. */
   mode: "ore" as "place" | "ore",
   ore: "",
@@ -256,13 +259,15 @@ export const miningStore = {
   get classTableStale() {
     return _classComfort !== null && _state !== null && classInputs(_state.current) !== _classFor;
   },
-  /** A comfort solve is running. */
-  get comfortBusy() {
-    return _comfortBusy;
-  },
   /** The key ([`comfortKey`]) of the solve running now; "" when idle. */
   get comfortRunning() {
     return _comfortRunningKey;
+  },
+  /** What stands for the rock on the calculator in a comparison: another
+   *  value, another rock. "" without one. */
+  get rockKey() {
+    const rock = draftRock();
+    return rock ? JSON.stringify([rock, _massOverride]) : "";
   },
   /** The last scan capture and what was read from it. */
   get capture() {
@@ -637,7 +642,7 @@ export function compareOnRock(channel: string, loadouts: LoadoutView[]): Promise
   const rock = draftRock();
   if (!rock || !loadouts.length) return Promise.resolve(null);
   const at = { ...rock, mass: _massOverride ?? rock.mass };
-  const key = JSON.stringify([channel, at, loadouts.map((l) => [l.lasers.map((x) => [x.laser, x.modules, x.owner, x.distanceM, x.off]), l.gadget])]);
+  const key = JSON.stringify([channel, at, loadouts.map((l) => [l.lasers.map((x) => [x.laser, x.modules, x.owner, x.distanceM, x.off, x.quality ?? null]), l.gadget])]);
   const hit = _compared.get(key);
   if (hit) return hit;
   const run = commands.miningCompare(channel, at, loadouts).then((r) => {
@@ -724,7 +729,7 @@ export function setMassOverride(mass: number | null): void {
 }
 
 const bandInputs = () => JSON.stringify([_state?.current ?? null, draftRock(), _source?.heaviest ?? null]);
-const classInputs = (l: LoadoutView) => JSON.stringify([l.lasers.map((x) => [x.laser, x.modules, x.owner, x.off]), l.gadget]);
+const classInputs = (l: LoadoutView) => JSON.stringify([l.lasers.map((x) => [x.laser, x.modules, x.owner, x.off, x.quality ?? null]), l.gadget]);
 
 /** The class band for the drafted rock and the calculator's loadout. */
 export async function loadMassBand(channel: string): Promise<void> {
@@ -756,7 +761,7 @@ export async function loadClassTable(channel: string): Promise<void> {
   if (key === _classKey) return;
   _classKey = key;
   const mine = ++_classReq;
-  const result = await ensureComfort(channel, loadout, true);
+  const result = await ensureComfort(channel, loadout);
   if (mine !== _classReq) return;
   _classComfort = result;
   _classFor = inputs;
@@ -765,53 +770,75 @@ export async function loadClassTable(channel: string): Promise<void> {
 /** The loadout as a comfort solve sees it: its lasers' parts, crew and
  *  range, and the gadget. */
 export const comfortKey = (channel: string, l: LoadoutView) =>
-  JSON.stringify([channel, l.lasers.map((x) => [x.laser, x.modules, x.owner, x.crew !== null, x.distanceM, x.off]), l.gadget]);
+  JSON.stringify([channel, l.lasers.map((x) => [x.laser, x.modules, x.owner, x.crew !== null, x.distanceM, x.off, x.quality ?? null]), l.gadget]);
 
-/** The loadout's comfort solve, when done (reactive); null while it runs or
- *  when it failed. */
+/** The loadout's comfort solve with its masses, when done (reactive). */
 export function comfortOf(channel: string, loadout: LoadoutView): ComfortView[] | null {
   return _comfort.get(comfortKey(channel, loadout)) ?? null;
 }
 
-/** Ask for a loadout's comfort solve; `urgent` goes before the waiting
- *  ones (the sheet and the calculator's loadout before a sweep's options). */
-export function requestComfort(channel: string, loadout: LoadoutView, urgent = false): void {
-  void ensureComfort(channel, loadout, urgent);
+/** Only its class shares, which stay longer (reactive): undefined while they
+ *  are worked out, null when that failed. */
+export function sharesOf(channel: string, loadout: LoadoutView): ComfortShares | null | undefined {
+  const key = comfortKey(channel, loadout);
+  return _shares.get(key) ?? (_comfortFailed.has(key) ? null : undefined);
 }
 
-/** The comfort solve, once it is done. */
-export function ensureComfort(channel: string, loadout: LoadoutView, urgent = false): Promise<ComfortView[] | null> {
+/** The comfort solve, once it is done; before the ones a page only shows. */
+export function ensureComfort(channel: string, loadout: LoadoutView): Promise<ComfortView[] | null> {
   const key = comfortKey(channel, loadout);
   const have = _comfort.get(key);
   if (have) return Promise.resolve(have);
   if (_comfortFailed.has(key) || !loadout.lasers.length) return Promise.resolve(null);
   return new Promise((resolve) => {
     if (_comfortRunning?.key === key) {
+      _comfortRunning.masses = true;
       _comfortRunning.done.push(resolve);
       return;
     }
     const at = _comfortQueue.findIndex((j) => j.key === key);
-    const job = at >= 0 ? _comfortQueue.splice(at, 1)[0] : { key, channel, loadout, done: [] };
+    const job = at >= 0 ? _comfortQueue.splice(at, 1)[0] : { key, channel, loadout, masses: true, done: [] };
+    job.masses = true;
     job.done.push(resolve);
-    if (urgent) _comfortQueue.unshift(job);
-    else _comfortQueue.push(job);
+    _comfortQueue.unshift(job);
     void drainComfort();
   });
 }
 
-/** Drop the waiting solves `keep` says no to (a closed sweep's options). */
-export function dropComfort(keep: (key: string) => boolean): void {
-  for (let i = _comfortQueue.length - 1; i >= 0; i--) {
-    const job = _comfortQueue[i];
-    if (keep(job.key)) continue;
-    _comfortQueue.splice(i, 1);
-    job.done.forEach((d) => d(null));
+/** What a page wants measured, the first ones first, in place of what it
+ *  wanted before (an empty list when it closes). `masses`: it draws the zone,
+ *  so the shares alone are not enough. */
+export function wantComfort(channel: string, wanted: { loadout: LoadoutView; masses: boolean }[]): void {
+  for (let i = _comfortQueue.length - 1; i >= 0; i--) if (!_comfortQueue[i].done.length) _comfortQueue.splice(i, 1);
+  const queued = new Set(_comfortQueue.map((j) => j.key));
+  if (_comfortRunning) queued.add(_comfortRunning.key);
+  for (const { loadout, masses } of wanted) {
+    const key = comfortKey(channel, loadout);
+    if (_comfortRunning?.key === key) _comfortRunning.masses ||= masses;
+    // Shown again: among the last to leave.
+    const have = _comfort.get(key);
+    if (masses && have) {
+      _comfort.delete(key);
+      _comfort.set(key, have);
+    }
+    if (!loadout.lasers.length || queued.has(key) || _comfortFailed.has(key) || (masses ? have : _shares.has(key))) continue;
+    queued.add(key);
+    _comfortQueue.push({ key, channel, loadout, masses, done: [] });
   }
+  void drainComfort();
+}
+
+/** `map` with one more, last; the oldest leave. */
+function kept<T>(map: Map<string, T>, key: string, value: T, most: number): Map<string, T> {
+  const next = new Map(map);
+  next.delete(key);
+  next.set(key, value);
+  while (next.size > most) next.delete(next.keys().next().value as string);
+  return next;
 }
 
 async function drainComfort(): Promise<void> {
   if (_comfortRunning) return;
-  _comfortBusy = true;
   while (_comfortQueue.length) {
     const job = _comfortQueue.shift()!;
     _comfortRunning = job;
@@ -820,22 +847,20 @@ async function drainComfort(): Promise<void> {
     _comfortRunning = null;
     _comfortRunningKey = "";
     if (result.status === "ok") {
-      const next = new Map(_comfort);
-      next.set(job.key, result.data);
-      while (next.size > COMFORT_KEEP) next.delete(next.keys().next().value as string);
-      _comfort = next;
+      if (job.masses) _comfort = kept(_comfort, job.key, result.data, COMFORT_KEEP);
+      _shares = kept(_shares, job.key, result.data.map(({ dist, classes }) => ({ dist, classes })), SHARES_KEEP);
       job.done.forEach((d) => d(result.data));
     } else {
-      _comfortFailed.add(job.key);
+      _comfortFailed = new Set(_comfortFailed).add(job.key);
       job.done.forEach((d) => d(null));
     }
   }
-  _comfortBusy = false;
 }
 
 /** A new build's data: the session's solves were for the old one. */
 function forgetComfort(): void {
   _comfort = new Map();
+  _shares = new Map();
   _comfortFailed = new Set();
   _classKey = "";
 }

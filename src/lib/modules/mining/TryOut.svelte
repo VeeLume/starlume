@@ -3,10 +3,8 @@
   // outcome bars (the change beside the try-out's number), then Revert /
   // Save as new / Save on one quiet row. With `minus` the bars read as what
   // a crew mate adds beside your ship. Without a saved loadout (`saved`
-  // false) only the try-out and Save as new. `figure` replaces the bars
-  // (Loadouts measured on every rock draws the try-out's comfort zone).
+  // false) only the try-out and Save as new.
   import { Button } from "@veelume/ui";
-  import type { Snippet } from "svelte";
   import type { EvalView } from "$lib/bindings";
   import OutcomeBar from "./OutcomeBar.svelte";
 
@@ -21,7 +19,6 @@
     onrevert,
     onsave,
     onsaveas,
-    figure = undefined,
   }: {
     was: EvalView | null | undefined;
     now: EvalView | null | undefined;
@@ -36,8 +33,6 @@
     onrevert: () => void;
     onsave: () => void;
     onsaveas: (name: string) => Promise<string | null>;
-    /** In place of the outcome bars. */
-    figure?: Snippet;
   } = $props();
 
   let naming = $state(false);
@@ -71,7 +66,6 @@
 {/snippet}
 
 <div class="try">
-  {#if figure}{@render figure()}{:else}
   <div class="cmp">
     {#if saved}
       <span class="k">saved</span>{@render bar(was, a)}<b>{fig(a)}</b>
@@ -80,7 +74,6 @@
       >{fig(b)}{#if delta}<small class:up={delta > 0} class:dn={delta < 0}>{delta > 0 ? "+" : "−"}{Math.abs(delta)}</small>{/if}</b
     >
   </div>
-  {/if}
   <div class="acts">
     {#if naming}
       <!-- svelte-ignore a11y_autofocus -->
