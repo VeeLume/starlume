@@ -34,6 +34,8 @@
     "/mining/crew": "Mining crew",
     "/mining/overlay": "Mining overlay",
   };
+  /** The pages whose columns scroll for themselves. */
+  const OWN_SCROLL = ["/mining", "/mining/rocks", "/mining/loadouts"];
   const path = $derived(page.url.pathname);
 
   let ready = $state(false);
@@ -89,7 +91,7 @@
   onDestroy(() => unlisten?.());
 </script>
 
-<div class="page" class:tight={path === "/mining" || path === "/mining/rocks"} class:calc={path === "/mining"}>
+<div class="page" class:tight={OWN_SCROLL.includes(path)} class:stacks={path !== "/mining/rocks" && OWN_SCROLL.includes(path)}>
   <PageBar title={TITLES[path] ?? "Mining"} />
 
   {#if ready && !channel}
@@ -120,7 +122,7 @@
   }
   /* Where they stand under each other, the whole page scrolls. */
   @media (max-width: 1500px) {
-    .calc {
+    .stacks {
       height: auto;
       min-height: 100%;
     }

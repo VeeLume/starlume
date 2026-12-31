@@ -1,15 +1,13 @@
 <script lang="ts">
-  // A loadout's heads, editable in place: the ship card's and the Loadouts
-  // sheet's. Each head is the laser as a tile (name, size, power, range, its
-  // own modifiers stacked like a module's), then its module slots as tiles.
-  // A tile opens the part picker (`onopen` with `L<head>` or
-  // `S<head>:<slot>`); the parent places the picker. On a ship with several
-  // heads (a MOLE) each head names who works it. A head or slot that differs
-  // from `base` (the saved loadout) carries an amber dot. `structure` adds a
-  // head and removes one (the Loadouts sheet). `ontoggle` switches a head
-  // on and off (the ship card: a MOLE seat nobody is in today); one stays on.
+  // A crew mate's heads, editable in place on the Crew page's sheet. Each head
+  // is the laser as a tile (name, size, power, range, its own modifiers stacked
+  // like a module's), then its module slots as tiles. A tile opens the part
+  // picker (`onopen` with `L<head>` or `S<head>:<slot>`); the parent places the
+  // picker. On a ship with several heads (a MOLE) each head names who works it.
+  // A head or slot that differs from `base` (the saved loadout) carries an amber
+  // dot. `structure` adds a head and removes one. `ontoggle` switches a head on
+  // and off (a MOLE seat nobody is in today); one stays on.
   import { Plus, X } from "lucide-svelte";
-  import type { Snippet } from "svelte";
   import { Switch } from "@veelume/ui";
   import type { LaserInputView, MiningCatalogView } from "$lib/bindings";
   import Chevron from "$lib/components/Chevron.svelte";
@@ -26,7 +24,6 @@
     onopen,
     onchange = undefined,
     structure = false,
-    slotNote = undefined,
     ontoggle = undefined,
   }: {
     catalog: MiningCatalogView;
@@ -39,9 +36,6 @@
     /** Seat names, and heads added or removed. */
     onchange?: (next: LaserInputView[]) => void;
     structure?: boolean;
-    /** Under a saved module's tile (head, slot): what it adds, on Loadouts
-     *  measured on every rock. */
-    slotNote?: Snippet<[number, number]>;
     /** Switch head `i` off (true) or on. */
     ontoggle?: (i: number, off: boolean) => void;
   } = $props();
@@ -135,7 +129,6 @@
             >
               <b>{m ? m.name.replace(/\s+Module$/i, "") : "Empty"}{#if m?.active}<span class="act">active</span>{/if}</b>
               {#if m}<FxLines fx={fxOf(m.modifiers, m.powerMultiplier)} stacked />{:else}<span class="faint">slot {s + 1}</span>{/if}
-              {#if m && slotNote && !slotChanged(i, s)}{@render slotNote(i, s)}{/if}
             </button>
           {/each}
         </div>

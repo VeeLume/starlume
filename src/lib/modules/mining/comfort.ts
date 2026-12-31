@@ -62,7 +62,7 @@ const content = (r: ComfortRow, f: ComfortFilter) => (f.ore ? (r.ores.get(f.ore)
  *  counted (none: nothing of that ore in that system). */
 export type Scores = { everyday: number; reach: number; mix: number[]; n: number };
 
-export function scoresOf(comfort: ComfortView[], rows: ComfortRow[], f: ComfortFilter): Scores {
+export function scoresOf(comfort: Pick<ComfortView, "dist" | "classes">[], rows: ComfortRow[], f: ComfortFilter): Scores {
   const by = new Map(comfort.map((c) => [c.dist, c] as const));
   let w = 0;
   let good = 0;
@@ -85,7 +85,7 @@ export function scoresOf(comfort: ComfortView[], rows: ComfortRow[], f: ComfortF
 }
 
 /** Log-scale bins across the finder's mass scale. */
-export const BINS = 56;
+export const BINS = 28;
 
 /** The rocks you'd meet by mass: per bin, the weight in each class (too
  *  much power, easy, manageable, hard, can't break). A solve's linear bar

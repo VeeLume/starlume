@@ -25,8 +25,9 @@
   import Helps from "./Helps.svelte";
   import TryOut from "./TryOut.svelte";
   import PartTip from "./PartTip.svelte";
-  import { fxOf, int, laserShort, moduleHue, moduleShort, ownLasers } from "./format";
-  import { createPartTip, type TipPart } from "./hovercard.svelte";
+  import { fxOf, laserShort, moduleHue, moduleShort, ownLasers } from "./format";
+  import { createPartTip } from "./hovercard.svelte";
+  import { laserTip, moduleTip } from "./tips";
 
   let {
     catalog,
@@ -90,7 +91,6 @@
     if (!c) return;
     for (const l of own) if (l.quality != null && l.laser) void loadCraftedLaser(c, l.laser, l.quality);
   });
-  const NOT_SAVED = "Not as saved";
   const seated = $derived(own.length > 1);
   const firing = $derived(own.filter((l) => !l.off).length);
   const base = $derived(based?.loadout.lasers ?? null);
@@ -104,18 +104,7 @@
         i,
         laser,
         name: laser ? laserShort(laser.name) : "Unknown laser",
-        tip: laser
-          ? ({
-              title: laserShort(laser.name),
-              detail: `Size ${laser.size}`,
-              facts: [
-                { label: "Power", value: int(power) },
-                ...(laser.optimalRangeM !== null ? [{ label: "Full power to", value: `${laser.optimalRangeM.toFixed(0)} m` }] : []),
-              ],
-              fx: fxOf(laser.modifiers),
-              note: changed ? NOT_SAVED : undefined,
-            } satisfies TipPart)
-          : null,
+        tip: laser ? laserTip(laser, power, changed) : null,
         changed,
         slots: Array.from({ length: laser?.moduleSlots ?? 0 }, (_, s) => {
           const m = l.modules[s] ? (moduleById.get(l.modules[s]) ?? null) : null;
@@ -126,16 +115,7 @@
             name: m ? moduleShort(m.name) : "Empty",
             empty: !m,
             hue: fx ? moduleHue(fx) : "",
-            tip:
-              m && fx
-                ? ({
-                    title: moduleShort(m.name),
-                    detail: m.active ? "Switched on by hand" : "Always on",
-                    facts: m.active && m.uses !== null && m.durationS !== null ? [{ label: "Uses", value: `${m.uses} × ${Math.round(m.durationS)} s` }] : [],
-                    fx,
-                    note: changed ? NOT_SAVED : undefined,
-                  } satisfies TipPart)
-                : null,
+            tip: m ? moduleTip(m, changed) : null,
             changed,
           };
         }),
