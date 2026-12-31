@@ -58,6 +58,7 @@ export function namesOf(catalog: MiningCatalogView): Map<string, string> {
 
 /** "Mining Laser" dropped: the card's second line says what it is. */
 export const laserShort = (name: string) => name.replace(/\s+Mining Laser$/i, "");
+export const moduleShort = (name: string) => name.replace(/\s+Module$/i, "");
 
 export type Tone = "good" | "warn" | "bad" | "faint" | "power";
 
@@ -337,6 +338,11 @@ export function fxOf(m: ModifiersView, powerMultiplier = 1): Record<FxKey, numbe
     overcharge: r(m.catastrophicRate),
   };
 }
+
+/** A module's colour is what it is for: a wider window, less resistance,
+ *  power, a faster charge, or anything else. */
+export const moduleHue = (fx: Record<FxKey, number>) =>
+  `var(--hue-${fx.window > 0 ? "teal" : fx.resistance < 0 ? "sky" : fx.power > 0 ? "apricot" : fx.charge > 0 ? "sand" : "rose"})`;
 
 /** "+25", "−16". */
 export const signed = (v: number) => `${v > 0 ? "+" : "−"}${Math.abs(v)}`;

@@ -2,7 +2,7 @@
 // sweep's options, and how a try-out reads against the saved loadout.
 
 import type { LaserInputView, MiningCatalogView } from "$lib/bindings";
-import { laserShort } from "./format";
+import { laserShort, moduleShort } from "./format";
 
 /** A picker target: `L<head>` (the laser) or `S<head>:<slot>` (a module). */
 export function target(key: string): { laser: boolean; head: number; slot: number } {
@@ -39,8 +39,6 @@ export function withPart(
     return { ...l, modules: modules.filter(Boolean) };
   });
 }
-
-const moduleShort = (name: string) => name.replace(/\s+Module$/i, "");
 
 /** What a try-out changed against the saved loadout, in a few words:
  *  "laser → Klein-S1", "slot 2 → empty", "3 changes". */

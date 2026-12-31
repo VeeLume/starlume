@@ -24,7 +24,7 @@
   } from "$lib/state/mining.svelte";
   import Helps from "./Helps.svelte";
   import TryOut from "./TryOut.svelte";
-  import { FX_COLUMNS, fxOf, int, laserShort, ownLasers, signed } from "./format";
+  import { FX_COLUMNS, fxOf, int, laserShort, moduleHue, moduleShort, ownLasers, signed } from "./format";
 
   let {
     catalog,
@@ -108,9 +108,9 @@
           const m = l.modules[s] ? (moduleById.get(l.modules[s]) ?? null) : null;
           return {
             key: `S${i}:${s}`,
-            name: m ? m.name.replace(/\s+Module$/i, "") : "Empty",
+            name: m ? moduleShort(m.name) : "Empty",
             empty: !m,
-            hue: m ? hueOf(fxOf(m.modifiers, m.powerMultiplier)) : "",
+            hue: m ? moduleHue(fxOf(m.modifiers, m.powerMultiplier)) : "",
             tip: m ? said(fxOf(m.modifiers, m.powerMultiplier)) + (m.active ? ". Switched on by hand" : "") : "Pick a module",
             changed: base !== null && (base[i]?.modules[s] ?? null) !== (l.modules[s] ?? null),
           };
@@ -122,10 +122,6 @@
     return FX_COLUMNS.filter((c) => fx[c.key] !== 0).map((c) => `${c.word} ${signed(fx[c.key])}%`).join(", ") || "Does not change the crack";
   }
   const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
-  /** A module's colour is what it is for: a wider window, less resistance,
-   *  power, a faster charge, or anything else. */
-  const hueOf = (fx: ReturnType<typeof fxOf>) =>
-    `var(--hue-${fx.window > 0 ? "teal" : fx.resistance < 0 ? "sky" : fx.power > 0 ? "apricot" : fx.charge > 0 ? "sand" : "rose"})`;
   const seat = (l: LaserInputView, i: number) => l.who ?? (i === 0 ? "You" : `Head ${i + 1}`);
   function rename(i: number, who: string) {
     void setOwnLasers(own.map((l, j) => (j === i ? { ...l, who: who.trim() || null } : l)));

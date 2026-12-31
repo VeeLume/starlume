@@ -3,11 +3,14 @@
   // three at most, each with what the clean cracks would come to. What is on
   // the rock already stands first, to take it off again. All the others are
   // one click away, a line each: the name and the clean cracks with it. What
-  // a part does to the rock is in its tooltip.
+  // a gadget does to the rock and what a crew brings is in the hover card.
   import { Puzzle, UserPlus, X } from "lucide-svelte";
-  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningGadgetView, MiningReportView, YourSetupView } from "$lib/bindings";
+  import type { EvalView, LaserInputView, LoadoutView, MiningCatalogView, MiningReportView, YourSetupView } from "$lib/bindings";
   import { addSupport, miningStore, removeSupport, setLoadout } from "$lib/state/mining.svelte";
-  import { FX_COLUMNS, fxOf, lasersLine, namesOf, signed } from "./format";
+  import OutcomeBar from "./OutcomeBar.svelte";
+  import PartTip from "./PartTip.svelte";
+  import { fxOf, laserShort, moduleHue, moduleShort } from "./format";
+  import { createPartTip, type TipPart } from "./hovercard.svelte";
 
   let {
     catalog,
@@ -20,7 +23,8 @@
   const WORTH = 5;
   const MOST = 3;
 
-  const names = $derived(namesOf(catalog));
+  const laserById = $derived(new Map(catalog.lasers.map((l) => [l.id, l])));
+  const moduleById = $derived(new Map(catalog.modules.map((m) => [m.id, m])));
   const gadgetById = $derived(new Map(catalog.gadgets.map((g) => [g.id, g])));
   const saved = $derived(miningStore.state?.saved ?? []);
 
@@ -37,6 +41,7 @@
         on: g.gadget === loadout.gadget,
         name: info?.name ?? "No gadget",
         info,
+        tip: info ? ({ title: info.name, fx: fxOf(info.modifiers) } satisfies TipPart) : null,
         eval: g.eval,
         pick: () => void setLoadout({ ...loadout, gadget: g.gadget }),
         off: () => void setLoadout({ ...loadout, gadget: null }),
@@ -44,13 +49,24 @@
     }),
   );
   const aboard = $derived([...new Set(loadout.lasers.flatMap((l) => (l.crew ? [l.crew] : [])))]);
-  const line = (lasers: LaserInputView[]) => lasersLine({ lasers, gadget: null, lead: null }, names);
+  /** What a crew brings: its lasers with their modules. */
+  const brings = (title: string, detail: string, lasers: LaserInputView[]): TipPart => ({
+    title,
+    detail,
+    lasers: lasers.map((l) => ({
+      name: laserShort(laserById.get(l.laser)?.name ?? "Unknown laser"),
+      modules: l.modules.flatMap((id) => {
+        const m = id ? moduleById.get(id) : null;
+        return m ? [{ name: moduleShort(m.name), hue: moduleHue(fxOf(m.modifiers, m.powerMultiplier)) }] : [];
+      }),
+    })),
+  });
   const crew = $derived([
     ...aboard.map((id) => {
       const s = saved.find((x) => x.id === id);
       const lasers = loadout.lasers.filter((l) => l.crew === id);
       const who = s?.owner ?? lasers[0]?.who ?? "Crew";
-      return { key: `c${id}`, crew: true, on: true, name: who, ship: s?.name ?? "", gear: line(lasers), eval: yours.eval as EvalView | null, pick: () => void removeSupport(id, who), off: () => void removeSupport(id, who) };
+      return { key: `c${id}`, crew: true, on: true, name: who, ship: s?.name ?? "", tip: brings(who, s?.name ?? "", lasers), eval: yours.eval as EvalView | null, pick: () => void removeSupport(id, who), off: () => void removeSupport(id, who) };
     }),
     ...saved
       .filter((s) => s.owner !== null && !aboard.includes(s.id))
@@ -60,7 +76,7 @@
         on: false,
         name: s.owner ?? "",
         ship: s.name,
-        gear: line(s.loadout.lasers),
+        tip: brings(s.owner ?? "", s.name, s.loadout.lasers),
         eval: report.crew.find((c) => c.id === s.id)?.eval ?? null,
         pick: () => void addSupport(s.id),
         off: () => {},
@@ -77,18 +93,12 @@
   );
   let all = $state(false);
 
-  /** A gadget's effects in words, strongest first. */
-  const does = (info: MiningGadgetView) => {
-    const fx = fxOf(info.modifiers);
-    return FX_COLUMNS.filter((c) => fx[c.key] !== 0)
-      .sort((a, b) => Math.abs(fx[b.key]) - Math.abs(fx[a.key]))
-      .map((c) => `${c.word}\u00a0${signed(fx[c.key])}%`)
-      .join(", ");
-  };
+  const tip = createPartTip();
 </script>
 
 {#snippet outcome(e: EvalView | null, on: boolean)}
   {@const diff = share(e) - now}
+  <OutcomeBar d={e?.difficulty ?? null} height={6} />
   <span class="v" class:up={!on && diff > 0} class:less={!on && diff < 0}>{e ? clean(e) : ""}</span>
 {/snippet}
 
@@ -96,7 +106,7 @@
   <section>
     <h3>Gadget<span class="cap">clean cracks</span></h3>
     {#each gadgets as g (g.key)}
-      <button type="button" class="row" class:on={g.on} aria-pressed={g.on} data-tip={g.info ? does(g.info) : undefined} onclick={g.pick}>
+      <button type="button" class="row" class:on={g.on} aria-pressed={g.on} {@attach tip.for(g.tip)} onclick={g.pick}>
         <b>{g.name}</b>
         {@render outcome(g.eval, g.on)}
       </button>
@@ -106,7 +116,7 @@
     <section>
       <h3>Crew</h3>
       {#each crew as c (c.key)}
-        <button type="button" class="row" class:on={c.on} aria-pressed={c.on} data-tip={c.gear} onclick={c.pick}>
+        <button type="button" class="row" class:on={c.on} aria-pressed={c.on} {@attach tip.for(c.tip)} onclick={c.pick}>
           <span class="who"><b>{c.name}</b>{#if c.ship}<small>{c.ship}</small>{/if}</span>
           {@render outcome(c.eval, c.on)}
         </button>
@@ -124,7 +134,7 @@
       </div>
     {/each}
     {#each better as b (b.key)}
-      <button type="button" class="card" data-tip="{b.crew ? `Bring ${b.name} along` : `Put ${b.name} on the rock`}: {now}% clean cracks become {share(b.eval)}%" onclick={b.pick}>
+      <button type="button" class="card" aria-label="{b.crew ? `Bring ${b.name} along` : `Put ${b.name} on the rock`}: {now}% clean cracks become {share(b.eval)}%" {@attach tip.for(b.tip)} onclick={b.pick}>
         <i class:crew={b.crew}>{#if b.crew}<UserPlus size={18} />{:else}<Puzzle size={18} />{/if}</i>
         <span class="n"><b>{b.name}</b><small>{b.crew ? "Joins you" : "On the rock"}</small></span>
         <strong>{share(b.eval)}%</strong>
@@ -136,6 +146,7 @@
   <p>{now >= 99 ? "No gadget or crew needed" : "No gadget or crew helps here"}</p>
 {/if}
 <button type="button" class="link" aria-expanded={all} onclick={() => (all = !all)}>{all ? "Only what helps" : "All gadgets and crew"}</button>
+<PartTip {tip} />
 
 <style>
   section {
@@ -232,8 +243,8 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 8px;
+    grid-template-columns: minmax(0, 1fr) 56px 42px;
+    gap: 0 10px;
     align-items: center;
     width: 100%;
     height: 34px;
@@ -287,6 +298,7 @@
     color: var(--text-dim);
   }
   .v {
+    text-align: right;
     font-weight: var(--weight-semibold);
   }
   .up {
