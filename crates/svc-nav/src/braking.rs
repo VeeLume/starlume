@@ -17,8 +17,10 @@ pub struct Ship {
     pub up: f64,
     /// The main engines, without boost and in vacuum, m/s²,
     pub ahead: f64,
-    /// and the fastest it flies, m/s.
+    /// the fastest it flies, m/s,
     pub top: f64,
+    /// and the fastest outside navigation mode.
+    pub combat: f64,
     /// What air of 1 kg/m³ takes off at 1 m/s, m/s²: it grows with the
     /// density and the speed's square.
     pub drag: f64,
@@ -38,6 +40,7 @@ impl Default for Ship {
             up: 30.0,
             ahead: 40.0,
             top: 1_000.0,
+            combat: 250.0,
             drag: 0.0004,
             left: std::array::from_fn(|n| 1.0 - 0.44 * n as f64 / 8.0),
             dense: 1.5,
@@ -150,6 +153,7 @@ mod tests {
         up: 40.0,
         ahead: 38.3,
         top: 1_200.0,
+        combat: 250.0,
         drag: 0.000_73,
         left: [1.0, 0.95, 0.9, 0.84, 0.79, 0.73, 0.67, 0.62, 0.563],
         dense: 1.5,

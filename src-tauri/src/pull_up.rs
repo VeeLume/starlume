@@ -305,7 +305,7 @@ pub(crate) fn on_frame(app: &AppHandle, ms: i64, frame: &svc_telemetry::Frame) {
         drop(state);
         return show(app, None);
     }
-    let call = Call::first(frame);
+    let call = Call::first(frame, &slows);
     state.said = Some((Instant::now(), call));
     let signs = state.signs;
     if !state.speaking

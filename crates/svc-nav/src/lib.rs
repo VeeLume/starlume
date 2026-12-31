@@ -1469,6 +1469,7 @@ mod tests {
             up: engines,
             ahead: engines,
             top: 1_000.0,
+            combat: 250.0,
             drag: 0.0,
             left: [1.0; 9],
             dense: 1.0,

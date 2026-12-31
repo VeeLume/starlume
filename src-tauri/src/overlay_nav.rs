@@ -362,6 +362,9 @@ mod tests {
             "RSI_Hermes",
             "RSI_Constellation_Mk5_Centaurus",
             "DRAK_Golem_OX",
+            "RSI_Galaxy",
+            "MISC_Hull_B",
+            "ORIG_m60",
             "RSI_Meteor",
         ]
         .map(|class| (class, crate::nav::ship(&cooked, class).unwrap()));

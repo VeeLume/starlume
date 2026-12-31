@@ -416,6 +416,7 @@ pub(crate) fn ship(cooked: &CookedData, class: &str) -> Option<svc_nav::Ship> {
         up,
         ahead: push.forward * G,
         top: f64::from(flight.max_speed),
+        combat: f64::from(flight.scm_speed),
         drag: flight.drag(1.0, 1.0),
         left: std::array::from_fn(|n| flight.thrust_share(dense * n as f64 / 8.0)),
         dense,
