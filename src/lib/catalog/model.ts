@@ -1,12 +1,12 @@
-// The Items page's model: which shelf an item stands on, what the search and
-// the source filter leave, and the rows that makes with colourways folded
-// into one. Pure; the icons and hues are in look.ts. The items come from
-// `catalog_items` with their families already named (svc-data `catalog.rs`).
+// What every page that shows catalog items says of them: which shelf an item
+// stands on, whether a search finds it, and the words for prices, chances and
+// times. Pure; the icons and hues are in look.ts, the Items page's own part in
+// browse.ts. The items come from `catalog_items` with their families already
+// named (svc-data `catalog.rs`).
 
-import type { CatalogBoxView, CatalogItemView, CatalogSource } from "$lib/bindings";
+import type { CatalogBoxNameView, CatalogItemView, CatalogSource } from "$lib/bindings";
 
-export const SCOPES = ["Ship parts", "Armour", "Weapons and attachments", "Clothing and supplies"] as const;
-export type Scope = (typeof SCOPES)[number];
+export type Scope = "Ship parts" | "Armour" | "Weapons and attachments" | "Clothing and supplies";
 
 export interface Shelf {
   name: string;
@@ -60,11 +60,6 @@ const SHELVES: Record<string, Shelf> = {
 const OTHER = shelf("Clothing and supplies", "Other", "Item");
 export const shelfOf = (itemType: string): Shelf => SHELVES[itemType] ?? OTHER;
 
-const ORDER = new Map([...new Set(Object.values(SHELVES).map((s) => s.name)), OTHER.name].map((n, i) => [n, i]));
-export const shelfOrder = (name: string) => ORDER.get(name) ?? ORDER.size;
-/** The shelves of a scope, in order. */
-export const shelvesOf = (scope: string) => [...new Map(Object.values(SHELVES).map((s) => [s.name, s])).values()].filter((s) => s.scope === scope);
-
 /** The sources, in the order a row shows them. */
 export const SOURCES: CatalogSource[] = ["shop", "market", "craft", "reward", "loot", "ship"];
 export const SOURCE_NAME: Record<CatalogSource, string> = {
@@ -78,9 +73,6 @@ export const SOURCE_NAME: Record<CatalogSource, string> = {
 /** The filter for what nothing is known to give. */
 export const UNKNOWN = "none";
 
-export const sourcesText = (sources: CatalogSource[]) =>
-  sources.length ? SOURCES.filter((s) => sources.includes(s)).map((s) => SOURCE_NAME[s]).join(", ") : "No known source";
-
 // ── Search ──────────────────────────────────────────────────────────────────
 
 /** An item with what the page asks of it, worked out once per load. */
@@ -90,9 +82,11 @@ export interface Shelved {
   shelf: Shelf;
   /** Everything the search looks at, spaced and lowercase. */
   text: string;
-  /** The stat's number, to order sizes. */
-  size: number;
 }
+
+/** What a figure is of, "20% reduction": no word to find an item by, and "red"
+ *  is in it. */
+const NUMBERS = /reduction$|SCU$|^storage$/;
 
 export function shelve(items: CatalogItemView[]): Shelved[] {
   return items.map((item) => {
@@ -102,8 +96,7 @@ export function shelve(items: CatalogItemView[]): Shelved[] {
       item,
       key: item.guids[0],
       shelf: s,
-      text: ` ${[item.name, item.maker, s.name, s.one, item.stat, item.note, grade].filter(Boolean).join(" ").toLowerCase()} `,
-      size: Number(/^S(\d+)$/.exec(item.stat ?? "")?.[1] ?? 0),
+      text: ` ${[item.name, item.maker, s.name, s.one, item.stat, NUMBERS.test(item.note ?? "") ? "" : item.note, grade].filter(Boolean).join(" ").toLowerCase()} `,
     };
   });
 }
@@ -119,101 +112,8 @@ export const wordsOf = (q: string) =>
 /** Every word is in it; a size ("s1") as a word of its own, so not in "s10". */
 export const found = (x: Shelved, words: string[]) => words.every((w) => x.text.includes(/^s\d+$/.test(w) ? ` ${w} ` : w));
 
-export interface Query {
-  words: string[];
-  scope: string;
-  shelf: string;
-  /** A source, `UNKNOWN`, or "" for everything with a source. */
-  source: string;
-}
-
-export const inScope = (x: Shelved, q: Pick<Query, "scope" | "shelf">) => (!q.scope || x.shelf.scope === q.scope) && (!q.shelf || x.shelf.name === q.shelf);
-
 export const hasSource = (x: Shelved, source: string) =>
   source === UNKNOWN ? !x.item.sources.length : source ? x.item.sources.includes(source as CatalogSource) : x.item.sources.length > 0;
-
-// ── Rows ────────────────────────────────────────────────────────────────────
-
-export interface Price {
-  amount: number;
-  /** The player market's average, not a shop's price. */
-  asked: boolean;
-}
-
-export interface CatalogRow {
-  /** The item's GUID, or `family:` and the family's. */
-  key: string;
-  title: string;
-  kind: "item" | "family" | "member";
-  shelf: Shelf;
-  /** The item, or the family's first member for what they share. */
-  item: CatalogItemView;
-  /** A family's shown members; one otherwise. */
-  members: Shelved[];
-  sources: CatalogSource[];
-  price: Price | null;
-  held: number;
-  open: boolean;
-}
-
-const priceOf = (x: Shelved): Price | null => (x.item.price == null ? null : { amount: x.item.price, asked: x.item.asked });
-
-/** The cheapest shop's, else the cheapest the player market asks. */
-function lowest(members: Shelved[]): Price | null {
-  let best: Price | null = null;
-  for (const m of members) {
-    const p = priceOf(m);
-    if (p && (!best || (best.asked && !p.asked) || (best.asked === p.asked && p.amount < best.amount))) best = p;
-  }
-  return best;
-}
-
-export const familyKey = (family: string) => `family:${family}`;
-
-/** The list's rows in order: shelf by shelf, a family's members under it
- *  while it is open. A family with one member left is that item. */
-export function rowsOf(shown: Shelved[], isOpen: (key: string) => boolean, heldOf: (guids: string[]) => number): CatalogRow[] {
-  const families = new Map<string, Shelved[]>();
-  for (const x of shown) {
-    const l = families.get(x.item.family);
-    if (l) l.push(x);
-    else families.set(x.item.family, [x]);
-  }
-  const held = (x: Shelved) => heldOf(x.item.guids);
-  const single = (x: Shelved, kind: "item" | "member"): CatalogRow => ({
-    key: x.key,
-    title: kind === "member" ? (x.item.label ?? "Standard") : x.item.name,
-    kind,
-    shelf: x.shelf,
-    item: x.item,
-    members: [x],
-    sources: x.item.sources,
-    price: priceOf(x),
-    held: held(x),
-    open: false,
-  });
-  const heads = [...families.values()].map((members) => {
-    if (members.length === 1) return { row: single(members[0], "item"), size: members[0].size };
-    members.sort((a, b) => Number(!!a.item.label) - Number(!!b.item.label) || (a.item.label ?? "").localeCompare(b.item.label ?? ""));
-    const key = familyKey(members[0].item.family);
-    const has = new Set(members.flatMap((m) => m.item.sources));
-    const row: CatalogRow = {
-      key,
-      title: members[0].item.familyName,
-      kind: "family",
-      shelf: members[0].shelf,
-      item: members[0].item,
-      members,
-      sources: SOURCES.filter((s) => has.has(s)),
-      price: lowest(members),
-      held: members.reduce((n, m) => n + held(m), 0),
-      open: isOpen(key),
-    };
-    return { row, size: members[0].size };
-  });
-  heads.sort((a, b) => shelfOrder(a.row.shelf.name) - shelfOrder(b.row.shelf.name) || a.size - b.size || a.row.title.localeCompare(b.row.title));
-  return heads.flatMap(({ row }) => (row.open ? [row, ...row.members.map((m) => single(m, "member"))] : [row]));
-}
 
 // ── Text ────────────────────────────────────────────────────────────────────
 
@@ -232,7 +132,7 @@ export const fmtChances = (low: number, high: number) =>
   percent(low) === percent(high) ? fmtChance(high) : `${percent(low)} to ${fmtChance(high)}`;
 
 /** What a loot container is called. */
-export const boxName = (b: CatalogBoxView) => b.name ?? (b.body ? "On a body" : "Container");
+export const boxName = (b: CatalogBoxNameView) => b.name ?? (b.body ? "On a body" : "Container");
 
 /** The places of a site at one planet or moon: their names, and how many
  *  have none of their own. */

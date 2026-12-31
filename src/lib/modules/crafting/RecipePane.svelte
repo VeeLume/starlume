@@ -12,6 +12,7 @@
   import { Check, Minus, Plus, Target } from "lucide-svelte";
   import type { BlueprintDetailView, BlueprintRowView } from "$lib/bindings";
   import DetailPane from "$lib/components/browse/DetailPane.svelte";
+  import PieceSwitch from "$lib/components/browse/PieceSwitch.svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { slotMinimums, snapUp } from "$lib/quality";
   import { needOf } from "$lib/recipe";
@@ -248,13 +249,7 @@
   {#if view && variant}
     <div class="controls">
       {#if view.item.set && view.item.pieces.length > 1}
-        <div class="pieces" role="group" aria-label="Piece">
-          {#each view.item.pieces as p (p.name)}
-            <button type="button" class:on={p.name === piece} aria-pressed={p.name === piece} onclick={() => pickPiece(p.name)}>
-              {p.name}{#if view.item.ownedPieces.includes(p.name)}<span class="yours" role="img" aria-label="yours"><Check size={13} /></span>{/if}
-            </button>
-          {/each}
-        </div>
+        <PieceSwitch pieces={view.item.pieces.map((p) => p.name)} picked={piece} marked={view.item.ownedPieces} mark="yours" onpick={pickPiece} />
       {/if}
       <div class="line">
         {#if choices.length > 1}
@@ -448,40 +443,6 @@
   .line :global(.variant) {
     flex: 0 1 200px;
     min-width: 0;
-  }
-  .pieces {
-    display: flex;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-  }
-  .pieces button {
-    all: unset;
-    flex: 1 1 auto;
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    height: 30px;
-    padding: 0 6px;
-    border-radius: var(--radius);
-    font-weight: 500;
-    color: var(--text-dim);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .pieces button:hover {
-    color: var(--text);
-  }
-  .pieces button.on {
-    background: var(--accent);
-    color: var(--text-strong);
-  }
-  .yours {
-    display: grid;
-    color: var(--success-text);
   }
   .own {
     all: unset;

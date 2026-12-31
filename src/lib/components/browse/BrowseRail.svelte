@@ -7,6 +7,7 @@
 
   let {
     label,
+    top = undefined,
     children,
     note,
     read,
@@ -15,25 +16,29 @@
     error = "",
   }: {
     label: string;
+    /** Stays while the rest scrolls. */
+    top?: Snippet;
     children: Snippet;
     /** "Ranks read 3 d ago". */
     note: string;
     /** It was read before. */
     read: boolean;
     busy: boolean;
-    /** Without it, reading is off and the foot leads to its setting. */
-    onread?: () => void;
+    /** Without it, reading is off and the foot leads to its setting; null when
+     *  it is read by itself. */
+    onread?: (() => void) | null;
     error?: string;
   } = $props();
 </script>
 
 <nav class="rail" aria-label={label}>
+  {@render top?.()}
   <div class="scroll">{@render children()}</div>
   <div class="foot">
     <span>{note}</span>
     {#if onread}
       <Button variant={read ? "secondary" : "primary"} onclick={onread} disabled={busy}>{busy ? "Reading…" : read ? "Read again" : "Read them"}</Button>
-    {:else}
+    {:else if onread === undefined}
       <Button variant="secondary" href="/settings/online">Turn on</Button>
     {/if}
   </div>
@@ -57,6 +62,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-height: 32px;
     padding: 8px 0 10px 10px;
     border-top: 1px solid var(--border);
     font-size: 0.75rem;

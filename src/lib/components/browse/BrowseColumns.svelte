@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The columns of a page that browses a catalog (Contracts, Crafting): what
+  // The columns of a page that browses a catalog (Contracts, Crafting, Items): what
   // the list is of on the left, the list, and the picked thing on the right. In
   // a narrower window the left column is a menu in the list's head, and in a
   // small one the picked thing takes the list's place until Escape or its way

@@ -2702,6 +2702,11 @@ rock: ScanReadingView | null;
  */
 note: string | null }
 export type CargoLegView = { commodity: string | null; commodity_guid: string | null; min_scu: number; max_scu: number; max_box: number }
+export type CatalogBoxNameView = { name: string | null; 
+/**
+ * A corpse or a person, not a box.
+ */
+body: boolean }
 /**
  * A container to draw, and the install its files are read from.
  */
@@ -2786,18 +2791,28 @@ stat: string | null; note: string | null; family: string; familyName: string;
  */
 label: string | null; sources: CatalogSource[]; 
 /**
- * The cheapest shop's price, else what players ask on average.
+ * The `places` that sell it with the lowest price there, aUEC, the
+ * cheapest first.
  */
-price: number | null; 
+shops: ([number, number])[]; market: CatalogMarketView | null; craft: CatalogRecipeView | null; 
 /**
- * `price` is the player market's.
+ * The `places` it drops at, the best first: the chance one box yields
+ * it, 0 to 1, and which of `boxes` that is.
  */
-asked: boolean }
+loot: ([number, number, number | null])[]; 
+/**
+ * How many kinds of ship missions spawn carry it.
+ */
+ships: number }
 export type CatalogLootView = { 
 /**
  * A kind of site ("Farro Data Center"), or one place's own name.
  */
-name: string; places: number; 
+name: string; 
+/**
+ * The [`CatalogPlaceView`] it is of.
+ */
+kind: string; system: string; places: number; 
 /**
  * The planet or moon all of them stand on, else their system.
  */
@@ -2836,6 +2851,27 @@ stat: string | null;
  * The cheapest shop's price, aUEC; null: no shop sells it.
  */
 price: number | null }
+/**
+ * A place with shops, or a kind of site with loot.
+ */
+export type CatalogPlaceView = { 
+/**
+ * `Shop` or `Loot`.
+ */
+source: CatalogSource; name: string; system: string; 
+/**
+ * The planet or moon it is at; empty for a station beside none, and
+ * for a kind of site with places on several.
+ */
+body: string; 
+/**
+ * How many places of the kind there are; 1 for a place with shops.
+ */
+places: number }
+/**
+ * What a list row needs of an item's recipe.
+ */
+export type CatalogRecipeView = { blueprint: string; seconds: number | null }
 export type CatalogShipPartView = { 
 /**
  * Index into the view's `parts`.
@@ -2877,10 +2913,9 @@ missions: CatalogMissionView[];
 pricesAt: number | null }
 export type CatalogShopView = { terminal: string; 
 /**
- * The nearest place the terminal's own name doesn't say; empty when
- * unknown.
+ * The [`CatalogPlaceView`] it is at.
  */
-place: string; 
+place: string; system: string; 
 /**
  * aUEC.
  */
@@ -2902,6 +2937,14 @@ export type CatalogSpotView = { at: string; names: string[];
  */
 unmarked: number; chance: number }
 export type CatalogView = { items: CatalogItemView[]; 
+/**
+ * Where items are sold and found; items point into it.
+ */
+places: CatalogPlaceView[]; 
+/**
+ * The kinds of loot container; items point into it.
+ */
+boxes: CatalogBoxNameView[]; 
 /**
  * When the shop prices were fetched, Unix seconds; null: never, so no
  * item shows a shop or the player market.
