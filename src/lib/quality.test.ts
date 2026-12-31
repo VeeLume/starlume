@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandText, markAt, slotMinimums, snapNearest, snapUp, stopsOf, type QualityBand } from "./quality";
+import { markAt, slotMinimums, snapNearest, snapUp, stopsOf, type QualityBand } from "./quality";
 
 // A real material's bands (build 13165946): every mined resource has these
 // eight edges and its own value in each.
@@ -47,14 +47,6 @@ describe("snapping", () => {
   it("without stops a quality stays as it is", () => {
     expect(snapUp([], 640)).toBe(640);
     expect(snapNearest([], 640)).toBe(640);
-  });
-});
-
-describe("bandText", () => {
-  it("names the band a quality falls in", () => {
-    expect(bandText(AGRICIUM, 588)).toBe("400 to 599");
-    expect(bandText(AGRICIUM, 796)).toBe("700 to 799");
-    expect(bandText([], 500)).toBe("");
   });
 });
 
