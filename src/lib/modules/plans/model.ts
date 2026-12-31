@@ -224,15 +224,6 @@ export function ledgerBars(rows: LedgerRow[]): { need: number; held: number; sta
   });
 }
 
-/** "16 h ago", "3 d ago": how old a read is. */
-export function ago(unixSeconds: number, now: number): string {
-  const s = Math.max(0, now / 1000 - unixSeconds);
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 48 * 3600) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
-}
-
 // ── Session focus (pass 6) ─────────────────────────────────────────────
 // The session card picks what a session is for: a kind of work across all
 // plans, or one plan to get ready. Next steps are that focus's steps,

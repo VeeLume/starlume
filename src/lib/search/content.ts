@@ -15,7 +15,7 @@ import { restName, shortName, type Atlas } from "$lib/maps/star/atlas";
 import { whereabouts } from "$lib/maps/star/panel";
 import { finds } from "$lib/maps/model";
 import { recipesOf } from "$lib/modules/crafting/browse";
-import { missionTitle } from "$lib/modules/contracts/model";
+import { missionTitle } from "$lib/missions";
 import { findSettings } from "$lib/settingsNav";
 import { dataStore, ensureChannel } from "$lib/state/data.svelte";
 import { itemCatalog, loadItemCatalog } from "$lib/state/itemCatalog.svelte";

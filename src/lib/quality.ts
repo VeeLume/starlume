@@ -32,17 +32,6 @@ export function snapNearest(stops: number[], quality: number): number {
   return stops.reduce((best, v) => (Math.abs(v - quality) <= Math.abs(best - quality) ? v : best));
 }
 
-/** The band a quality falls in. */
-export function bandOf(bands: QualityBand[], quality: number): QualityBand | undefined {
-  return bands.find((b) => quality >= b.from && quality <= b.to);
-}
-
-/** "400 to 599": the band a quality falls in, in words; empty when none. */
-export function bandText(bands: QualityBand[], quality: number): string {
-  const band = bandOf(bands, quality);
-  return band ? `${band.from} to ${band.to}` : "";
-}
-
 /** Where `quality` sits along evenly spaced stops, 0..1: a slider over the
  *  stops places a mark there. */
 export function markAt(stops: number[], quality: number): number {

@@ -159,7 +159,7 @@
     opacity: 0.7;
   }
   /* A narrow list keeps the name readable: the mission itself has the rest. */
-  @container missions (max-width: 619px) {
+  @container rows (max-width: 619px) {
     .mission {
       grid-template-columns: 28px minmax(0, 1fr) 64px 104px;
       column-gap: 12px;
@@ -174,7 +174,7 @@
       display: block;
     }
   }
-  @container missions (max-width: 439px) {
+  @container rows (max-width: 439px) {
     .mission {
       grid-template-columns: 28px minmax(0, 1fr) 104px;
     }
