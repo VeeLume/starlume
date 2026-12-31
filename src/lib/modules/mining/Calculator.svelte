@@ -72,8 +72,8 @@
   .calc {
     flex: 1;
     display: grid;
-    grid-template: minmax(0, 1fr) / 300px minmax(0, 1fr) clamp(400px, 30%, 480px);
-    gap: 0 24px;
+    grid-template: minmax(0, 1fr) / clamp(340px, 27%, 440px) minmax(0, 1fr) clamp(320px, 22%, 360px);
+    gap: 0 32px;
     min-height: 0;
     margin-bottom: calc(-1 * var(--content-pad));
   }
@@ -83,21 +83,18 @@
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
-    padding-bottom: 16px;
   }
   .rock {
-    padding-right: 20px;
-    border-right: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
   }
-  /* The rows a few pixels past its edge, and the bar's place, are its own. */
+  /* The scroll bar stands in the gap, so the columns keep their edges. */
   .calc .mid {
-    scrollbar-gutter: stable;
-    padding-right: 6px;
+    padding-right: 16px;
     margin-right: -16px;
   }
   .calc .ship {
-    scrollbar-gutter: stable;
-    margin-right: -10px;
+    padding: 4px 14px 16px 0;
+    margin-right: -14px;
   }
   .error {
     margin: 0;
@@ -106,7 +103,7 @@
     .calc {
       flex: none;
       grid-template: auto 1fr / 340px minmax(0, 1fr);
-      gap: 20px 24px;
+      gap: 20px 28px;
       margin-bottom: 0;
     }
     .calc > div,
@@ -118,8 +115,7 @@
     }
     .rock {
       grid-area: 1 / 1;
-      padding-right: 0;
-      border: 0;
+      border-radius: 12px;
     }
     .ship {
       grid-area: 2 / 1;

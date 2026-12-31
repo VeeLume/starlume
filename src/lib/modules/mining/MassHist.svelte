@@ -63,7 +63,7 @@
     display: flex;
     align-items: flex-end;
     gap: 2px;
-    height: 140px;
+    height: 116px;
     border-bottom: 1px solid var(--border);
   }
   .plot:focus-within {
@@ -73,7 +73,8 @@
   i {
     flex: 1;
     min-height: 1px;
-    background: color-mix(in srgb, var(--hue) 70%, transparent);
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--hue) 85%, transparent);
   }
   i.on {
     background: var(--hue);

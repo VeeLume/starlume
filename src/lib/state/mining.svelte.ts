@@ -154,6 +154,8 @@ export const miningUi = $state({
   at: "",
   /** Whose steps How to crack it shows (an operator index); -1: everyone. */
   me: -1,
+  /** What stands beside the charge bar. */
+  tab: "result" as "result" | "waves" | "lasers",
 });
 
 const NO_LOADOUT: LoadoutView = { lasers: [], gadget: null, lead: null };
@@ -244,6 +246,11 @@ export const miningStore = {
         return classes ? [{ area: a.id, rockType: r.rockType, classes }] : [];
       }),
     );
+  },
+  /** What the class table is made from, by distribution: with it the masses,
+   *  counted by class. */
+  get classComfort(): ComfortView[] | null {
+    return _classComfort;
   },
   /** The class table shown is for another loadout. */
   get classTableStale() {

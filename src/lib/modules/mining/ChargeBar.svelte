@@ -16,11 +16,11 @@
     height?: number;
   } = $props();
 
-  const W = 300;
+  const W = 340;
   const PAD = 7;
   const X = 36;
-  const BW = 48;
-  const LX = X + BW + 24;
+  const BW = 84;
+  const LX = X + BW + 20;
   const GAP = 28;
 
   const H = $derived(Math.max(height, steps.length * GAP + 20));
@@ -73,7 +73,7 @@
   {/if}
   {#each labels as g (g.i)}
     <path class="lead" d="M{X + BW + 6},{g.mid} L{X + BW + 11},{g.mid} L{LX - 6},{g.ly}" />
-    <text class="act t-{g.s.tone}" x={LX} y={g.ly + 5}>{g.act}</text>
+    <text class="act t-{g.s.tone}" class:long={g.act.length > 18} x={LX} y={g.ly + 5}>{g.act}</text>
   {/each}
 </svg>
 
@@ -112,21 +112,25 @@
   .ring {
     fill: none;
     stroke: var(--success);
-    stroke-width: 1.5;
+    stroke-width: 2;
   }
   .num {
-    font-size: 0.75rem;
+    font-size: 0.9375rem;
     font-weight: var(--weight-semibold);
     fill: var(--text-strong);
   }
   .act {
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 500;
     fill: var(--text);
   }
   .t-good {
+    font-size: 1.25rem;
     font-weight: var(--weight-semibold);
     fill: var(--success-text);
+  }
+  .long {
+    font-size: 0.9375rem;
   }
   .t-warn1,
   .t-warn2 {

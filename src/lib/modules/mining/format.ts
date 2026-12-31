@@ -286,8 +286,6 @@ export function waveRole(label: string | null, big: number, usual: number, win: 
   return { tone: "", say: "Stays inside" };
 }
 
-/** The plan's step numbers (1-based) for Keep at (the window) and the last
- *  Up to (the climb into it). */
 /** The lead's one instruction for the window, the How to crack card's
  *  title (and the overlay's): "Keep at x%", or why it can't be kept. */
 export function crackTitle(g: GuideView, s: Step[]): string {
@@ -296,13 +294,16 @@ export function crackTitle(g: GuideView, s: Step[]): string {
   if (!g.tooMuchPower && g.keepLow !== null && g.keepHigh !== null)
     return `Keep at ${Math.round(g.keepHigh * 100)}–${Math.round(g.keepLow * 100)}%`;
   if (g.tooMuchPower) return "Pulse at minimum";
+  if (g.balance === null) return "Can't raise the charge";
   const keep = stepNumbers(s, g).keep;
   const windowStep = s.find((x) => x.n === keep);
   if (windowStep) return windowStep.act;
-  return g.balance === null ? "Can't raise the charge" : (s[0]?.act ?? "");
+  return s[0]?.act ?? "";
 }
 
-export function stepNumbers(steps: Step[], g: GuideView): { keep: number | null; up: number | null } {
+/** The plan's step numbers (1-based) for Keep at (the window) and the last
+ *  Up to (the climb into it). */
+function stepNumbers(steps: Step[], g: GuideView): { keep: number | null; up: number | null } {
   const keep = steps.find((s) => s.tone === "good");
   const up = steps.findLast((s) => s.tone === "climb");
   return { keep: keep?.n ?? null, up: up?.n ?? null };

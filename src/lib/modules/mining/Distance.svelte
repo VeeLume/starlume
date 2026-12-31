@@ -1,7 +1,7 @@
 <script lang="ts">
   // How far to sit from the rock: your lasers' full power and where it is gone,
   // the reach of an overcharge under it, and the band to sit in where the ship
-  // has too much power up close. Drag along the bar to say where you are: the
+  // has too much power up close. What the bar shows is said on pointing at it. Drag along the bar to say where you are: the
   // plan follows on release. The switch says where the rock is, since the
   // distance drifts differently when the ship hovers and when the rock turns.
   import type { YourSetupView } from "$lib/bindings";
@@ -35,6 +35,17 @@
   const band = $derived(back ? `${Math.round(back.fromM)} to ${Math.round(back.toM)} m` : "");
   const title = $derived(set ? `At ${m(d)}` : back ? `Sit at ${band}` : `Within ${m(full)}`);
 
+  const said = $derived(
+    [
+      `Full power to ${m(full)}, none from ${m(zero)}.`,
+      crack > 0 ? `A clean crack reaches ${m(crack)}.` : "",
+      over > 0 ? `The red line is how far an overcharge reaches, ${m(over)}.` : "",
+      "Drag to say where you are.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+
   // Only what is off.
   const warnings = $derived.by(() => {
     if (!yours) return [];
@@ -54,33 +65,20 @@
   }
 </script>
 
-<section>
-  <div class="head">
-    <h3>Distance</h3>
-    <Choice
-      small
-      label="Where the rock is"
-      options={[
-        { value: "space", label: "In space" },
-        { value: "surface", label: "On a surface" },
-      ]}
-      value={miningStore.rock.surface ? "surface" : "space"}
-      onchange={(v) => setSurface(v === "surface")}
-    />
-  </div>
-  {#if range}
-    <div class="at">
+{#if range}
+  <section aria-label="Distance">
+    <div class="head">
       <b>{title}</b>
       {#if set}<span>{Math.round(share * 100)}% power</span>{/if}
       {#if distance !== null}<button type="button" class="link" onclick={() => void setDistance(null)}>Up close again</button>{/if}
     </div>
-    <div class="gauge">
+    <div class="gauge" data-tip={said}>
       <i class="full" style:width={x(full)}></i>
       <i class="fade" style:left={x(full)} style:width="calc({x(zero)} - {x(full)})"></i>
       {#if over > 0}<i class="blast" style:width={x(over)}></i>{/if}
       {#if crack > 0}<i class="blast sure" style:width={x(crack)}></i>{/if}
       {#if back}<i class="sit" style:left={x(back.fromM)} style:width="calc({x(back.toM)} - {x(back.fromM)})"></i>{/if}
-      <i class="you" class:set style:left={x(d)}></i>
+      {#if set}<i class="you" style:left={x(d)}></i>{/if}
       <input
         type="range"
         min="0"
@@ -95,54 +93,51 @@
     <div class="axis">
       {#each ticks as t, i (t)}<span class:first={i === 0} class:last={i === ticks.length - 1} style:left={x(t)}>{t}{i === ticks.length - 1 ? " m" : ""}</span>{/each}
     </div>
-    <dl>
-      <div><dt><i class="k good"></i>Full power</dt><dd>to {m(full)}</dd></div>
-      <div><dt><i class="k none"></i>No power</dt><dd>from {m(zero)}</dd></div>
-      {#if crack > 0}<div><dt><i class="k sure"></i>A clean crack reaches</dt><dd>{m(crack)}</dd></div>{/if}
-      {#if over > 0}<div><dt><i class="k bad"></i>An overcharge reaches</dt><dd>{m(over)}</dd></div>{/if}
-    </dl>
     {#each warnings as w (w.text)}<p class:bad={w.bad}>{w.text}</p>{/each}
     {#if back && set && (d < back.fromM || d > back.toM)}
       <button type="button" class="link" onclick={() => void setDistance(back.bestM)}>Sit at {m(back.bestM)}</button>
     {/if}
-  {/if}
-</section>
+    <div class="where">
+      <Choice
+        small
+        label="Where the rock is"
+        options={[
+          { value: "space", label: "In space" },
+          { value: "surface", label: "On a surface" },
+        ]}
+        value={miningStore.rock.surface ? "surface" : "space"}
+        onchange={(v) => setSurface(v === "surface")}
+      />
+    </div>
+  </section>
+{/if}
 
 <style>
   section {
-    margin-top: 20px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
+    max-width: 340px;
     font-variant-numeric: tabular-nums;
   }
-  .head,
-  .at {
+  .head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 10px;
+    margin-bottom: 10px;
   }
-  .head {
-    align-items: center;
-    justify-content: space-between;
-  }
-  h3 {
-    margin: 0;
-  }
-  .at {
-    margin: 8px 0 10px;
-  }
-  .at b {
-    font-size: 1.125rem;
+  .head b {
+    font-size: 1rem;
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }
-  .at span {
+  .head span {
     font-size: 0.8125rem;
     color: var(--text-dim);
   }
-  .at .link {
+  .head .link {
     margin-left: auto;
+  }
+  .where {
+    margin: 6px 0 0 -9px;
   }
   .gauge {
     position: relative;
@@ -186,9 +181,6 @@
     height: 28px;
     margin-left: -2px;
     border-radius: 2px;
-    background: var(--text-dim);
-  }
-  .gauge .you.set {
     background: var(--text-strong);
   }
   .gauge input {
@@ -221,43 +213,6 @@
   }
   .axis .last {
     transform: translateX(-100%);
-  }
-  dl {
-    margin: 6px 0 0;
-    font-size: 0.8125rem;
-  }
-  dl div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 26px;
-  }
-  dt {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-dim);
-  }
-  dd {
-    margin: 0;
-    font-weight: 500;
-  }
-  .k {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-  .good {
-    background: color-mix(in srgb, var(--success) 70%, transparent);
-  }
-  .none {
-    background: color-mix(in srgb, var(--text-dim) 45%, transparent);
-  }
-  .k.bad {
-    background: color-mix(in srgb, var(--destructive) 45%, transparent);
-  }
-  .k.sure {
-    background: var(--destructive);
   }
   p {
     margin: 8px 0 0;

@@ -34,7 +34,7 @@
 
 {#if list.length}
   <section>
-    <h3>What one wave does<span>The line is the edge of the green part</span></h3>
+    <h3>What one wave does<span>The line is the edge of the green part, {(win * 100).toFixed(1)}% of the bar</span></h3>
     {#each list as r, i (i)}
       <div class="wave">
         <div>

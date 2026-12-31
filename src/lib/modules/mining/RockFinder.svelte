@@ -2,21 +2,27 @@
   // The rock finder: where rocks spawn and how the calculator's ship fares
   // there, from the game's own spawn rules (mod-mining's generator). By ore (the
   // way to find a spot for the ship) or by place on the left, the rocks as
-  // lines on one scale, the picked one beside them, ready to roll. Every line
-  // carries the ship's class split (the class table). The selection is the
-  // store's session state, so a visit to the calculator keeps it.
+  // lines, the picked one beside them, ready to roll. An ore has its colour, a
+  // place its picture, and every line carries the ship's class split (the class
+  // table). The selection is the store's session state, so a visit to the
+  // calculator keeps it.
   import { goto } from "$app/navigation";
   import { Placeholder, Select } from "@veelume/ui";
-  import type { Snippet } from "svelte";
-  import type { AreaRockView, AreaView, ClassSharesView, LoadoutView, MiningCatalogView, PlaceNodeView } from "$lib/bindings";
+  import { untrack, type Snippet } from "svelte";
+  import type { AreaRockView, AreaView, ClassSharesView, ComfortBarView, LoadoutView, MiningCatalogView, PlaceNodeView } from "$lib/bindings";
   import BarLead from "$lib/components/BarLead.svelte";
   import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
   import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import { loadAtlas, mapStore } from "$lib/state/maps.svelte";
   import { miningStore, miningUi, rollRock, useLoadout, useRolled } from "$lib/state/mining.svelte";
   import Choice from "./Choice.svelte";
-  import { listed, MASS_SCALE, massAt, namesOf, oreName, ownLasers, pct, pickRequest, whereOf, type Pick } from "./format";
+  import { listed, namesOf, oreName, ownLasers, pct, pickRequest, whereOf, type Pick } from "./format";
+  import OreCube from "./OreCube.svelte";
+  import { oreHue } from "./ores";
+  import PlacePicture from "./PlacePicture.svelte";
+  import { picturesBy, type Picture } from "./places";
   import PlaceTree from "./PlaceTree.svelte";
-  import RockLine, { LINE } from "./RockLine.svelte";
+  import RockLine from "./RockLine.svelte";
   import RockPane from "./RockPane.svelte";
 
   let { catalog, channel, loadout }: { catalog: MiningCatalogView; channel: string; loadout: LoadoutView } = $props();
@@ -42,6 +48,12 @@
     for (const s of systems) walk(s.nodes, null);
     return out;
   });
+  // What the places look like: the star map knows each planet's colour.
+  $effect(() => {
+    const c = channel;
+    untrack(() => void loadAtlas(c));
+  });
+  const looks = $derived(picturesBy(mapStore.atlas, systems));
   const firstWithRocks = $derived([...nodes.values()].find((x) => x.node.areas.length)?.node ?? null);
   const place = $derived(nodes.get(miningUi.place) ?? null);
 
@@ -65,6 +77,8 @@
   // The ship's class shares per rock type and area (the class table).
   const classes = $derived(new Map((miningStore.classTable ?? []).map((r) => [`${r.area}|${r.rockType}`, r.classes] as const)));
   const classOf = (areaId: string, rockType: string): ClassSharesView | null => classes.get(`${areaId}|${rockType}`) ?? null;
+  // Its masses counted by class, by distribution.
+  const bars = $derived(new Map((miningStore.classComfort ?? []).map((c) => [c.dist, c.bars] as const)));
   const goodOf = (c: ClassSharesView | null) => (c ? c.easy + c.manageable : null);
 
   // Per ore, how much of what you'd find of it sits in rocks the ship cracks
@@ -175,8 +189,10 @@
     area: string;
     r: AreaRockView;
     where: string;
+    pictures: Picture[];
     share: number;
     c: ClassSharesView | null;
+    bars: ComfortBarView[] | null;
     /** Every table it stands for: a pick at any of them marks it. */
     at: string[];
   }
@@ -219,8 +235,10 @@
         area: x.at[0].a.id,
         r: x.r,
         where: whereOf(x.at.map((t) => t.a)),
+        pictures: looks.areas(x.at.map((t) => t.a)),
         share: x.share,
         c: classOf(x.at[0].a.id, x.r.rockType),
+        bars: bars.get(x.r.dist) ?? null,
         at: x.at.map((t) => `${t.a.id}|${t.rockType}`),
       })),
       sort,
@@ -241,8 +259,10 @@
           area: a.id,
           r,
           where: "",
+          pictures: [],
           share: r.share,
           c: classOf(a.id, r.rockType),
+          bars: bars.get(r.dist) ?? null,
           at: [`${a.id}|${r.rockType}`],
         })),
         sort,
@@ -297,6 +317,12 @@
       ];
     return parent ? [node.kind === "body" ? `Moon of ${parent.name}` : `At ${parent.name}`] : [];
   });
+
+  /** The ore there is most of in a rock. */
+  const mainOf = (r: AreaRockView) => {
+    const most = [...r.ores].sort((a, b) => b.meanShare * b.chance - a.meanShare * a.chance)[0];
+    return most ? oreName(name(most.element)) : "";
+  };
 
   // ── The bar ──────────────────────────────────────────────────────────────
   let q = $state("");
@@ -417,12 +443,13 @@
         {#each shownOres as o (o.id)}
           {@const g = oreGood.get(o.id)}
           <button type="button" class="ore" class:on={o.id === miningUi.ore} aria-pressed={o.id === miningUi.ore} onclick={() => (close(), selectOre(o.id))}>
+            <OreCube hue={oreHue(o.name)} size={18} />
             <span>{o.name}</span>
-            {#if ship}<i><u style:width="{(g ?? 0) * 100}%"></u></i><small>{g === undefined ? "" : pct(g)}</small>{/if}
+            {#if ship && g !== undefined}<small>{pct(g)}</small>{/if}
           </button>
         {/each}
       {:else}
-        <PlaceTree {systems} q={query} selected={miningUi.place} score={placeScore} onselect={(n) => (close(), selectPlace(n.id))} />
+        <PlaceTree {systems} q={query} selected={miningUi.place} score={placeScore} picture={looks.node} onselect={(n) => (close(), selectPlace(n.id))} />
       {/if}
       {#if miningStore.areas && !miningStore.areas.places}
         <p class="note">The places couldn't be read from the game files, so areas show their file names.</p>
@@ -432,12 +459,15 @@
 {/snippet}
 
 {#snippet head(menu: Snippet | undefined)}
-  <div class="title">
-    {#if menu}{@render menu()}{:else}<h2>{heading}</h2>{/if}
-    {#if ship && score !== null}
-      <span class="fact"><b>{byOre ? pct(score) : `${score}%`}</b>{byOre ? "of it in rocks" : "of the rocks here"} your {ship} cracks</span>
-    {/if}
-    {#each facts as f (f)}<span class="fact">{f}</span>{/each}
+  <div class="title" style:--ore={byOre ? oreHue(heading) : "var(--foreground)"}>
+    {#if byOre}<OreCube hue={oreHue(heading)} size={58} />{:else if place}<PlacePicture picture={looks.node(place.node)} size={64} />{/if}
+    <div class="what">
+      {#if menu}{@render menu()}{:else}<h2>{heading}</h2>{/if}
+      <p>
+        {#if ship && score !== null}<span><b>{byOre ? pct(score) : `${score}%`}</b>{byOre ? "of it in rocks" : "of the rocks here"} your {ship} cracks</span>{/if}
+        {#each facts as f (f)}<span>{f}</span>{/each}
+      </p>
+    </div>
     {#if byOre}<button type="button" class="link" onclick={tune}>Tune a loadout for it</button>{/if}
   </div>
 {/snippet}
@@ -461,25 +491,22 @@
       onfilter={(id, v) => (id === "sort" ? (sorted = v as Sort) : (most = v === "most"))}
     />
   </BarLead>
+  <div class="columns">
   <BrowseColumns bind:beside {rail} railLabel="Ores and places" {heading} listLabel="Rocks" {head} {picked} onback={() => (picked = false)}>
     {#snippet list()}
-      <div class="rocks" class:ship={!!ship} class:pending={miningStore.classTableStale}>
-        <div class="cap {LINE}" aria-hidden="true">
-          <span>{byOre ? "Rock and where" : "Rock"}</span>
-          <span class="num">{byOre ? "Share" : "Of rocks"}</span>
-          <span class="span">{#each MASS_SCALE.ticks as [m, l] (m)}<i style:left="{massAt(m)}%">{l}</i>{/each}</span>
-          <span class="num most">Mostly</span>
-          {#if ship}<span class="split">With your ship</span><span class="num">You crack</span>{/if}
-        </div>
+      <div class="rocks" class:pending={miningStore.classTableStale}>
         {#each groups as g, i (i)}
           {#if g.title}<p class="group"><b>{g.title}</b>{#if g.detail}<span>{g.detail}</span>{/if}</p>{/if}
           {#each g.lines as l (l.key)}
             <RockLine
               rock={l.r}
               where={l.where}
+              pictures={l.pictures}
+              of={byOre ? heading : ""}
               share={l.share}
-              classes={l.c}
-              ship={!!ship}
+              classes={ship ? l.c : null}
+              bars={ship ? l.bars : null}
+              main={mainOf(l.r)}
               on={l === line}
               onclick={() => {
                 selectRock(l.area, l.r.rockType);
@@ -499,7 +526,6 @@
           {catalog}
           {rock}
           where={line?.where || area.name}
-          good={ship ? goodOf(classOf(area.id, rock.rockType)) : null}
           places={area.places}
           at={qualityAt ?? ""}
           rolled={miningStore.rolled}
@@ -519,6 +545,7 @@
       {/if}
     {/snippet}
   </BrowseColumns>
+  </div>
 {/if}
 
 <style>
@@ -547,11 +574,11 @@
     all: unset;
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 36px;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
     gap: 10px;
     align-items: center;
     width: 100%;
-    height: 34px;
+    height: 36px;
     padding: 0 10px;
     border-radius: var(--radius);
     font-size: 0.875rem;
@@ -575,53 +602,58 @@
     white-space: nowrap;
     font-weight: 500;
   }
-  .ore i {
-    height: 4px;
-    border-radius: 2px;
-    overflow: hidden;
-    background: var(--muted);
-  }
-  .ore u {
-    display: block;
-    height: 100%;
-    background: color-mix(in srgb, var(--success) 70%, transparent);
-  }
   .ore small {
     font-size: 0.75rem;
     text-align: right;
     color: var(--text-dim);
   }
   /* The class table is still being worked out for the loadout. */
-  .pending :global(.cbar),
-  .pending i {
+  .pending :global(.zone),
+  .pending :global(.crack),
+  .pending small {
     opacity: 0.4;
     transition: opacity 0.15s;
   }
+  /* The picked rock needs no more than its cubes. */
+  .columns {
+    display: contents;
+    --browse-pane: clamp(400px, 27%, 440px);
+  }
   .title {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 2px 16px;
-    min-height: 32px;
+    gap: 20px;
+    min-height: 72px;
+    padding: 0 8px;
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
   }
   h2 {
     margin: 0;
+    font: 700 2.375rem / 1.1 var(--font-display);
+    color: color-mix(in oklab, var(--ore) 62%, var(--foreground));
   }
-  .fact {
-    font-size: 0.75rem;
+  .what p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    min-height: 20px;
+    margin: 4px 0 0;
+    font-size: 0.875rem;
     color: var(--text-dim);
     font-variant-numeric: tabular-nums;
   }
-  .fact b {
+  .what b {
     margin-right: 5px;
-    font-size: 0.875rem;
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }
   .link {
     all: unset;
-    margin-left: auto;
-    font-size: 0.75rem;
+    flex: none;
+    font-size: 0.875rem;
     color: var(--primary-text);
     cursor: pointer;
   }
@@ -629,43 +661,9 @@
     text-decoration: underline;
   }
   .rocks {
-    padding-bottom: 20px;
+    padding: 8px 0 20px;
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
-  }
-  /* One layout for the head and every line; a narrower list drops the masses'
-     span first, then the ship's split. */
-  .rocks :global(.rock-line) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 60px 156px 56px;
-    gap: 0 14px;
-    align-items: center;
-  }
-  .rocks.ship :global(.rock-line) {
-    grid-template-columns: minmax(0, 1fr) 60px 156px 56px 130px 62px;
-  }
-  .cap {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 10px 10px 6px;
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    background: var(--bg);
-  }
-  .num {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .cap .span {
-    position: relative;
-    height: 16px;
-  }
-  .cap i {
-    position: absolute;
-    font-style: normal;
-    transform: translateX(-50%);
-    white-space: nowrap;
   }
   .group {
     display: flex;
@@ -691,21 +689,5 @@
   }
   .error {
     margin: 0;
-  }
-  @container rows (max-width: 719px) {
-    .rocks.ship :global(.rock-line) {
-      grid-template-columns: minmax(0, 1fr) 52px 56px 110px 62px;
-    }
-    .rocks.ship :global(.span) {
-      display: none;
-    }
-  }
-  @container rows (max-width: 519px) {
-    .rocks.ship :global(.rock-line) {
-      grid-template-columns: minmax(0, 1fr) 52px 56px 62px;
-    }
-    .rocks.ship :global(.split) {
-      display: none;
-    }
   }
 </style>

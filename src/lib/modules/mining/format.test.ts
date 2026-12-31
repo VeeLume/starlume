@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuideView } from "$lib/bindings";
-import { listed, steps, whereOf } from "./format";
+import { crackTitle, listed, steps, whereOf } from "./format";
 
 // Only what steps() reads; the rest of the guide doesn't matter to the bar.
 const guide = (g: Partial<GuideView>) =>
@@ -46,6 +46,15 @@ describe("the charge bar's steps", () => {
   it("name the opening setting where the minimum would take too long", () => {
     const s = steps(guide({ tooMuchPower: true, safeClimb: 0.32, keepLow: null, keepHigh: null }));
     expect(s[0].act).toBe("Up to 32%");
+  });
+});
+
+describe("the plan's title", () => {
+  it("is the one thing to do, or why it can't be done", () => {
+    const title = (g: GuideView) => crackTitle(g, steps(g));
+    expect(title(guide({}))).toBe("Keep at 48–52%");
+    expect(title(guide({ tooMuchPower: true, keepLow: null, keepHigh: null }))).toBe("Pulse at minimum");
+    expect(title(guide({ balance: null, keepLow: null, keepHigh: null }))).toBe("Can't raise the charge");
   });
 });
 

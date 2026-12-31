@@ -161,7 +161,7 @@
   }
   .track {
     position: relative;
-    height: 28px;
+    height: 36px;
   }
   .track:focus-within {
     outline: 2px solid var(--primary);
@@ -171,7 +171,7 @@
   .rail {
     position: absolute;
     inset: 9px 0;
-    border-radius: 4px;
+    border-radius: 6px;
     background-color: var(--muted);
     transition: opacity 0.15s;
   }

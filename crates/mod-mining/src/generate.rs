@@ -824,12 +824,8 @@ pub fn place_tree(src: &Sources<'_>, catalog: &Catalog) -> Vec<PlaceSystem> {
                 }
             } else {
                 PlaceGroup {
-                    title: Some(format!(
-                        "{} · {}",
-                        lagrange::claim_label(&record_for(&area)),
-                        names.len()
-                    )),
-                    detail: Some(names.join(" · ")),
+                    title: Some(lagrange::claim_label(&record_for(&area))),
+                    detail: Some(names.join(", ")),
                     areas: vec![area],
                 }
             };
@@ -1092,7 +1088,7 @@ fn point_area_name(src: &Sources<'_>, points: &Points, provider: &Guid) -> Optio
                 .into_iter()
                 .map(|(planet, ns)| format!("{planet} {}", lagrange::ranges(ns)))
                 .collect::<Vec<_>>()
-                .join(" · "),
+                .join(", "),
         );
     }
     // Claims, with any pockets or points it also spawns at counted on

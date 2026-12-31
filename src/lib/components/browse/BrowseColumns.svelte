@@ -84,10 +84,11 @@
     margin-bottom: calc(-1 * var(--content-pad));
   }
   .cols.beside {
-    grid-template-columns: minmax(0, 1fr) clamp(420px, 36%, 580px);
+    --pane: var(--browse-pane, clamp(420px, 36%, 580px));
+    grid-template-columns: minmax(0, 1fr) var(--pane);
   }
   .cols.wide {
-    grid-template-columns: 252px minmax(0, 1fr) clamp(420px, 36%, 580px);
+    grid-template-columns: 252px minmax(0, 1fr) var(--pane);
   }
   aside {
     min-height: 0;

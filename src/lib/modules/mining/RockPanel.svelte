@@ -1,13 +1,13 @@
 <script lang="ts">
-  // The rock on the calculator, flat on the page: its name and where it is
-  // from, the scanner's four figures (as the scanner reads them with the beam
-  // on, or the bare rock's), what is in it, and how far to sit from it.
+  // The rock on the calculator, on ground in the colour of its ore: its name
+  // and where it is from, its mix as cubes and in words, and the scanner's four
+  // figures (as the scanner reads them with the beam on, or the bare rock's).
   import type { MiningCatalogView, MiningReportView } from "$lib/bindings";
   import { miningStore, parseNumber, readingAccepted } from "$lib/state/mining.svelte";
   import Composition from "./Composition.svelte";
-  import Distance from "./Distance.svelte";
-  import Facts from "./Facts.svelte";
-  import { int, namesOf, ownLasers, rockName } from "./format";
+  import OreMix from "./OreMix.svelte";
+  import { int, namesOf, rockName } from "./format";
+  import { oreHue, partsOf } from "./ores";
   import { TIPS } from "./words";
 
   let { catalog, report, beam }: { catalog: MiningCatalogView; report: MiningReportView | null; beam: "on" | "off" } = $props();
@@ -27,7 +27,7 @@
   const fromGame = $derived(source?.pick === "Read from the game");
   const yours = $derived(report?.yours ?? null);
   const on = $derived(beam === "on" && yours !== null);
-  const distance = $derived(ownLasers(miningStore.loadout).find((l) => l.distanceM !== null)?.distanceM ?? null);
+  const parts = $derived(partsOf(rows));
 
   // The panel as it was read, for a reading that was taken over.
   const capture = $derived(miningStore.capture?.kind === "rock" ? miningStore.capture : null);
@@ -50,48 +50,49 @@
   ]);
 </script>
 
-<section class="rock" aria-label="The rock">
-  <header>
-    <h2>{rockName(rows, source?.rockType)}</h2>
-    {#if rows.length || mass !== null}
-      <p>
-        {#if source}<span>{fromGame ? `Read at ${source.place}` : source.place}</span>{#if !fromGame}<span>{source.pick}</span>{/if}{:else}<span>Typed in</span>{/if}
-        {#if picture}<button type="button" class="link" onclick={() => (shown = !shown)}>{shown ? "Hide the panel" : "Show the panel"}</button>{/if}
-      </p>
-    {/if}
-  </header>
-  {#if picture && shown}<img src={picture} alt="The scan panel as it was read" />{/if}
+<section class="rock" aria-label="The rock" style:--ore={oreHue(parts[0]?.name ?? "")}>
+  <h2>{rockName(rows, source?.rockType)}</h2>
   {#if rows.length || mass !== null}
-    <Facts {facts} cols={2} />
-    <h3>What is in it</h3>
-    <Composition {rows} />
-    <Distance {yours} {distance} />
+    <p>
+      {#if source}<span>{fromGame ? `Read at ${source.place}` : source.place}</span>{#if !fromGame}<span>{source.pick}</span>{/if}{:else}<span>Typed in</span>{/if}
+      {#if picture}<button type="button" class="link" onclick={() => (shown = !shown)}>{shown ? "Hide the panel" : "Show the panel"}</button>{/if}
+    </p>
+    {#if picture && shown}<img src={picture} alt="The scan panel as it was read" />{/if}
+    {#if parts.length}
+      <OreMix {parts} />
+      <Composition {parts} />
+    {/if}
+    <dl>
+      {#each facts as f (f.label)}
+        <div><dt><span data-tip={f.tip}>{f.label}</span></dt><dd>{f.value}</dd></div>
+      {/each}
+    </dl>
   {:else}
-    <p class="none">Scan a rock in mining mode and press Read scan. You can also type one in, or roll one in the Rock finder.</p>
+    <p>Scan a rock in mining mode and press Read scan. You can also type one in, or roll one in the Rock finder.</p>
   {/if}
 </section>
 
 <style>
   .rock {
+    box-sizing: border-box;
     min-width: 0;
+    min-height: 100%;
+    padding: 20px 24px 24px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--ore) 9%, var(--background));
     font-size: 0.875rem;
   }
-  header {
-    padding: 4px 0 12px;
-  }
-  h2,
-  h3 {
+  h2 {
     margin: 0;
+    font: 700 2.375rem / 1.1 var(--font-display);
+    color: color-mix(in oklab, var(--ore) 62%, var(--foreground));
+    overflow-wrap: anywhere;
   }
-  h3 {
-    padding: 18px 0 4px;
-  }
-  header p {
+  p {
     display: flex;
     flex-wrap: wrap;
     gap: 0 12px;
-    margin: 2px 0 0;
-    font-size: 0.75rem;
+    margin: 6px 0 14px;
     color: var(--text-dim);
   }
   img {
@@ -100,9 +101,28 @@
     margin-bottom: 12px;
     border-radius: var(--radius);
   }
-  .none {
-    margin: 0;
+  dl {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid color-mix(in oklab, var(--ore) 24%, transparent);
+    font-variant-numeric: tabular-nums;
+  }
+  dt {
+    font-size: 0.75rem;
     color: var(--text-dim);
+  }
+  dt span {
+    border-bottom: 1px dotted color-mix(in srgb, var(--text-dim) 55%, transparent);
+    cursor: help;
+  }
+  dd {
+    margin: 2px 0 0;
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
   }
   .link {
     all: unset;
