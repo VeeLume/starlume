@@ -365,8 +365,8 @@
     color: var(--text-faint);
   }
   .v {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }

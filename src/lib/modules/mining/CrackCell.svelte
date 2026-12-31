@@ -46,8 +46,8 @@
     background: color-mix(in srgb, var(--success) 70%, transparent);
   }
   .n {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }

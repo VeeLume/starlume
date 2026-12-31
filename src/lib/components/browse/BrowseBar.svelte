@@ -14,6 +14,7 @@
   // search field, the filters that narrow the list, how many are left, and the
   // order. Typing also offers what the menus have no room for; a pick stands in
   // the field as a word.
+  import type { Snippet } from "svelte";
   import { Select } from "@veelume/ui";
   import WordField, { type FieldGroup, type FieldRow, type FieldWord } from "$lib/components/WordField.svelte";
 
@@ -22,6 +23,7 @@
     placeholder,
     words = [],
     offers,
+    before = undefined,
     filters,
     count,
     sort,
@@ -34,6 +36,8 @@
     words?: FieldWord[];
     /** What typing can find beside the rows; the most frequent first. */
     offers: { title: string; rows: FieldRow[] }[];
+    /** What the page is seen with, before its filters (a ship). */
+    before?: Snippet;
     filters: Filter[];
     count: string;
     sort: string;
@@ -54,6 +58,7 @@
     <WordField {words} {q} placeholder={words.length ? "" : placeholder} {suggestions} {onq} onback={() => words.at(-1)?.remove?.()} />
   </div>
   <div class="menus">
+    {@render before?.()}
     {#each filters as f (f.id)}
       <Select class="menu{f.wide ? ' wide' : ''}{f.value ? ' set' : ''}" label={f.label} options={f.options} value={f.value} onchange={(v) => onfilter(f.id, v)} />
     {/each}

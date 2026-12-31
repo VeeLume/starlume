@@ -19,7 +19,7 @@ use crate::guide::{JumpRow, ThrottleGuide, throttle_guide, throttle_guide_lead, 
 /// The solver's results version: bump it with any change that alters what
 /// a solve returns (the simulation, the player model, grading, sampling),
 /// so results cached on disk under the old version are not served.
-pub const SOLVER_VERSION: u32 = 2;
+pub const SOLVER_VERSION: u32 = 3;
 
 /// Player-model attempts per evaluated setup.
 pub const SIM_RUNS: u32 = 100;
@@ -471,8 +471,17 @@ struct Rater<'a> {
     rs: &'a Ruleset,
     rock: &'a Rock,
     shapes: &'a [Shape],
-    lead: usize,
-    environment: crate::player::Environment,
+    crew: Crew,
+}
+
+/// Who flies the plan, and where: what decides how a setup is flown besides
+/// its parts. Every rating takes it, so a rock's outcome, its mass band and
+/// the class lists fly the same plan.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Crew {
+    /// The laser that follows the plan (an index into the setup's lasers).
+    pub lead: usize,
+    pub environment: crate::player::Environment,
 }
 
 /// Where `rock` is, for the distance drift.
@@ -487,23 +496,31 @@ fn environment_of(rock: &RockInput) -> crate::player::Environment {
 /// The simulated player on `setup`: one laser follows the plan; a crew's
 /// lead follows it while the supports keep their settings (the crew plan);
 /// active modules run out and are switched on again while their uses last.
-fn rate(r: &Rater, setup: &Setup, m: &ModifiedRock) -> crate::player::Rating {
+pub(crate) fn rate(
+    rs: &Ruleset,
+    rock: &Rock,
+    setup: &Setup,
+    m: &ModifiedRock,
+    crew: Crew,
+    shapes: &[Shape],
+    runs: u32,
+) -> crate::player::Rating {
     use crate::player::Plan as PlayerPlan;
-    let beam_off = crate::player::beam_off(r.rs, r.rock, setup);
+    let beam_off = crate::player::beam_off(rs, rock, setup);
     let player_plan = if setup.lasers.len() > 1 {
-        let lead = r.lead.min(setup.lasers.len() - 1);
-        let p = plan(r.rs, m, &beam_off, lead);
+        let lead = crew.lead.min(setup.lasers.len() - 1);
+        let p = plan(rs, m, &beam_off, lead);
         let holds = (0..setup.lasers.len())
             .map(|i| (i != lead).then(|| p.holds[i]))
             .collect();
         PlayerPlan::from_guide(&p.guide).with_holds(holds)
     } else {
-        PlayerPlan::for_rock(m, &beam_off, r.rs)
+        PlayerPlan::for_rock(m, &beam_off, rs)
     }
-    .in_environment(r.environment);
+    .in_environment(crew.environment);
     let config = SimConfig::default();
-    let timeline = Timeline::new(r.rs, r.rock, &timed(setup, config.max_time_s));
-    crate::player::rate(&timeline, r.rs, &player_plan, r.shapes, &config, SIM_RUNS)
+    let timeline = Timeline::new(rs, rock, &timed(setup, config.max_time_s));
+    crate::player::rate(&timeline, rs, &player_plan, shapes, &config, runs)
 }
 
 /// The setup as the player runs its active modules: each switched on at
@@ -543,7 +560,8 @@ impl Eval {
     fn of(r: &Rater, setup: &Setup, sim: bool) -> Self {
         let (ruleset, rock) = (r.rs, r.rock);
         let m = ModifiedRock::new(ruleset, rock, setup);
-        let rating = (sim && m.is_breakable(ruleset)).then(|| rate(r, setup, &m));
+        let rating = (sim && m.is_breakable(ruleset))
+            .then(|| rate(ruleset, rock, setup, &m, r.crew, r.shapes, SIM_RUNS));
         Self {
             margin: m.max_mass(ruleset) / rock.mass,
             power: m.power(),
@@ -1003,7 +1021,7 @@ fn range_advice(
 
 /// The lead's laser index: the loadout's pick, else the first laser you
 /// work yourself, else the first.
-fn lead_of(loadout: &LoadoutInput) -> usize {
+pub(crate) fn lead_of(loadout: &LoadoutInput) -> usize {
     loadout
         .lead
         .map(|i| i as usize)
@@ -1069,6 +1087,10 @@ pub fn mass_band(
         gadgets,
         activations: vec![],
     };
+    let crew = Crew {
+        lead: lead_of(&loadout.firing()),
+        environment: environment_of(rock),
+    };
     let max_mass = ModifiedRock::new(rs, &scanned, &setup).max_mass(rs);
     let reach = heaviest.unwrap_or(scanned.mass * 2.0).max(scanned.mass);
     // A round axis end, on the ticks' step.
@@ -1090,6 +1112,7 @@ pub fn mass_band(
             rs,
             &rock_of(catalog, &at)?,
             &setup,
+            crew,
             crate::generate::GRADE_RUNS,
         );
         match segments.last_mut() {
@@ -1133,8 +1156,10 @@ pub fn solve(
         rs,
         rock: &rock,
         shapes: &catalog.rock_shapes,
-        lead: lead_of(loadout),
-        environment,
+        crew: Crew {
+            lead: lead_of(loadout),
+            environment,
+        },
     };
 
     let gadget_only = ModifiedRock::new(rs, &rock, &on(vec![], gadgets.clone()));
@@ -1363,8 +1388,10 @@ pub fn compare(
                 rs,
                 rock: &rock,
                 shapes: &catalog.rock_shapes,
-                lead: lead_of(l),
-                environment,
+                crew: Crew {
+                    lead: lead_of(l),
+                    environment,
+                },
             };
             (!lasers.is_empty()).then(|| {
                 Eval::of(

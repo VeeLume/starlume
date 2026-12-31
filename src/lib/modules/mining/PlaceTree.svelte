@@ -5,27 +5,32 @@
   // point with its rest stop; the fields, which stand for many places at
   // once, beside them. With a loadout every place carries the ship's score
   // there. A planet without ship rocks of its own is a plain parent. A
-  // search (a place, a rest stop or the game's code, PYR3 L3) shows the
+  // search (`q`: a place, a rest stop or the game's code, PYR3 L3) shows the
   // matches with their parents, opened.
   import { untrack } from "svelte";
-  import { SearchField, pageSearch, createExpansion } from "@veelume/ui";
+  import { createExpansion } from "@veelume/ui";
   import type { PlaceNodeView, PlaceSystemView } from "$lib/bindings";
   import Chevron from "$lib/components/Chevron.svelte";
+  import PlacePicture from "./PlacePicture.svelte";
+  import type { Picture } from "./places";
 
   let {
     systems,
+    q,
     selected,
     score = () => null,
+    picture,
     onselect,
   }: {
     systems: PlaceSystemView[];
+    q: string;
     selected: string;
     /** The ship's good share at a place (0-100), when known. */
     score?: (node: PlaceNodeView) => number | null;
+    picture: (node: PlaceNodeView) => Picture;
     onselect: (node: PlaceNodeView) => void;
   } = $props();
 
-  let q = $state("");
   const open = createExpansion("many");
 
   const query = $derived(q.trim().toLowerCase());
@@ -83,17 +88,18 @@
       <span class="car"></span>
     {/if}
     <button class="pl" class:on={n.id === selected} class:parent={!n.areas.length} onclick={() => click(n)}>
+      {#if n.kind === "body" || n.kind === "field"}<PlacePicture picture={picture(n)} size={20} />{/if}
       {#if n.kind === "lpoint"}
-        <span class="nm"><span class="lp">{short(n.name)}</span>{#if n.restStop}<small>{stop(n.restStop)}</small>{/if}</span>
+        <span class="nm"><span>{short(n.name)}</span>{#if n.restStop}<small>{stop(n.restStop)}</small>{/if}</span>
       {:else}
-        <span class="nm">{n.name}</span>
+        <span class="nm"><span>{n.name}</span></span>
       {/if}
       {#if s !== null}
-        <span class="sc" class:w={s < 65} class:b={s < 40}>{s}</span>
+        <span class="sc">{s}%</span>
       {:else if n.kind === "field" && n.count > 0}
         <span class="c">{n.count}</span>
       {:else if n.children.length && !expanded}
-        <span class="c">{n.children.length}</span>
+        <span class="c" data-tip="Places around it">{n.children.length}</span>
       {/if}
     </button>
   </div>
@@ -107,7 +113,6 @@
   {/if}
 {/snippet}
 
-<SearchField {@attach pageSearch} placeholder="Place, rest stop or PYR3 L3" label="Find a place" value={q} onsearch={(v) => (q = v)} />
 <div class="tree">
   {#each shown as s (s.name)}
     <div class="grp">{s.name}</div>
@@ -151,9 +156,10 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
-    padding: 5px 8px;
+    min-height: 34px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 6px;
     background: none;
@@ -164,21 +170,21 @@
     cursor: pointer;
   }
   .kid .pl {
-    font-size: 0.85rem;
-    padding-block: 4px;
+    min-height: 30px;
     color: var(--text-dim);
   }
   .pl:hover {
-    background: color-mix(in srgb, var(--text) 4%, transparent);
+    background: var(--secondary);
   }
   .pl.parent {
     color: var(--text-dim);
   }
   .pl.on {
-    background: var(--accent-fill);
+    background: var(--accent);
     color: var(--text-strong);
   }
   .nm {
+    flex: 1;
     display: flex;
     align-items: baseline;
     gap: 8px;
@@ -187,11 +193,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .lp {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+  .nm span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nm small {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -200,19 +207,14 @@
   }
   .c,
   .sc {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--text-faint);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
   }
   .sc {
-    font-weight: var(--weight-semibold);
-    color: var(--success-text);
-  }
-  .sc.w {
-    color: var(--warning-text);
-  }
-  .sc.b {
-    color: var(--destructive-text);
+    flex: none;
+    width: 34px;
+    text-align: right;
   }
   .kids {
     margin-left: 14px;
