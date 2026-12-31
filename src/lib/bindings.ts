@@ -78,6 +78,53 @@ async overlayGlassState() : Promise<GlassLight[]> {
     return await TAURI_INVOKE("overlay_glass_state");
 },
 /**
+ * The ship as it is now (catch-up for the overlay page).
+ */
+async overlayShip() : Promise<string | null> {
+    return await TAURI_INVOKE("overlay_ship");
+},
+/**
+ * The pictures there are.
+ */
+async overlayPictures() : Promise<OverlayPicture[]> {
+    return await TAURI_INVOKE("overlay_pictures");
+},
+/**
+ * Take a picture of the game now, for a ship or (`None`) for all without
+ * their own. It replaces the one before.
+ */
+async overlayPictureTake(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_take", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Use a screenshot file likewise. A copy is kept; the file stays as it is.
+ */
+async overlayPictureUse(ship: string | null, path: string) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_use", { ship, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Take a picture away again: the ship then has that of every ship, and those
+ * the example.
+ */
+async overlayPictureRemove(ship: string | null) : Promise<Result<OverlayPicture[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("overlay_picture_remove", { ship }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The plate as it is now (catch-up for the overlay page).
  */
 async overlayNavState() : Promise<OverlayNavView | null> {
@@ -2367,6 +2414,12 @@ overlay_dark: boolean;
  * piece (`overlay::SPOTS`). Default: none moved.
  */
 overlay_places: Partial<{ [key in string]: OverlayPlace }>; 
+/**
+ * The same for single ships, by class (`DRAK_Golem`): a piece named here
+ * stands so in that ship, the others as in `overlay_places`
+ * ([`Self::places_in`]). Default: none.
+ */
+overlay_ships: Partial<{ [key in string]: Partial<{ [key in string]: OverlayPlace }> }>; 
 /**
  * The flight warnings over the game that are on: `"pull"`, `"brake"`,
  * `"down"`. `None` until the player picks: then they go with the
@@ -5174,6 +5227,26 @@ hidden: string[] }
  * The chips that are up.
  */
 export type OverlayNeedsView = { thirst: NeedView | null; hunger: NeedView | null }
+/**
+ * A picture of the game the player gave the Overlay page.
+ */
+export type OverlayPicture = { 
+/**
+ * The ship's class; `None`: for every ship without its own.
+ */
+ship: string | null; 
+/**
+ * Local path, for `convertFileSrc`.
+ */
+path: string; 
+/**
+ * Its size in px: the shape of the player's screen.
+ */
+width: number; height: number; 
+/**
+ * When it was given, Unix ms: tells a new one from the one before.
+ */
+at: number }
 /**
  * Where the player put a piece, and how large it is.
  */

@@ -63,10 +63,17 @@ export function at(id: SpotId, places: Places): { x: number; y: number } {
   return own ? { x: own[0], y: own[1] } : { x: SPOTS[id].x, y: SPOTS[id].y };
 }
 
-/** Where a piece is after it was dragged so far, and stays on the screen. */
-export function dragged(id: SpotId, places: Places, dx: number, dy: number): [number, number] {
-  const from = spotOf(id, places, REF);
-  const at = { ...places?.[id], at: [from.left + dx, from.top + dy] as [number, number], size: places?.[id]?.size ?? "normal" };
-  const to = spotOf(id, { ...places, [id]: at }, REF);
-  return [Math.round(to.left), Math.round(to.top)];
+/** A screen of this shape, as high as the reference one: a wide one reaches out
+ *  on both sides alike. */
+export const refScreen = (size: { w: number; h: number }) => ({ w: (REF.h * size.w) / size.h, h: REF.h });
+
+/** Where a piece is after it was dragged so far on a screen of this shape,
+ *  px of the reference screen, and stays on it. */
+export function dragged(id: SpotId, places: Places, dx: number, dy: number, size = REF): [number, number] {
+  const screen = refScreen(size);
+  const out = (screen.w - REF.w) / 2;
+  const from = spotOf(id, places, screen);
+  const at = { ...places?.[id], at: [from.left + dx - out, from.top + dy] as [number, number], size: places?.[id]?.size ?? "normal" };
+  const to = spotOf(id, { ...places, [id]: at }, screen);
+  return [Math.round(to.left - out), Math.round(to.top)];
 }

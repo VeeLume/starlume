@@ -30,4 +30,14 @@ describe("where a piece of the overlay stands", () => {
     expect(dragged("warnings", {}, 0, 100)).toEqual([1280, 336]);
     expect(dragged("warnings", {}, -5000, 0)).toEqual([294, 236]);
   });
+
+  it("reaches the outer monitors of a wide screen", () => {
+    const three = { w: 5760, h: 1080 };
+    // As high as 1440 it is 7680 wide: 2560 more on each side.
+    expect(dragged("rock", {}, -100, 50, three)).toEqual([2060, 520]);
+    expect(dragged("rock", {}, -9000, 0, three)).toEqual([-2546, 470]);
+    expect(dragged("rock", {}, 9000, 0, three)).toEqual([4766, 470]);
+    // Seen there where it was dragged to.
+    expect(spotOf("rock", { rock: at(-2546, 470) }, three).left).toBeCloseTo(14 * 0.75);
+  });
 });

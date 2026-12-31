@@ -56,6 +56,7 @@ mod overlay_nav;
 mod overlay_needs;
 mod overlay_record;
 mod overlay_screen;
+mod overlay_setup;
 mod overlay_stops;
 mod patchnotes;
 mod performance;

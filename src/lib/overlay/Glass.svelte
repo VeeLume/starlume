@@ -96,6 +96,12 @@
     touch-action: none;
     user-select: none;
   }
+  /* On a picture of a wide screen a piece is only a few px high. */
+  .drag::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
   .picked {
     outline: 2px solid var(--primary);
     outline-offset: 5px;

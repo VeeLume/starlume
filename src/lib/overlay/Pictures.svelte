@@ -1,28 +1,39 @@
 <script lang="ts">
-  // The middle of the Overlay page: an example screen of the game with what is
-  // up at such a moment, where a piece is dragged to its place, and below it
-  // the picked piece as large as it is in the game.
-  import type { AppSettings } from "$lib/bindings";
+  // The middle of the Overlay page: a screen of the game, the player's own or
+  // an example, with what is up at such a moment, where a piece is dragged to
+  // its place, and below it the picked piece as large as it is in the game,
+  // where it is dragged the last bit.
+  import { convertFileSrc } from "@tauri-apps/api/core";
+  import type { AppSettings, OverlayPicture } from "$lib/bindings";
   import { darkOf, lightMeter } from "./light";
   import Overlay from "./Overlay.svelte";
   import { isOn, type PieceId, spotFor } from "./pieces";
   import { example } from "./shown";
-  import { dragged, REF, type SpotId, spotOf, SPOTS } from "./spots";
+  import { dragged, type Places, REF, refScreen, type SpotId, spotOf, SPOTS } from "./spots";
 
   let {
     piece,
     settings,
+    saved,
+    picture,
     onpick,
     onplace,
   }: {
     piece: PieceId;
     settings: AppSettings;
+    /** Where the pieces stand in the picked ship. */
+    saved: Places;
+    /** Null: the example. */
+    picture: OverlayPicture | null;
     onpick: (id: SpotId) => void;
     /** Its new place, px of the reference screen. */
     onplace: (id: SpotId, at: [number, number]) => Promise<void>;
   } = $props();
 
-  const IMAGE = "/overlay/mining-example.jpg";
+  const src = $derived(picture ? `${convertFileSrc(picture.path)}?v=${picture.at}` : "/overlay/mining-example.jpg");
+  const alt = $derived(picture ? "Your game" : "A mining cockpit in the game");
+  /** The player's screen. */
+  const size = $derived(picture ? { w: picture.width, h: picture.height } : REF);
   const spot = $derived(spotFor(piece));
   const shown = $derived(example(piece, settings));
   const on = $derived(isOn(piece, settings));
@@ -34,9 +45,8 @@
   // Dragged or moved by key, before it is saved.
   let moving = $state<{ id: SpotId; at: [number, number] } | null>(null);
   const places = $derived.by(() => {
-    if (!moving) return settings.overlay_places;
-    const size = settings.overlay_places[moving.id]?.size ?? "normal";
-    return { ...settings.overlay_places, [moving.id]: { at: moving.at, size } };
+    if (!moving) return saved;
+    return { ...saved, [moving.id]: { at: moving.at, size: saved[moving.id]?.size ?? "normal" } };
   });
   async function save() {
     const m = moving;
@@ -45,20 +55,27 @@
     if (moving === m) moving = null;
   }
 
-  function ondown(id: SpotId, e: PointerEvent) {
+  /** On the whole screen, or on the cut-out, which then stands still. */
+  function ondown(id: SpotId, e: PointerEvent, high: number, still = false) {
     if (e.button !== 0) return;
     onpick(id);
-    const [x, y, from] = [e.clientX, e.clientY, places];
-    const k = REF.w / width;
+    if (still) held = cut;
+    const [x, y, from, of] = [e.clientX, e.clientY, places, size];
+    const k = REF.h / high;
     const move = (v: PointerEvent) => {
-      moving = { id, at: dragged(id, from, (v.clientX - x) * k, (v.clientY - y) * k) };
+      moving = { id, at: dragged(id, from, (v.clientX - x) * k, (v.clientY - y) * k, of) };
     };
+    // The browser would drag the picture or marked text, and end ours.
+    const never = (v: Event) => v.preventDefault();
     const up = () => {
+      window.removeEventListener("dragstart", never);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      held = null;
       void save();
     };
+    window.addEventListener("dragstart", never);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -66,7 +83,7 @@
   let settle: ReturnType<typeof setTimeout> | undefined;
   function onnudge(id: SpotId, dx: number, dy: number) {
     onpick(id);
-    moving = { id, at: dragged(id, places, dx, dy) };
+    moving = { id, at: dragged(id, places, dx, dy, size) };
     clearTimeout(settle);
     settle = setTimeout(() => void save(), 400);
   }
@@ -83,7 +100,7 @@
   const dark = $derived.by(() => {
     if (!meter || !settings.overlay_dark) return {};
     const of = (id: SpotId) => {
-      const b = box(id, REF);
+      const b = box(id, refScreen(size));
       return darkOf(meter!(b.x, b.y, b.w, b.h));
     };
     return Object.fromEntries((Object.keys(SPOTS) as SpotId[]).map((id) => [id, of(id)]));
@@ -91,8 +108,10 @@
 
   // The cut-out: a screen pixel of the game is one of this screen, and it stays
   // inside the picture however close to an edge the piece stands.
-  const full = $derived({ w: REF.w / ratio, h: REF.h / ratio });
+  const full = $derived({ w: size.w / ratio, h: size.h / ratio });
+  let held = $state<{ x: number; y: number } | null>(null);
   const cut = $derived.by(() => {
+    if (held) return held;
     const b = box(spot, full);
     const keep = (at: number, size: number, win: number, all: number) => Math.round(Math.max(0, Math.min(at - (win - size) / 2, all - win)));
     return { x: keep(b.x, b.w, real.w, full.w), y: keep(b.y, b.h, real.h, full.h) };
@@ -102,18 +121,19 @@
 <svelte:window bind:devicePixelRatio={ratio} />
 
 <div class="middle">
-  <div class="game" bind:clientWidth={width}>
-    <img src={IMAGE} alt="A mining cockpit in the game" onload={(e) => (meter = lightMeter(e.currentTarget as HTMLImageElement))} />
+  <div class="game" style:--shape={size.w / size.h} bind:clientWidth={width}>
+    <img {src} {alt} crossorigin="anonymous" onload={(e) => (meter = lightMeter(e.currentTarget as HTMLImageElement))} />
     {#if width}
-      <Overlay {shown} {settings} {places} screen={{ w: width, h: (width * 9) / 16 }} {dark} picked={spot} {ondown} {onnudge} />
+      {@const high = (width * size.h) / size.w}
+      <Overlay {shown} {settings} {places} screen={{ w: width, h: high }} {dark} picked={spot} ondown={(id, e) => ondown(id, e, high)} {onnudge} />
     {/if}
     {#if !on}<span class="off">Not over the game</span>{/if}
   </div>
-  <p>As large as in the game at 2560 × 1440</p>
+  <p>As large as in the game at {size.w} × {size.h}</p>
   <div class="real" bind:clientWidth={real.w} bind:clientHeight={real.h}>
-    <div class="cut" style:width="{full.w}px" style:height="{full.h}px" style:left="{-cut.x}px" style:top="{-cut.y}px">
-      <img src={IMAGE} alt="" />
-      <Overlay {shown} {settings} {places} screen={full} {dark} only={spot} />
+    <div class="cut" class:glide={!moving} style:width="{full.w}px" style:height="{full.h}px" style:left="{-cut.x}px" style:top="{-cut.y}px">
+      <img {src} alt="" />
+      <Overlay {shown} {settings} {places} screen={full} {dark} only={spot} ondown={(id, e) => ondown(id, e, full.h, true)} />
     </div>
     {#if !on}<span class="off">Not over the game</span>{/if}
   </div>
@@ -124,9 +144,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    flex: 1;
     min-width: 0;
     min-height: 0;
-    padding-top: 8px;
   }
   .game,
   .real {
@@ -137,7 +157,9 @@
   }
   .game {
     flex: none;
-    aspect-ratio: 16 / 9;
+    align-self: center;
+    width: min(100%, 62cqh * var(--shape));
+    aspect-ratio: var(--shape);
   }
   .real {
     flex: 1;
@@ -145,7 +167,14 @@
   }
   .cut {
     position: absolute;
-    pointer-events: none;
+  }
+  .cut.glide {
+    transition: left 0.15s, top 0.15s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cut.glide {
+      transition: none;
+    }
   }
   img {
     position: absolute;

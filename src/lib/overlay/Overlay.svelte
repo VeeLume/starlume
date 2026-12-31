@@ -13,13 +13,13 @@
   import NeedsStrip from "./NeedsStrip.svelte";
   import { isOn, shows } from "./pieces";
   import type { Shown } from "./shown";
-  import { type SpotId, spotOf, SPOTS } from "./spots";
+  import { type Places, type SpotId, spotOf, SPOTS } from "./spots";
   import StopsPlate from "./StopsPlate.svelte";
 
   let {
     shown,
     settings,
-    places = settings.overlay_places,
+    places,
     screen,
     dark,
     only = null,
@@ -30,8 +30,9 @@
   }: {
     shown: Shown;
     settings: AppSettings;
-    /** While one is dragged they are ahead of the settings. */
-    places?: AppSettings["overlay_places"];
+    /** Those of the ship (setups.ts); while one is dragged they are ahead of
+     *  the settings. */
+    places: Places;
     screen: { w: number; h: number };
     /** How bright the game is behind each, 0 to 1. */
     dark: Partial<Record<SpotId, number>>;

@@ -4,20 +4,25 @@
   // switch; the game with the pieces at their places, which are dragged there;
   // and what the picked one shows, says, needs, and how large it is. All of it
   // is AppSettings (overlay_*), which the overlay window follows at once
-  // (settings:changed). The window itself is the /hud route.
+  // (settings:changed), but for the pictures it is arranged on
+  // (overlay_setup.rs). The window itself is the /hud route.
   import { onMount } from "svelte";
   import { Button, Segmented, Select, Switch } from "@veelume/ui";
   import { Slider } from "@veelume/ui/lab";
   import { ArrowDown, ArrowUp, CircleStop, Navigation, Pickaxe, Rocket, TriangleAlert, Utensils, Zap } from "lucide-svelte";
-  import { commands, type OverlayDebugMode, type OverlaySize } from "$lib/bindings";
+  import { commands, type OverlayDebugMode, type OverlayPlace, type OverlaySize } from "$lib/bindings";
   import PageBar from "$lib/components/PageBar.svelte";
   import { checkedNote, type Seat } from "$lib/modules/mining/checked";
   import Pictures from "$lib/overlay/Pictures.svelte";
   import { GROUPS, isOn, isWarning, type PieceId, show, shows, spotFor, turn } from "$lib/overlay/pieces";
+  import SetupBar from "$lib/overlay/SetupBar.svelte";
+  import { isOwn, ownSetups, pictureOf, placesIn, put, type SetupId, setupOptions, shipName } from "$lib/overlay/setups";
   import { SIZES, type SpotId } from "$lib/overlay/spots";
+  import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { loadMiningState, miningStore } from "$lib/state/mining.svelte";
-  import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
+  import { followOverlayReads, loadPictures, overlayPictures, overlayTabStore } from "$lib/state/overlay.svelte";
   import { applySettings, loadSettings, settingsStore } from "$lib/state/settings.svelte";
+  import { loadShips, shipsStore } from "$lib/state/ships.svelte";
   import { telemetryStore, watchTelemetry } from "$lib/state/telemetry.svelte";
 
   const ICONS = {
@@ -55,7 +60,6 @@
   let picked = $state<PieceId>("course");
   const piece = $derived(GROUPS.flatMap((g) => g.pieces).find((p) => p.id === picked)!);
   const spot = $derived(spotFor(picked));
-  const place = $derived(settings?.overlay_places[spot]);
   const mining = $derived(picked === "rock" || picked === "laser");
   const telemetry = $derived(!!settings?.telemetry_enabled);
 
@@ -63,6 +67,9 @@
   let exe = $state("");
   onMount(() => {
     void loadMiningState();
+    void loadPictures();
+    // The ships' names; without the game's data they go by their class.
+    void ensureChannel().then((c) => (c && !shipsStore.ships ? loadShips(c) : undefined));
     void loadSettings().then(() => (exe = settingsStore.current?.overlay_debug.exe ?? ""));
     const reads = followOverlayReads();
     return () => void reads.then((stop) => stop());
@@ -73,12 +80,10 @@
     const err = await applySettings(patch);
     if (err) error = err.message;
   }
-  /** `null` for its own place. */
-  function put(id: SpotId, at: [number, number] | null, size: OverlaySize) {
-    const { [id]: _, ...rest } = settings?.overlay_places ?? {};
-    return apply({ overlay_places: at || size !== "normal" ? { ...rest, [id]: { at, size } } : rest });
+  /** `null`: put back, to where it is in every ship or stood first. */
+  async function place(id: SpotId, to: OverlayPlace | null) {
+    if (settings) await apply(put(settings, ship, id, to));
   }
-  const sizeOf = (id: SpotId): OverlaySize => settings?.overlay_places[id]?.size ?? "normal";
   /** A piece of the picture; the warnings' sign is the picked one's. */
   function pickSpot(id: SpotId) {
     if (id !== "warnings") picked = id;
@@ -117,6 +122,17 @@
     return vehicle ? { kind: "ship", ship: vehicle.class_name } : { kind: "none" };
   });
   const checked = $derived(checkedNote(seat));
+
+  // Which ship is arranged: the one you sit in when it has its own places, as
+  // those are the ones over the game then, until you pick.
+  const inShip = $derived(seat.kind === "ship" ? seat.ship : null);
+  const withOwn = $derived(settings ? ownSetups(settings, overlayPictures.all) : []);
+  let asked = $state<SetupId | undefined>(undefined);
+  const ship = $derived(asked !== undefined ? asked : inShip && withOwn.includes(inShip) ? inShip : null);
+  const setups = $derived(setupOptions(shipsStore.ships, inShip, withOwn, ship));
+  const places = $derived(settings ? placesIn(settings, ship) : {});
+  const at = $derived(places[spot]);
+  const own = $derived(!!settings && isOwn(settings, ship, spot));
 </script>
 
 {#snippet toggle(label: string, on: boolean, set: (on: boolean) => void, hint = "")}
@@ -170,7 +186,18 @@
         {/each}
       </nav>
 
-      <Pictures piece={picked} {settings} onpick={pickSpot} onplace={(id, at) => put(id, at, sizeOf(id))} />
+      <div class="middle">
+        <SetupBar {ship} options={setups} onpick={(s) => ((asked = s), (error = ""))} onerror={(m) => (error = m)} />
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <Pictures
+          piece={picked}
+          {settings}
+          saved={places}
+          picture={pictureOf(overlayPictures.all, ship)}
+          onpick={pickSpot}
+          onplace={(id, at) => place(id, { at, size: places[id]?.size ?? "normal" })}
+        />
+      </div>
 
       <aside aria-label={piece.name}>
         {#if piece.facts.length}
@@ -199,7 +226,7 @@
 
         <section>
           <h3>Size</h3>
-          <Segmented label="Size" options={SIZES} value={sizeOf(spot)} onchange={(v) => void put(spot, place?.at ?? null, v as OverlaySize)} />
+          <Segmented label="Size" options={SIZES} value={at?.size ?? "normal"} onchange={(v) => void place(spot, { at: at?.at ?? null, size: v as OverlaySize })} />
         </section>
 
         <section>
@@ -207,8 +234,25 @@
           <div class="box">
             <div class="row place">
               <small>{isWarning(picked) ? "All warnings share one place and size. " : ""}Drag it in the picture, or click it and use the arrow keys.</small>
-              <Button variant="secondary" disabled={!place?.at} onclick={() => void put(spot, null, sizeOf(spot))}>Put it back</Button>
+              {#if ship === null}
+                <Button variant="secondary" disabled={!at?.at} onclick={() => void place(spot, { at: null, size: at?.size ?? "normal" })}>Put it back</Button>
+              {/if}
             </div>
+            {#if ship !== null}
+              <div class="row">
+                <span>
+                  <b>{own ? "Its own in this ship" : "As in every ship"}</b>
+                  <small>{own ? `Place and size, in the ${shipName(ship, shipsStore.ships)}` : "Until you move it or change its size here"}</small>
+                </span>
+                {#if own}<Button variant="secondary" onclick={() => void place(spot, null)}>As in every ship</Button>{/if}
+              </div>
+              {#if !telemetry}
+                <div class="row">
+                  <span><b>The game's telemetry</b><small class="lacks">Without it, the overlay can't tell which ship you are in</small></span>
+                  <Button variant="secondary" onclick={() => void apply({ telemetry_enabled: true })}>Turn on</Button>
+                </div>
+              {/if}
+            {/if}
           </div>
         </section>
 
@@ -282,7 +326,6 @@
             </div>
           </section>
         {/if}
-        {#if error}<p class="error">{error}</p>{/if}
       </aside>
     </div>
   </div>
@@ -317,6 +360,15 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
+  }
+  .middle {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    padding-top: 8px;
   }
   h3 {
     margin: 0;
@@ -423,7 +475,16 @@
     font-size: 0.8125rem;
     color: var(--text-dim);
   }
+  /* Over the picture: nothing moves for it. */
   p.error {
+    position: absolute;
+    z-index: 1;
+    top: 56px;
+    left: 8px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
     color: var(--destructive-text);
   }
   /* A narrower window: the settings stand under the pictures, and it scrolls. */

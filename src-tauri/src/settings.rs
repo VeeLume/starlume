@@ -161,7 +161,11 @@ pub struct AppSettings {
     pub overlay_dark: bool,
     /// Where the player put a piece of the overlay and how large it is, by
     /// piece (`overlay::SPOTS`). Default: none moved.
-    pub overlay_places: std::collections::BTreeMap<String, crate::overlay::OverlayPlace>,
+    pub overlay_places: crate::overlay::OverlayPlaces,
+    /// The same for single ships, by class (`DRAK_Golem`): a piece named here
+    /// stands so in that ship, the others as in `overlay_places`
+    /// ([`Self::places_in`]). Default: none.
+    pub overlay_ships: std::collections::BTreeMap<String, crate::overlay::OverlayPlaces>,
     /// The flight warnings over the game that are on: `"pull"`, `"brake"`,
     /// `"down"`. `None` until the player picks: then they go with the
     /// navigation layer, whose plate had them ([`Self::flight_warning`]).
@@ -296,6 +300,7 @@ impl Default for AppSettings {
             overlay_keep_beside: true,
             overlay_dark: true,
             overlay_places: Default::default(),
+            overlay_ships: Default::default(),
             overlay_warnings: None,
             overlay_hidden: Vec::new(),
             overlay_mining: crate::overlay_mining::OverlayMiningSettings::default(),
@@ -422,6 +427,16 @@ impl AppSettings {
     /// Whether a layer of the overlay is on.
     pub(crate) fn overlay_layer(&self, id: &str) -> bool {
         self.overlay_enabled && self.overlay_layers.iter().any(|l| l == id)
+    }
+
+    /// Where the overlay's pieces stand in a ship (its class; `None`: in every
+    /// ship without its own places, and on foot).
+    pub(crate) fn places_in(&self, ship: Option<&str>) -> crate::overlay::OverlayPlaces {
+        let mut places = self.overlay_places.clone();
+        if let Some(own) = ship.and_then(|class| self.overlay_ships.get(class)) {
+            places.extend(own.iter().map(|(id, p)| (id.clone(), p.clone())));
+        }
+        places
     }
 
     /// Whether a flight warning shows over the game. Until the player picks

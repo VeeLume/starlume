@@ -13,6 +13,7 @@
   import { type LivePlateData, liveParts, rockOf, waitOf } from "$lib/modules/mining/plates";
   import { darkOf } from "$lib/overlay/light";
   import Overlay from "$lib/overlay/Overlay.svelte";
+  import { placesIn } from "$lib/overlay/setups";
   import type { Shown } from "$lib/overlay/shown";
   import { REF, type SpotId } from "$lib/overlay/spots";
   import {
@@ -22,6 +23,7 @@
     followNav,
     followNeeds,
     followPull,
+    followShip,
     followStops,
     overlayStore,
   } from "$lib/state/overlay.svelte";
@@ -30,7 +32,7 @@
   onMount(() => {
     document.documentElement.classList.add("overlay-window");
     void loadSettings();
-    const follows = [followMining, followNav, followNeeds, followAir, followStops, followPull, followLight, followSettings].map((f) => f());
+    const follows = [followMining, followNav, followNeeds, followAir, followStops, followPull, followLight, followShip, followSettings].map((f) => f());
     return () => follows.forEach((f) => void f.then((stop) => stop()));
   });
 
@@ -110,7 +112,7 @@
 
 {#if settings}
   <div class="hud">
-    <Overlay {shown} {settings} screen={{ w: width, h: height }} {dark} {onbox} />
+    <Overlay {shown} {settings} places={placesIn(settings, overlayStore.ship)} screen={{ w: width, h: height }} {dark} {onbox} />
   </div>
 {/if}
 

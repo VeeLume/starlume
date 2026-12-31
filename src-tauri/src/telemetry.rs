@@ -130,6 +130,7 @@ pub(crate) fn sync(app: &AppHandle) {
     // so a session only telemetry fed is over.
     let status = LIVE.lock().unwrap().status;
     crate::nav::on_stream_ended();
+    crate::overlay_setup::follow_seat(app);
     crate::session::on_telemetry_status(app, status);
     emit(app);
 }
@@ -219,6 +220,7 @@ async fn run(app: AppHandle, generation: u64) {
                     with_live(generation, |live| {
                         live.reducer.as_mut().map(Reducer::disconnected)
                     });
+                    crate::overlay_setup::follow_seat(&app);
                     let status = if game_running().await {
                         TelemetryStatus::NoStream
                     } else {
@@ -284,6 +286,7 @@ async fn read(app: &AppHandle, generation: u64, mut stream: TelemetryStream) {
                     // A seat or landing change is none to the session, but
                     // Discord shows it.
                     crate::presence::nudge(app);
+                    crate::overlay_setup::follow_seat(app);
                 }
                 throttle.offer(change, Instant::now())
             }

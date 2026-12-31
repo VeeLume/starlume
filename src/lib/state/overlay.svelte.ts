@@ -14,6 +14,7 @@ import {
   type OverlayMiningView,
   type OverlayNavView,
   type OverlayNeedsView,
+  type OverlayPicture,
   type PullUpView,
   type Stops,
 } from "$lib/bindings";
@@ -28,6 +29,7 @@ let _needs = $state.raw<OverlayNeedsView | null>(null);
 let _air = $state.raw<NoAirView | null>(null);
 let _stops = $state.raw<Stops | null>(null);
 let _pull = $state.raw<PullUpView | null>(null);
+let _ship = $state<string | null>(null);
 let _light = $state.raw<Record<string, number>>({});
 
 export const overlayStore = {
@@ -67,6 +69,10 @@ export const overlayStore = {
   get pull() {
     return _pull;
   },
+  /** The class of the ship you sit in, whose places hold; `null`: none. */
+  get ship() {
+    return _ship;
+  },
   /** How bright the game is behind each piece (overlay_glass.rs), 0 to 1. */
   get light() {
     return _light;
@@ -82,6 +88,33 @@ export const overlayTabStore = {
     return _status;
   },
 };
+
+// The player's own pictures of the game, on which the Overlay page arranges the
+// pieces (overlay_setup.rs keeps the files).
+let _pictures = $state.raw<OverlayPicture[]>([]);
+
+export const overlayPictures = {
+  get all() {
+    return _pictures;
+  },
+};
+
+export async function loadPictures(): Promise<void> {
+  _pictures = await commands.overlayPictures();
+}
+
+type Changed = Awaited<ReturnType<typeof commands.overlayPictureTake>>;
+/** What went wrong, or "". */
+function changed(result: Changed): string {
+  if (result.status === "error") return result.error.message;
+  _pictures = result.data;
+  return "";
+}
+/** Take a picture of the game now, for a ship or (`null`) every ship. */
+export const takePicture = async (ship: string | null) => changed(await commands.overlayPictureTake(ship));
+/** Use a screenshot file likewise. */
+export const usePicture = async (ship: string | null, path: string) => changed(await commands.overlayPictureUse(ship, path));
+export const removePicture = async (ship: string | null) => changed(await commands.overlayPictureRemove(ship));
 
 /** Load the layer's rocks and reading counts (cache-first: rule 2). */
 export async function loadOverlayStatus(): Promise<void> {
@@ -170,6 +203,15 @@ export async function followPull(): Promise<UnlistenFn> {
     _pull = e.payload;
   });
   _pull = await commands.pullUpState();
+  return stop;
+}
+
+/** Catch up and follow the ship you sit in. */
+export async function followShip(): Promise<UnlistenFn> {
+  const stop = await listen<string | null>("overlay:ship", (e) => {
+    _ship = e.payload;
+  });
+  _ship = await commands.overlayShip();
   return stop;
 }
 

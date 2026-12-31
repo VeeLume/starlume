@@ -25,20 +25,22 @@ export function brightness(pixels: Uint8ClampedArray): number {
 }
 
 /** Small enough to read quickly, large enough for a piece's spot. */
-const SMALL = { w: 640, h: 360 };
+const HIGH = 360;
 
-/** Measures spots (in px of the reference screen) of a picture of the game. */
+/** Measures spots of a picture of the game, in px of it as high as the
+ *  reference screen. */
 export function lightMeter(img: HTMLImageElement): (x: number, y: number, w: number, h: number) => number {
   const canvas = document.createElement("canvas");
-  canvas.width = SMALL.w;
-  canvas.height = SMALL.h;
+  const small = { w: Math.round((HIGH * img.naturalWidth) / img.naturalHeight), h: HIGH };
+  canvas.width = small.w;
+  canvas.height = small.h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return () => 0;
-  ctx.drawImage(img, 0, 0, SMALL.w, SMALL.h);
-  const k = SMALL.w / REF.w;
+  ctx.drawImage(img, 0, 0, small.w, small.h);
+  const k = HIGH / REF.h;
   return (x, y, w, h) => {
     const [l, t] = [Math.max(0, Math.round(x * k)), Math.max(0, Math.round(y * k))];
-    const [r, b] = [Math.min(SMALL.w, Math.round((x + w) * k)), Math.min(SMALL.h, Math.round((y + h) * k))];
+    const [r, b] = [Math.min(small.w, Math.round((x + w) * k)), Math.min(small.h, Math.round((y + h) * k))];
     return r > l && b > t ? brightness(ctx.getImageData(l, t, r - l, b - t).data) : 0;
   };
 }
