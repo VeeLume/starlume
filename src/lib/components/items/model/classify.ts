@@ -1,44 +1,57 @@
-// How the explorer files items: the in-game categories with their sub
-// filters, armour folded into sets, weapons with their kit. Pure functions
-// over the finder's kinds (item type + sub type from the game data).
+// How My Items files things: the kinds of its left column with their parts,
+// armour folded into sets, weapons with their kit. Pure functions over the
+// finder's kinds (item type + sub type from the game data).
 
 import type { ItemKindView } from "$lib/bindings";
 import type { ItemNode, Node } from "./tree";
 
-export const CATEGORIES = [
-  "Weapons",
-  "Armour",
-  "Clothing",
-  "Attachments",
-  "Utility",
-  "Consumables",
-  "Resources",
-  "Ship parts",
-  "Liveries",
-  "Cargo & containers",
-  "Decor & collectibles",
-  "Other",
+/** The kinds, by what they are for. */
+export const KIND_GROUPS = [
+  { name: "For you", kinds: ["Armour", "Weapons", "Attachments", "Clothing", "Food and drink", "Medical and tools"] },
+  {
+    name: "For ships",
+    kinds: [
+      "Shields",
+      "Power plants",
+      "Coolers",
+      "Quantum drives",
+      "Radars",
+      "Ship weapons",
+      "Missiles and mounts",
+      "Mining and salvage",
+      "Other ship parts",
+      "Paints",
+    ],
+  },
+  { name: "The rest", kinds: ["Boxes and racks", "Decor and finds", "Other"] },
 ] as const;
-export type Category = (typeof CATEGORIES)[number];
+export type Kind = (typeof KIND_GROUPS)[number]["kinds"][number];
+export const KINDS: Kind[] = KIND_GROUPS.flatMap((g) => g.kinds as readonly Kind[]);
 
-const SHIP_PART: Record<string, string> = {
-  WeaponGun: "Guns",
-  Missile: "Missiles",
-  Turret: "Mounts",
-  MissileLauncher: "Mounts",
+const SHIP_PART: Record<string, Kind> = {
+  WeaponGun: "Ship weapons",
+  Missile: "Missiles and mounts",
+  Turret: "Missiles and mounts",
+  MissileLauncher: "Missiles and mounts",
+  GroundVehicleMissileLauncher: "Missiles and mounts",
   Shield: "Shields",
   PowerPlant: "Power plants",
   Cooler: "Coolers",
-  QuantumDrive: "Quantum",
-  JumpDrive: "Quantum",
-  Radar: "Radar",
-  LifeSupportGenerator: "Life support",
-  MiningModifier: "Mining",
-  WeaponMining: "Mining",
-  ToolArm: "Mining",
-  FlightController: "Flight",
-  UtilityTurret: "Utility",
+  QuantumDrive: "Quantum drives",
+  JumpDrive: "Quantum drives",
+  Radar: "Radars",
+  MiningModifier: "Mining and salvage",
+  WeaponMining: "Mining and salvage",
+  ToolArm: "Mining and salvage",
+  SalvageHead: "Mining and salvage",
+  SalvageModifier: "Mining and salvage",
+  LifeSupportGenerator: "Other ship parts",
+  FlightController: "Other ship parts",
+  UtilityTurret: "Other ship parts",
 };
+/** The kinds of ship part that have a size and a grade worth saying. */
+export const COMPONENTS: readonly string[] = ["Shields", "Power plants", "Coolers", "Quantum drives", "Radars"];
+export const isShipPart = (kind: string) => (KIND_GROUPS[1].kinds as readonly string[]).includes(kind) && kind !== "Paints";
 
 /** Tools the game files as personal weapons (ParaMed is a "Small" weapon,
  *  like a pistol). */
@@ -47,21 +60,20 @@ const TOOL = /ParaMed|Cambio|Multi-Tool|Tractor Beam|Extinguisher|QuikFlare/;
 /** The game data's sub type, "" when undefined. */
 export const subType = (k: ItemKindView) => (k.sub_type === "UNDEFINED" ? "" : k.sub_type);
 
-export function categoryOf(n: ItemNode): Category {
-  const k = n.item.kind;
+/** The kind by the game data alone, for a part that is not in a place. */
+export function kindOf(k: ItemKindView): Kind {
   const t = k.item_type;
   const s = subType(k);
-  if (n.item.resource) return "Resources";
-  if (t === "WeaponPersonal") return s === "Gadget" || s === "Grenade" || TOOL.test(k.name) ? "Utility" : "Weapons";
+  if (t === "WeaponPersonal") return s === "Gadget" || s === "Grenade" || TOOL.test(k.name) ? "Medical and tools" : "Weapons";
   if (t.startsWith("Char_Armor")) return "Armour";
   if (t.startsWith("Char_Clothing")) return "Clothing";
   if (t === "WeaponAttachment") return "Attachments";
-  if (["MobiGlas", "RemovableChip", "TractorBeam"].includes(t)) return "Utility";
-  if (["FPS_Consumable", "Food", "Drink"].includes(t)) return "Consumables";
-  if (SHIP_PART[t]) return "Ship parts";
-  if (t === "Paints") return "Liveries";
-  if (["Cargo", "Container", "InventoryContainer"].includes(t)) return "Cargo & containers";
-  if (t.startsWith("Flair_") || ["Misc", "Usable", "Char_Flair"].includes(t)) return "Decor & collectibles";
+  if (["MobiGlas", "RemovableChip", "TractorBeam", "FPS_Consumable"].includes(t)) return "Medical and tools";
+  if (t === "Food" || t === "Drink") return "Food and drink";
+  if (SHIP_PART[t]) return SHIP_PART[t];
+  if (t === "Paints") return "Paints";
+  if (["Cargo", "Container", "InventoryContainer"].includes(t)) return "Boxes and racks";
+  if (t.startsWith("Flair_") || ["Misc", "Usable", "Char_Flair"].includes(t)) return "Decor and finds";
   return "Other";
 }
 
@@ -74,52 +86,41 @@ export const ARMOUR_SLOT: Record<string, string> = {
   Char_Armor_Undersuit: "Undersuit",
 };
 
-/** Sub filters per category, in their display order. */
-export const SUBCATEGORIES: Partial<Record<Category, string[]>> = {
+/** The parts of a kind, in their order; a kind without has none. */
+export const PARTS: Partial<Record<Kind, string[]>> = {
+  Armour: ["Light", "Medium", "Heavy", "Flight and other"],
   Weapons: ["Pistols", "SMGs", "Rifles", "Shotguns", "Snipers", "LMGs", "Launchers", "Melee"],
-  Armour: ["Helmet", "Core", "Arms", "Legs", "Backpack", "Undersuit"],
-  Clothing: ["Hats", "Shirts", "Jackets", "Legs", "Feet", "Hands"],
-  Attachments: ["Optics", "Barrel", "Underbarrel", "Magazines", "Utility"],
-  Utility: ["Multi-tools", "Tractor beams", "Medical", "Throwables", "Keycards & drives", "Other"],
-  Consumables: ["Medical", "Food", "Drinks"],
-  Resources: ["Bulk (SCU)", "Pieces"],
-  "Ship parts": [
-    "Guns",
-    "Missiles",
-    "Mounts",
-    "Shields",
-    "Power plants",
-    "Coolers",
-    "Quantum",
-    "Radar",
-    "Life support",
-    "Mining",
-    "Flight",
-    "Utility",
-  ],
+  Attachments: ["Optics", "Barrels", "Underbarrel", "Magazines", "Other"],
+  Clothing: ["Hats", "Shirts", "Jackets", "Trousers", "Shoes", "Gloves"],
+  "Medical and tools": ["Multi-tools", "Tractor beams", "Medical", "Throwables", "Cards and drives", "Other"],
 };
 
 const CLOTHING: Record<string, string> = {
   Char_Clothing_Hat: "Hats",
   Char_Clothing_Torso_0: "Shirts",
   Char_Clothing_Torso_1: "Jackets",
-  Char_Clothing_Legs: "Legs",
-  Char_Clothing_Feet: "Feet",
-  Char_Clothing_Hands: "Hands",
+  Char_Clothing_Legs: "Trousers",
+  Char_Clothing_Feet: "Shoes",
+  Char_Clothing_Hands: "Gloves",
 };
 const ATTACHMENT: Record<string, string> = {
   IronSight: "Optics",
-  Barrel: "Barrel",
+  Barrel: "Barrels",
   BottomAttachment: "Underbarrel",
   Magazine: "Magazines",
 };
 
-export function subcategoryOf(n: ItemNode, cat: Category): string | null {
-  const k = n.item.kind;
+/** Which part of its kind a thing is, "" for a kind without parts. Of armour
+ *  that is its weight; a set has one weight for all its pieces. */
+export function partOf(k: ItemKindView, kind: Kind): string {
   const t = k.item_type;
   const s = subType(k);
   const nm = k.name;
-  switch (cat) {
+  switch (kind) {
+    case "Armour": {
+      const w = weightOf(k);
+      return w === "Other" ? "Flight and other" : w;
+    }
     case "Weapons":
       if (s === "Knife") return "Melee";
       if (s === "Small") return "Pistols";
@@ -129,27 +130,19 @@ export function subcategoryOf(n: ItemNode, cat: Category): string | null {
       if (/LMG/.test(nm)) return "LMGs";
       if (/SMG/.test(nm)) return "SMGs";
       return "Rifles";
-    case "Armour":
-      return ARMOUR_SLOT[t] ?? null;
     case "Clothing":
       return CLOTHING[t] ?? "Jackets";
     case "Attachments":
-      return ATTACHMENT[s] ?? "Utility";
-    case "Utility":
+      return ATTACHMENT[s] ?? "Other";
+    case "Medical and tools":
       if (/Multi-Tool/.test(nm)) return "Multi-tools";
       if (/Tractor/.test(nm) || t === "TractorBeam") return "Tractor beams";
-      if (/ParaMed|Cambio|Medical/.test(nm)) return "Medical";
+      if (t === "FPS_Consumable" || /ParaMed|Cambio|Medical/.test(nm)) return "Medical";
       if (s === "Grenade" || /QuikFlare/.test(nm)) return "Throwables";
-      if (t === "RemovableChip") return "Keycards & drives";
+      if (t === "RemovableChip") return "Cards and drives";
       return "Other";
-    case "Consumables":
-      return t === "FPS_Consumable" ? "Medical" : t === "Food" ? "Food" : "Drinks";
-    case "Resources":
-      return isBulk(n) ? "Bulk (SCU)" : "Pieces";
-    case "Ship parts":
-      return SHIP_PART[t] ?? "Utility";
     default:
-      return null;
+      return "";
   }
 }
 
@@ -161,8 +154,8 @@ export const isBulk = (n: ItemNode) => n.item.kind.item_type === "Cargo";
 export type Weight = "Light" | "Medium" | "Heavy" | "Other";
 
 /** Armour weight class from the game data's sub type. */
-export function weightOf(n: ItemNode): Weight {
-  const s = subType(n.item.kind);
+export function weightOf(k: ItemKindView): Weight {
+  const s = subType(k);
   if (s === "Light" || s === "Medium" || s === "Heavy") return s;
   return s === "LightArmor" ? "Light" : "Other";
 }
@@ -175,7 +168,6 @@ export const setName = (name: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-export const PIECES = ["Helmet", "Core", "Arms", "Legs", "Undersuit", "Backpack"];
 /** What makes a set full when the game data doesn't say. */
 export const FULL_SET = ["Helmet", "Core", "Arms", "Legs"];
 
@@ -215,7 +207,7 @@ export function armourSets(list: ItemNode[]): ArmourSet[] {
       const body = items.filter((n) =>
         ["Char_Armor_Torso", "Char_Armor_Arms", "Char_Armor_Legs"].includes(n.item.kind.item_type),
       );
-      const weights = (body.length ? body : items).map(weightOf);
+      const weights = (body.length ? body : items).map((n) => weightOf(n.item.kind));
       const count = (w: Weight) => weights.filter((x) => x === w).length;
       const weight = [...weights].sort((a, b) => count(b) - count(a))[0];
       const have = new Map<string, number>();
@@ -233,15 +225,10 @@ export function armourSets(list: ItemNode[]): ArmourSet[] {
 
 // ── Weapon kit ──────────────────────────────────────────────────────────────
 
-export type Slot = "OPT" | "BRL" | "UND" | "MAG" | "UTL";
-export const SLOT_NAME: Record<Slot, string> = {
-  OPT: "Optic",
-  BRL: "Barrel",
-  UND: "Underbarrel",
-  MAG: "Magazine",
-  UTL: "Utility",
-};
-const SLOT_OF: Record<string, Slot> = { IronSight: "OPT", Barrel: "BRL", BottomAttachment: "UND", Magazine: "MAG" };
+/** Where on a weapon, as one reads them. */
+export const SLOTS = ["Optic", "Barrel", "Underbarrel", "Utility", "Magazine"] as const;
+export type Slot = (typeof SLOTS)[number];
+const SLOT_OF: Record<string, Slot> = { IronSight: "Optic", Barrel: "Barrel", BottomAttachment: "Underbarrel", Magazine: "Magazine" };
 
 /** `stock`: came with it; `added`: not in its stock loadout; `fitted`: stock
  *  unknown (a looted weapon has no stock loadout of its own). */
@@ -252,7 +239,8 @@ export interface KitPart {
   state: KitState;
 }
 
-/** A weapon's attachments by slot, each marked against its stock loadout. */
+/** A weapon's attachments in the order of `SLOTS`, each marked against its
+ *  stock loadout. */
 export function kitOf(weapon: Node): KitPart[] {
   if (weapon.type !== "item") return [];
   const stock = weapon.item.stock;
@@ -260,7 +248,7 @@ export function kitOf(weapon: Node): KitPart[] {
   return weapon.kids
     .filter((k): k is ItemNode => k.type === "item" && k.item.kind.item_type === "WeaponAttachment")
     .map((part) => {
-      const slot = SLOT_OF[subType(part.item.kind)] ?? "UTL";
+      const slot = SLOT_OF[subType(part.item.kind)] ?? "Utility";
       let state: KitState = "fitted";
       if (pool) {
         const i = pool.indexOf(part.item.kind.guid);
@@ -270,13 +258,14 @@ export function kitOf(weapon: Node): KitPart[] {
         } else state = "added";
       }
       return { part, slot, state };
-    });
+    })
+    .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
 }
 
 /** Kitted: anything added to stock; without stock data, anything beyond a
  *  magazine. */
 export const isKitted = (weapon: Node) =>
-  kitOf(weapon).some((k) => k.state === "added" || (k.state === "fitted" && k.slot !== "MAG"));
+  kitOf(weapon).some((k) => k.state === "added" || (k.state === "fitted" && k.slot !== "Magazine"));
 
 /** "Myers (4x Telescopic)" → "Myers 4x"; other trailing parentheses dropped
  *  (the full name goes in the tooltip). */

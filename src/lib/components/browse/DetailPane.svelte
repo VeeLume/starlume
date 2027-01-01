@@ -3,6 +3,7 @@
     label: string;
     value: string;
     good?: boolean;
+    bad?: boolean;
   }
 </script>
 
@@ -20,6 +21,7 @@
     title,
     sub,
     icon,
+    mark = undefined,
     hue,
     actions,
     top = undefined,
@@ -33,6 +35,8 @@
     title: string | Snippet;
     sub: string | Snippet;
     icon: unknown;
+    /** In place of the icon's tile: what it looks like. */
+    mark?: Snippet;
     hue: string;
     actions?: Snippet;
     /** What is picked of it, under the figures: a piece, a colour, how many. */
@@ -60,7 +64,7 @@
     <div class="back"><Button variant="ghost" onclick={back.press}><ArrowLeft size={15} />{back.label}</Button></div>
   {/if}
   <header>
-    <span class="tile"><Icon size={23} strokeWidth={1.7} /></span>
+    {#if mark}<span class="mark">{@render mark()}</span>{:else}<span class="tile"><Icon size={23} strokeWidth={1.7} /></span>{/if}
     <div>
       <h2>{#if typeof title === "string"}{title}{:else}{@render title()}{/if}</h2>
       <p>{#if typeof sub === "string"}{sub}{:else}{@render sub()}{/if}</p>
@@ -70,7 +74,7 @@
   <div class="scroll" bind:this={box}>
     {#if figures.length}
       <dl class="figures" class:few={figures.length < 4}>
-        {#each figures as f (f.label)}<div><dd class:good={f.good}>{f.value}</dd><dt>{f.label}</dt></div>{/each}
+        {#each figures as f (f.label)}<div><dd class:good={f.good} class:bad={f.bad}>{f.value}</dd><dt>{f.label}</dt></div>{/each}
       </dl>
     {/if}
     {@render top?.()}
@@ -121,6 +125,11 @@
     border-radius: 11px;
     color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
     background: color-mix(in oklab, var(--hue) 18%, var(--background));
+  }
+  .mark {
+    display: grid;
+    place-items: center;
+    height: 46px;
   }
   .scroll {
     flex: 1;
@@ -192,6 +201,9 @@
   }
   .good {
     color: var(--success-text);
+  }
+  .bad {
+    color: var(--destructive-text);
   }
   .pane :global(.link) {
     all: unset;

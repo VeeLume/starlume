@@ -1,36 +1,44 @@
-// A ship's loadout as the community calculators show it: one section per
-// component group, one card per hardpoint (mount › weapon), each line the
-// part fitted now beside what is saved (what a claim restores) and stock.
-// Identical lines and identical hardpoints fold ×N.
+// What is on a ship: its parts, which of them you changed, and what is not as
+// its saved loadout says. Pure.
+//
+// The stash is no full record of a ship: it never holds some kinds of part
+// (flight blades, mining modules, doors), swapped parts stand at other ports
+// than saved, and a docked ship's parts are its own. So the ship is compared as
+// a whole, by part and number, and only in the kinds the stash does report.
 
 import type { ItemKindView, LoadoutSlotView, ShipView } from "$lib/bindings";
 
-export const LOADOUT_SECTIONS = [
-  "Weapons",
-  "Missiles",
-  "Mining",
-  "Utility",
-  "Shields",
-  "Power plants",
-  "Coolers",
-  "Quantum",
-  "Radar",
-  "Life support",
-  "Cargo",
-  "Flight",
-  "Paint",
-  "Other",
-] as const;
-export type LoadoutSection = (typeof LOADOUT_SECTIONS)[number];
+const SECTIONS = {
+  Weapons: "Weapon",
+  Missiles: "Missile",
+  Mining: "Mining",
+  Utility: "Utility",
+  Shields: "Shield",
+  "Power plants": "Power plant",
+  Coolers: "Cooler",
+  Quantum: "Quantum drive",
+  Radar: "Radar",
+  "Life support": "Life support",
+  Mounts: "Mount",
+  Modules: "Module",
+  Flight: "Flight blade",
+  Cargo: "Cargo",
+  Paint: "Paint",
+  Other: "",
+} as const;
+export type Section = keyof typeof SECTIONS;
+const ORDER = Object.keys(SECTIONS) as Section[];
 
-const SECTION: Record<string, LoadoutSection> = {
+const SECTION: Record<string, Section> = {
   WeaponGun: "Weapons",
   Missile: "Missiles",
   MissileLauncher: "Missiles",
+  GroundVehicleMissileLauncher: "Missiles",
   WeaponMining: "Mining",
   MiningModifier: "Mining",
+  SalvageHead: "Mining",
+  SalvageModifier: "Mining",
   TractorBeam: "Utility",
-  UtilityTurret: "Utility",
   Shield: "Shields",
   PowerPlant: "Power plants",
   Cooler: "Coolers",
@@ -38,234 +46,143 @@ const SECTION: Record<string, LoadoutSection> = {
   JumpDrive: "Quantum",
   Radar: "Radar",
   LifeSupportGenerator: "Life support",
+  Turret: "Mounts",
+  ToolArm: "Mounts",
+  UtilityTurret: "Mounts",
+  Module: "Modules",
+  FlightController: "Flight",
   Container: "Cargo",
   Cargo: "Cargo",
   InventoryContainer: "Cargo",
-  FlightController: "Flight",
   Paints: "Paint",
 };
-const sectionOf = (type: string | undefined): LoadoutSection => (type && SECTION[type]) || "Other";
-
-/** Mounts: what holds the part at a hardpoint (gimbal, rack, mining arm). */
-const MOUNT = new Set(["Turret", "MissileLauncher", "ToolArm", "UtilityTurret"]);
-/** Ports that are a ship's plumbing, not a choice. */
-const SKIP_TYPE = new Set(["Usable", "ControlPanel", "Relay"]);
-const HIDE_NAME = new Set(["Fuse"]);
-
-/** "hardpoint_mining_arm/hardpoint_mining_laser" → "Mining arm › mining laser". */
-export function portLabel(path: string[]): string {
-  const out: string[] = [];
-  for (const raw of path) {
-    const s = raw
-      .replace(/^hardpoint_/i, "")
-      .replace(/^\$slot_/, "")
-      .replace(/^BONE_ItemPort_Consumable_(\d+)/, "module $1")
-      .replace(/_attach$/, "")
-      .replace(/_/g, " ");
-    if (/^class \d+$/.test(s)) continue;
-    if (out.at(-1) !== s) out.push(s);
-  }
-  const t = out.join(" › ");
-  return t.charAt(0).toUpperCase() + t.slice(1);
+const sectionOf = (k: ItemKindView): Section => SECTION[k.item_type] ?? "Other";
+/** What one of them is: "Shield", "Missile rack". */
+export function partWord(k: ItemKindView): string {
+  if (/MissileLauncher$/.test(k.item_type)) return "Missile rack";
+  if (k.item_type === "JumpDrive") return "Jump drive";
+  return SECTIONS[sectionOf(k)];
 }
 
-/** `ok`: fitted as saved; `off`: differs from saved; `unknown`: the
- *  inventory doesn't report it (missiles never appear in stash trees). */
-export type LineStatus = "ok" | "off" | "unknown";
+/** A ship's plumbing, never a choice. */
+const PLUMBING = new Set(["Usable", "ControlPanel", "Relay", "SeatAccess", "SeatDashboard", "Door", "DoorController", "WheeledController"]);
+const isPart = (k: ItemKindView) => !PLUMBING.has(k.item_type) && k.name !== "Fuse" && !isShip(k);
+const isShip = (k: ItemKindView) => k.item_type.startsWith("NOITEM");
 
-export interface PortRow {
+interface PortRow {
   path: string[];
   stock: ItemKindView | null;
   /** What a claim restores: the saved loadout, else stock. */
   saved: ItemKindView | null;
   fitted: ItemKindView | null;
-  status: LineStatus;
-  /** Saved differs from stock. */
-  custom: boolean;
 }
 
-const same = (a: ItemKindView | null, b: ItemKindView | null) => (a?.guid ?? null) === (b?.guid ?? null);
-
-/** One row per loadout port, joined with what is fitted there now.
- *  `null` when the ship has no loadout data (loadouts not fetched). */
-export function portRows(ship: ShipView): PortRow[] | null {
+/** One row per port of the loadouts, joined with what is fitted there now;
+ *  `null` when the ship has none (not fetched). */
+function portRows(ship: ShipView): PortRow[] | null {
   if (!ship.saved && !ship.stock) return null;
-  const key = (p: string[]) => p.join("/");
-  const toMap = (slots: LoadoutSlotView[] | null) => new Map((slots ?? []).map((s) => [key(s.path), s]));
+  const toMap = (slots: LoadoutSlotView[] | null) => new Map((slots ?? []).map((s) => [s.path.join("/"), s]));
   const stock = toMap(ship.stock);
   // No saved loadout recorded: a claim delivers stock.
   const saved = ship.saved ? toMap(ship.saved) : stock;
-  const paths = [...new Set([...saved.keys(), ...stock.keys()])];
   const fitted = ship.fitted.map((f) => ({ f, used: false }));
-  const rows: PortRow[] = [];
-  for (const p of paths) {
-    const s = stock.get(p)?.item ?? null;
-    const v = saved.get(p)?.item ?? null;
-    const type = (v ?? s)?.item_type;
-    if (type && SKIP_TYPE.has(type)) continue;
+  return [...new Set([...saved.keys(), ...stock.keys()])].map((p) => {
     const path = (saved.get(p) ?? stock.get(p))!.path;
-    const port = path.at(-1);
-    const cands = fitted.filter((x) => !x.used && x.f.port === port);
-    const hit = cands.find((x) => x.f.kind.guid === (v ?? s)?.guid) ?? cands[0];
+    const [was, want] = [stock.get(p)?.item ?? null, saved.get(p)?.item ?? null];
+    const here = fitted.filter((x) => !x.used && x.f.port === path.at(-1));
+    const hit = here.find((x) => x.f.kind.guid === (want ?? was)?.guid) ?? here[0];
     if (hit) hit.used = true;
-    const now = hit?.f.kind ?? null;
-    if (!s && !v && !now) continue;
-    const status: LineStatus = type === "Missile" && !now ? "unknown" : same(now, v) ? "ok" : "off";
-    rows.push({ path, stock: s, saved: v, fitted: now, status, custom: !same(v, s) });
-  }
-  return rows;
-}
-
-export interface LoadoutLine {
-  /** What the line shows: fitted, or for unknown lines the saved part. */
-  part: ItemKindView | null;
-  fitted: ItemKindView | null;
-  saved: ItemKindView | null;
-  stock: ItemKindView | null;
-  status: LineStatus;
-  custom: boolean;
-  /** Below the hardpoint: 0 = on it, 1 = on its mount. */
-  depth: number;
-  n: number;
-}
-
-export interface Hardpoint {
-  key: string;
-  section: LoadoutSection;
-  mount: ItemKindView | null;
-  lines: LoadoutLine[];
-  n: number;
-}
-
-const lineKey = (l: LoadoutLine) =>
-  [l.fitted?.guid, l.saved?.guid, l.stock?.guid, l.status, l.depth].join("|");
-
-function foldLines(lines: LoadoutLine[]): LoadoutLine[] {
-  const m = new Map<string, LoadoutLine>();
-  for (const l of lines) {
-    const k = lineKey(l);
-    const e = m.get(k);
-    if (e) e.n += l.n;
-    else m.set(k, { ...l });
-  }
-  return [...m.values()];
-}
-
-function foldHardpoints(hps: Hardpoint[]): Hardpoint[] {
-  const m = new Map<string, Hardpoint>();
-  for (const h of hps) {
-    const k = [h.section, h.mount?.guid ?? "", h.lines.map((l) => `${lineKey(l)}/${l.n}`).join(";")].join("|");
-    const e = m.get(k);
-    if (e) e.n += h.n;
-    else m.set(k, { ...h });
-  }
-  return [...m.values()];
-}
-
-/** Hardpoints from the loadouts, joined with what is fitted. */
-function fromRows(ship: ShipView, rows: PortRow[]): Hardpoint[] {
-  const byHardpoint = new Map<string, PortRow[]>();
-  for (const r of rows) {
-    const k = r.path[0];
-    const l = byHardpoint.get(k);
-    if (l) l.push(r);
-    else byHardpoint.set(k, [r]);
-  }
-  const out: Hardpoint[] = [];
-  for (const [key, rs] of byHardpoint) {
-    let lines: LoadoutLine[] = rs
-      .map((r) => ({
-        part: r.status === "unknown" ? (r.saved ?? r.stock) : (r.fitted ?? r.saved ?? r.stock),
-        fitted: r.fitted,
-        saved: r.saved,
-        stock: r.stock,
-        status: r.status,
-        custom: r.custom,
-        depth: r.path.length - 1,
-        n: 1,
-      }))
-      .filter((l) => l.part && !HIDE_NAME.has(l.part.name));
-    if (!lines.length) continue;
-    // The mount: a gimbal / rack / arm row at the hardpoint above deeper
-    // rows, or one fitted there that the loadout doesn't list.
-    let mount: ItemKindView | null = null;
-    const top = lines.find((l) => l.depth === 0 && l.part && MOUNT.has(l.part.item_type));
-    if (top && lines.some((l) => l.depth > 0)) {
-      mount = top.part;
-      lines = lines.filter((l) => l !== top);
-    } else {
-      mount = ship.fitted.find((f) => f.port === key && f.depth === 0 && MOUNT.has(f.kind.item_type))?.kind ?? null;
-    }
-    const lead = lines.find((l) => !MOUNT.has(l.part!.item_type)) ?? lines[0];
-    out.push({ key, section: sectionOf(lead.part?.item_type), mount, lines: foldLines(lines), n: 1 });
-  }
-  return foldHardpoints(out);
-}
-
-/** Hardpoints from the fitted parts alone (no loadout data): what is on the
- *  ship, grouped by the part at depth 0 (the finder lists fitted parts in
- *  walk order, each followed by what is fitted on it). */
-function fromFitted(ship: ShipView): Hardpoint[] {
-  const groups: { top: ItemKindView; key: string; below: ItemKindView[] }[] = [];
-  for (const f of ship.fitted) {
-    if (f.depth === 0) groups.push({ top: f.kind, key: f.port ?? f.geid, below: [] });
-    else groups.at(-1)?.below.push(f.kind);
-  }
-  const line = (k: ItemKindView, depth: number): LoadoutLine => ({
-    part: k,
-    fitted: k,
-    saved: null,
-    stock: null,
-    status: "ok",
-    custom: false,
-    depth,
-    n: 1,
+    return { path, stock: was, saved: want, fitted: hit?.f.kind ?? null };
   });
-  return foldHardpoints(
-    groups
-      .map((g) => {
-        const lines = (g.below.length ? g.below.map((k) => line(k, 1)) : [line(g.top, 0)]).filter(
-          (l) => !HIDE_NAME.has(l.part!.name),
-        );
-        const lead = lines.find((l) => !MOUNT.has(l.part!.item_type)) ?? lines[0];
-        return {
-          key: g.key,
-          section: sectionOf(lead?.part?.item_type ?? g.top.item_type),
-          mount: g.below.length ? g.top : null,
-          lines: foldLines(lines),
-          n: 1,
-        };
-      })
-      .filter((h) => h.lines.length > 0),
-  );
+}
+/** Ports where the loadout has a ship: what is under them is that ship's. */
+const docks = (rows: PortRow[]) => new Map(rows.flatMap((r) => (r.saved && isShip(r.saved) ? [[r.path[0], r.saved] as const] : [])));
+
+export interface ShipPart {
+  part: ItemKindView;
+  section: Section;
+  n: number;
+  /** Not what it came with. */
+  changed: boolean;
+  /** What it came with there; null for nothing. */
+  instead: ItemKindView | null;
 }
 
-export interface Loadout {
-  /** Built from saved/stock loadouts (vs fitted parts alone). */
-  compared: boolean;
-  hardpoints: Hardpoint[];
-  /** Lines (×N counted) fitted differently from saved. */
-  off: number;
-  /** Lines (×N counted) whose saved part differs from stock. */
-  custom: number;
-}
-
-export function loadoutOf(ship: ShipView): Loadout {
+/** The parts on a ship, as fitted or, where that cannot be read, as saved. */
+export function partsOf(ship: ShipView, reported: ReadonlySet<string>): ShipPart[] {
   const rows = portRows(ship);
-  const hardpoints = rows ? fromRows(ship, rows) : fromFitted(ship);
-  const lines = hardpoints.flatMap((h) => h.lines.map((l) => ({ l, n: l.n * h.n })));
-  const count = (f: (l: LoadoutLine) => boolean) => lines.filter((x) => f(x.l)).reduce((s, x) => s + x.n, 0);
-  return {
-    compared: !!rows,
-    hardpoints,
-    off: count((l) => l.status === "off"),
-    custom: count((l) => l.custom),
+  const out = new Map<string, ShipPart>();
+  const add = (part: ItemKindView, stock: ItemKindView | null, compared: boolean) => {
+    if (!isPart(part)) return;
+    const changed = compared && part.guid !== stock?.guid;
+    const key = `${part.guid}|${changed ? (stock?.guid ?? "-") : ""}`;
+    const e = out.get(key);
+    if (e) e.n++;
+    else out.set(key, { part, section: sectionOf(part), n: 1, changed, instead: changed ? stock : null });
   };
+  if (!rows) for (const f of ship.fitted) add(f.kind, null, false);
+  else {
+    const docked = docks(rows);
+    const read = ship.fitted.length > 0;
+    for (const r of rows) {
+      if (docked.has(r.path[0])) continue;
+      const unread = !read || (r.saved && !reported.has(r.saved.item_type));
+      const part = r.fitted ?? (unread ? r.saved : null);
+      if (part) add(part, r.stock, true);
+    }
+  }
+  return [...out.values()].sort((a, b) => ORDER.indexOf(a.section) - ORDER.indexOf(b.section) || (b.part.size ?? 0) - (a.part.size ?? 0) || a.part.name.localeCompare(b.part.name));
 }
 
-/** Fitted-vs-saved count for tiles and the detail panel; `null` without
- *  loadout data or a stash to read the fitted parts from. */
-export function offSaved(ship: ShipView): number | null {
-  if (!ship.geid || !ship.place || (!ship.saved && !ship.stock)) return null;
-  return loadoutOf(ship).off;
+/** The kinds of part the stash holds on any of your ships. */
+export const reportedTypes = (ships: ShipView[]): ReadonlySet<string> => new Set(ships.flatMap((s) => s.fitted.map((f) => f.kind.item_type)));
+
+export interface Difference {
+  /** In the saved loadout and not on the ship. What is on it beyond the saved
+   *  ones is no difference: a saved loadout does not name every part. */
+  saved: ItemKindView;
+  /** On the ship in its place. */
+  fitted: ItemKindView | null;
+  n: number;
+  /** It is a ship that is not aboard. */
+  ship: boolean;
+}
+
+/** What is not as saved; `null` when that cannot be said (nothing read of what
+ *  is on it, or no loadout). `aboard`: the ships in it, by what they are. */
+export function differencesOf(ship: ShipView, reported: ReadonlySet<string>, aboard: ReadonlySet<string> = new Set()): Difference[] | null {
+  const rows = ship.geid && ship.place && ship.fitted.length ? portRows(ship) : null;
+  if (!rows) return null;
+  const docked = docks(rows);
+  const counts = (k: ItemKindView | null): k is ItemKindView => !!k && isPart(k) && reported.has(k.item_type);
+  const missing: ItemKindView[] = [];
+  const extra: ItemKindView[] = [];
+  for (const r of rows) {
+    if (docked.has(r.path[0]) || r.fitted?.guid === r.saved?.guid) continue;
+    // Missiles are spent, not taken off.
+    if (r.saved?.item_type === "Missile" && !r.fitted) continue;
+    if (counts(r.saved)) missing.push(r.saved);
+    if (counts(r.fitted)) extra.push(r.fitted);
+  }
+  // At another port than saved is still on the ship.
+  for (const k of [...missing]) {
+    const i = extra.findIndex((e) => e.guid === k.guid);
+    if (i < 0) continue;
+    extra.splice(i, 1);
+    missing.splice(missing.indexOf(k), 1);
+  }
+  const out = new Map<string, Difference>();
+  const add = (saved: ItemKindView, fitted: ItemKindView | null, ship = false) => {
+    const key = `${saved.guid}|${fitted?.guid}`;
+    const e = out.get(key);
+    if (e) e.n++;
+    else out.set(key, { saved, fitted, n: 1, ship });
+  };
+  for (const k of missing) {
+    const i = extra.findIndex((e) => e.item_type === k.item_type);
+    add(k, i < 0 ? null : extra.splice(i, 1)[0]);
+  }
+  const within = new Set([...aboard, ...ship.fitted.map((f) => f.kind.guid)]);
+  for (const k of docked.values()) if (!within.has(k.guid)) add(k, null, true);
+  return [...out.values()];
 }

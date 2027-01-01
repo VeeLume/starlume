@@ -1,9 +1,10 @@
 <script lang="ts">
   // The heading over a group of a catalog's list, with how many it has.
-  let { label, count }: { label: string; count: number } = $props();
+  // It can lead to the rest of its group.
+  let { label, count, more = undefined }: { label: string; count: number; more?: { label: string; press: () => void } } = $props();
 </script>
 
-<div><b>{label}</b><span>{count.toLocaleString("en-US")}</span></div>
+<div><b>{label}</b><span>{count.toLocaleString("en-US")}</span>{#if more}<button type="button" onclick={more.press}>{more.label}</button>{/if}</div>
 
 <style>
   div {
@@ -21,5 +22,19 @@
   span {
     font-size: 0.75rem;
     color: var(--text-dim);
+  }
+  button {
+    all: unset;
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--primary-text);
+    cursor: pointer;
+  }
+  button:hover {
+    text-decoration: underline;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
   }
 </style>

@@ -1,9 +1,10 @@
-// The Items page's icons and hues: per kind and shelf (what it is) and
+// The icons and hues of things, on Items and My Items: per kind and shelf (what it is) and
 // per source (where it comes from). Hues never mark something clickable.
 
 import {
   Backpack,
   Box,
+  CarFront,
   Crosshair,
   CupSoda,
   Flag,
@@ -15,6 +16,8 @@ import {
   Medal,
   Orbit,
   Package,
+  Paintbrush,
+  PersonStanding,
   Pickaxe,
   Pill,
   Puzzle,
@@ -29,9 +32,11 @@ import {
   Store,
   Swords,
   Target,
+  Trophy,
   Truck,
   Users,
   Utensils,
+  Wrench,
   Zap,
 } from "lucide-svelte";
 import type { CatalogSource } from "$lib/bindings";
@@ -90,13 +95,17 @@ const LOOK: Record<string, Look> = {
   Food: { icon: Utensils, hue: TEAL },
   Drinks: { icon: CupSoda, hue: TEAL },
   "Medical and tools": { icon: Pill, hue: TEAL },
+  "Other ship parts": { icon: Wrench, hue: SKY },
+  Paints: { icon: Paintbrush, hue: APRICOT },
+  "Boxes and racks": { icon: Package, hue: SAND },
+  "Decor and finds": { icon: Trophy, hue: APRICOT },
 };
 
 const OTHER: Look = { icon: Box, hue: "var(--text-dim)" };
 /** A shelf's look, or a kind's. */
 export const lookOf = (name: string): Look => LOOK[name] ?? OTHER;
 
-/** A mission ship's kind. */
+/** A ship's kind. */
 const SHIP_LOOK: Record<string, Look> = {
   Fighters: { icon: Crosshair, hue: ROSE },
   "Gunships and bombers": { icon: Target, hue: APRICOT },
@@ -106,6 +115,8 @@ const SHIP_LOOK: Record<string, Look> = {
   Starters: { icon: Rocket, hue: TEAL },
   Industry: { icon: Pickaxe, hue: SAND },
   "Racing and touring": { icon: Flag, hue: APRICOT },
+  "Ground vehicles": { icon: CarFront, hue: SAND },
+  "Power suits": { icon: PersonStanding, hue: APRICOT },
   Other: { icon: Box, hue: SAND },
 };
 export const shipLook = (kind: string): Look => SHIP_LOOK[kind] ?? SHIP_LOOK.Other;
