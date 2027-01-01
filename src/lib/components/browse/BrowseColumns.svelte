@@ -88,12 +88,10 @@
     grid-template-columns: minmax(0, 1fr) var(--pane);
   }
   .cols.wide {
-    grid-template-columns: 252px minmax(0, 1fr) var(--pane);
+    grid-template-columns: 256px minmax(0, 1fr) var(--pane);
   }
   aside {
     min-height: 0;
-    padding-right: 12px;
-    border-right: 1px solid var(--border);
   }
   section {
     display: flex;
@@ -102,8 +100,8 @@
     min-height: 0;
   }
   .head {
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--border);
+    container: head / inline-size;
+    padding-bottom: 2px;
   }
   .menu {
     position: relative;

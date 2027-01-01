@@ -3,7 +3,7 @@
 // this only shapes it). The catalog has an entry per place, rank or pay of a
 // mission; the page shows those as one mission with versions (`foldMissions`)
 // and groups them by what they are to you (`groupMissions`). Design: Firefly
-// note 'Contracts design direction', pass 3.
+// note 'Contracts design direction', passes 3 and 6.
 
 import type { MissionEntryView, RepRequirementView } from "$lib/bindings";
 import {
@@ -208,6 +208,24 @@ export interface FactionEntry {
   open: number;
   /** Per rank, how many start there. */
   perRank: number[];
+  /** The kind of work most of them are. */
+  work: string;
+}
+
+/** How full the bar of rank `i` is, 0 to 100: yours by how far you are toward
+ *  the next. */
+export function rankFill({ ladder, score, you }: Pick<FactionEntry, "ladder" | "score" | "you">, i: number): number {
+  if (!ladder || score == null || i > you) return 0;
+  const [lo, hi] = [ladder.reps[i], ladder.reps[i + 1]];
+  if (i < you || hi == null || hi <= lo) return 100;
+  return score <= lo ? 0 : Math.max(6, Math.min(100, ((score - lo) / (hi - lo)) * 100));
+}
+
+/** Kinds of work with how many rows each has, the most frequent first. */
+export function worksOf(rows: MissionRow[]): { work: string; n: number }[] {
+  const by = new Map<string, number>();
+  for (const r of rows) by.set(r.work, (by.get(r.work) ?? 0) + 1);
+  return [...by].map(([work, n]) => ({ work, n })).sort((a, b) => b.n - a.n || a.work.localeCompare(b.work));
 }
 
 /** Every faction that gives missions, those you have rep with first, then
@@ -239,6 +257,7 @@ export function factionsOf(rows: MissionRow[], you: You | null): FactionEntry[] 
       missions: list.length,
       open: list.filter((r) => r.standing === "open").length,
       perRank,
+      work: worksOf(list)[0].work,
     };
   });
   return out.sort((a, b) => Number(!!b.score) - Number(!!a.score) || b.missions - a.missions);
@@ -337,26 +356,85 @@ export function waveName(raw: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : "Ships";
 }
 
-/** Ships, people by kind, and who sends them. Waves drawn from the same ships
- *  stand together, with how many come in one of them. */
+/** Waves of ships on your side, by their records' names, and what you do with
+ *  them. A name that only mentions them (`EscortReinforcementsWave01`,
+ *  `DefendLocation_EnemyShips`) is an enemy's. */
+const FRIENDS: [RegExp, string][] = [
+  [/^(ship to defend|escort ship)/i, "to guard"],
+  [/^(allies|friendly ships|support ships)/i, "with you"],
+  [/^recipient ship/i, "to refuel"],
+  [/^salvageable ship/i, "to salvage"],
+];
+const MAKERS =
+  /^(Aegis|Anvil|Aopoa|Argo|Banu|C\.O\.|Consolidated Outland|Crusader|Drake|Esperia|Gatac|Greycat|Kruger|Mirai|MISC|Origin|RSI|Tumbril|Vanduul) /;
+/** What a slot's ship can be, without the makers: "Scorpius, Scorpius Antares". */
+const shipNames = (ships: string[]) => [...new Set(ships.map((n) => n.replace(MAKERS, "")))].join(", ") || "Any ship";
+
+/** A record's name as words: `UEE_Navy`, `PeopleAlliance`. XenoThreat is
+ *  written as one. */
+const wordsOf = (name: string) => name.replaceAll("_", " ").replace(/([a-z])(?!Threat)([A-Z])/g, "$1 $2");
+
+export interface ShipGroup {
+  /** One of these. */
+  name: string;
+  min: number;
+  max: number;
+}
+export interface Wave {
+  min: number;
+  max: number;
+  groups: ShipGroup[];
+}
+
+/** What you meet: the waves against you in their order, the ships on your
+ *  side, people by kind, and who sends them. */
 export function meetingsOf(m: MissionEntryView) {
-  const ships = new Map<string, { waves: string[]; min: number; max: number; ships: string[] }>();
-  const people = new Map<string, { name: string; min: number; max: number }>();
+  const waves: Wave[] = [];
+  const friends: (ShipGroup & { what: string })[] = [];
+  const friend = (g: ShipGroup, what: string) => {
+    const had = friends.find((f) => f.name === g.name && f.what === what);
+    if (had) [had.min, had.max] = [had.min + g.min, had.max + g.max];
+    else friends.push({ ...g, what });
+  };
+  const people = new Map<string, ShipGroup>();
   const from = new Set<string>();
   for (const w of m.encounters.flatMap((e) => e.waves)) {
-    for (const s of w.ships) {
-      const key = s.ships.join();
-      const e = ships.get(key) ?? { waves: [], min: s.count_min, max: s.count_max, ships: s.ships };
-      ships.set(key, { ...e, waves: [...e.waves, waveName(w.name)], min: Math.min(e.min, s.count_min), max: Math.max(e.max, s.count_max) });
-      s.factions.forEach((f) => from.add(f));
+    const groups = w.ships.map((s) => ({ name: shipNames(s.ships), min: s.count_min, max: Math.max(s.count_min, s.count_max) })).filter((g) => g.max > 0);
+    const what = FRIENDS.find(([re]) => re.test(waveName(w.name)))?.[1];
+    if (what) groups.forEach((g) => friend(g, what));
+    else {
+      if (groups.length) waves.push({ min: groups.reduce((n, g) => n + g.min, 0), max: groups.reduce((n, g) => n + g.max, 0), groups });
+      for (const s of [...w.ships, ...w.spawns.filter((x) => !x.allied)]) s.factions.forEach((f) => from.add(wordsOf(f)));
     }
     for (const s of w.spawns) {
       const kinds = s.kinds.map((k) => k.replace(/^PU_/, "").replaceAll("_", " ")).join(", ") || "NPC";
       const name = kinds[0].toUpperCase() + kinds.slice(1);
+      if (s.allied) {
+        friend({ name, min: s.count_min, max: s.count_max }, "with you");
+        continue;
+      }
       const e = people.get(name) ?? { name, min: 0, max: 0 };
       people.set(name, { name, min: e.min + s.count_min, max: e.max + s.count_max });
-      s.factions.forEach((f) => from.add(f));
     }
   }
-  return { ships: [...ships.values()], people: [...people.values()], from: [...from] };
+  const sum = (list: { min: number; max: number }[]) => list.reduce((n, x) => ({ min: n.min + x.min, max: n.max + x.max }), { min: 0, max: 0 });
+  return { waves, ships: sum(waves), friends, people: [...people.values()], onFoot: sum([...people.values()]), from: [...from] };
 }
+
+/** What there is to carry, the most first. The game lists some goods twice, by
+ *  the same amount: they count once. A maximum of 0 is none given. */
+export function cargoOf(m: MissionEntryView) {
+  const by = new Map<string, { name: string; min: number; max: number }>();
+  for (const c of m.cargo) {
+    const name = c.commodity ?? "Something";
+    const e = by.get(name);
+    const max = Math.max(c.min_scu, c.max_scu);
+    if (!e || max > e.max) by.set(name, { name, min: c.min_scu, max });
+  }
+  const goods = [...by.values()].sort((a, b) => b.max - a.max);
+  return { goods, min: goods.reduce((n, g) => n + g.min, 0), max: goods.reduce((n, g) => n + g.max, 0) };
+}
+
+/** "3", or "1 to 3". */
+export const rangeOf = ({ min, max }: { min: number; max: number }) =>
+  min === max ? max.toLocaleString("en-US") : `${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}`;

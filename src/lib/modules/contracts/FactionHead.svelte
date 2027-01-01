@@ -3,10 +3,12 @@
   // rank, and its ladder. A press on a rank shows what starts there, and Plan
   // and Bookmark are then for that rank.
   import type { Snippet } from "svelte";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
   import PartBar from "$lib/components/browse/PartBar.svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { addRankPlan, plansStore } from "$lib/state/plans.svelte";
-  import { namesRanks, type FactionEntry } from "./model";
+  import { lookOf } from "./look";
+  import { namesRanks, rankFill, type FactionEntry } from "./model";
 
   let {
     faction,
@@ -32,23 +34,22 @@
       ? { faction: faction.name, geid: faction.geid, scope: faction.scope, standing: ladder.ids[goal], rank: ladder.ranks[goal] }
       : null,
   );
-  /** How full a rank's bar is: yours by how far you are toward the next. */
-  function fill(i: number): number {
-    if (!ladder || faction.score == null || i > faction.you) return 0;
-    const [lo, hi] = [ladder.reps[i], ladder.reps[i + 1]];
-    if (i < faction.you || hi == null || hi <= lo) return 100;
-    if (faction.score <= lo) return 0;
-    return Math.max(6, Math.min(100, ((faction.score - lo) / (hi - lo)) * 100));
-  }
+  const look = $derived(lookOf(faction.work));
+  const figures = $derived([
+    ...(faction.score == null
+      ? [{ value: fmt(faction.missions), label: faction.missions === 1 ? "mission" : "missions" }]
+      : [
+          { value: fmt(faction.open), label: "you can take" },
+          { value: fmt(faction.missions), label: "in all" },
+          { value: fmt(faction.score), label: "rep" },
+        ]),
+    ...(ladder && ranked && goal >= 0 && faction.score != null
+      ? [{ value: fmt(Math.max(0, ladder.reps[goal] - faction.score)), label: `rep to ${ladder.ranks[goal]}` }]
+      : []),
+  ]);
 </script>
 
-<div class="line">
-  {#if title}{@render title()}{:else}<h2>{faction.name}</h2>{/if}
-  {#if faction.score != null}<span class="fact"><b>{fmt(faction.score)}</b>rep</span>{/if}
-  <span class="grow"></span>
-  {#if ladder && ranked && goal >= 0 && faction.score != null}
-    <span class="fact"><b>{fmt(Math.max(0, ladder.reps[goal] - faction.score))}</b>rep to {ladder.ranks[goal]}</span>
-  {/if}
+{#snippet actions()}
   {#if ranked}
     <PlanPair
       plan={plan ? plansStore.rankOf(plan.geid, plan.scope, plan.standing) : undefined}
@@ -57,40 +58,24 @@
       blocked={plan ? "" : faction.score == null ? "Read your ranks to plan one" : "You hold the top rank"}
     />
   {/if}
-</div>
+{/snippet}
+
+<ListHead icon={look.icon} hue={look.hue} title={title ?? faction.name} {figures} {actions} />
 {#if ladder && ranked && ladder.ranks.length <= 9}
-  <PartBar
-    label="Ranks"
-    unit={["mission", "missions"]}
-    parts={ladder.ranks.map((name, i) => ({ key: String(i), name, sub: faction.perRank[i], fill: fill(i), me: i === faction.you, tip: `${name}, from ${fmt(ladder.reps[i])} rep` }))}
-    picked={rank < 0 ? "" : String(rank)}
-    onpick={(key) => onrank(key ? Number(key) : -1)}
-  />
+  <div class="ranks">
+    <PartBar
+      label="Ranks"
+      unit={["mission", "missions"]}
+      hue={look.hue}
+      parts={ladder.ranks.map((name, i) => ({ key: String(i), name, sub: faction.perRank[i], fill: rankFill(faction, i), me: i === faction.you, tip: `${name}, from ${fmt(ladder.reps[i])} rep` }))}
+      picked={rank < 0 ? "" : String(rank)}
+      onpick={(key) => onrank(key ? Number(key) : -1)}
+    />
+  </div>
 {/if}
 
 <style>
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 12px;
-    min-height: 32px;
-  }
-  h2 {
-    margin: 0;
-  }
-  .grow {
-    flex: 1;
-  }
-  .fact {
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-  }
-  .fact b {
-    margin-right: 5px;
-    font-size: 0.875rem;
-    font-weight: var(--weight-semibold);
-    color: var(--text-strong);
+  .ranks {
+    padding: 8px 10px 0;
   }
 </style>

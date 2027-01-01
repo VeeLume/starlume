@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Contracts: every mission, by the faction that gives it (design pass 3 B,
-  // Firefly note 'Contracts design direction'). The factions stand on the left
+  // Contracts: every mission, by the faction that gives it (design passes 3 B
+  // and 6, Firefly note 'Contracts design direction'). The factions stand on the left
   // with your rank and what you can take, the picked one's missions in the
   // middle, the picked mission on the right. In a narrower window the factions
   // are a menu, and in a small one the mission takes the list's place.
@@ -11,20 +11,21 @@
   // `?bp=<blueprint guid>` the missions that can give one blueprint (Crafting,
   // Plans), `?unlock=<mission id>.<gate>` those that count toward one chain
   // gate of a mission (Plans), `?faction=&rank=` what a rank opens (Plans).
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { Placeholder, Surface, createBrowseState, createScroller, sampleRows, type Status } from "@veelume/ui";
-  import { Flag, Hammer, MapPin, Scale } from "lucide-svelte";
-  import type { MissionEntryView } from "$lib/bindings";
+  import { Flag, Hammer, MapPin, Scale, ScrollText } from "lucide-svelte";
+  import type { BlueprintRowView, MissionEntryView } from "$lib/bindings";
   import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
   import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
   import PageBar from "$lib/components/PageBar.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import type { FieldRow, FieldWord } from "$lib/components/WordField.svelte";
   import { whenAsked } from "$lib/search/open.svelte";
   import { blueprintsStore, loadOwnedBlueprints } from "$lib/state/blueprints.svelte";
-  import { getMissions } from "$lib/state/catalog.svelte";
+  import { getBlueprints, getMissions } from "$lib/state/catalog.svelte";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
   import { loadRunMinutes, sessionStore } from "$lib/state/session.svelte";
   import { loadStanding, standingStore } from "$lib/state/standing.svelte";
@@ -33,6 +34,8 @@
   import MissionLine from "./MissionLine.svelte";
   import MissionPane from "./MissionPane.svelte";
   import ScopeHead from "./ScopeHead.svelte";
+  import WorkTiles from "./WorkTiles.svelte";
+  import { lookOf } from "./look";
   import {
     blueprintChance,
     factionOf,
@@ -45,6 +48,7 @@
     regionKey,
     SORTS,
     sortMissions,
+    worksOf,
     type MissionRow,
     type You,
   } from "./model";
@@ -191,6 +195,18 @@
     }),
   );
 
+  /** What the head counts. An event's missions are only there while it runs, so
+   *  they count in their own list alone. */
+  const takes = (r: MissionRow) => !you || (r.standing === "open" && (!r.event || v.faction === "events"));
+  /** The kinds of work above a list of several factions: what you can take of
+   *  each with the other filters, in an order that stays. */
+  const works = $derived.by(() => {
+    const now = new Map(worksOf(searched.filter((r) => takes(r) && passes(r, "category"))).map((w) => [w.work, w.n]));
+    return worksOf(own.filter(takes))
+      .map(({ work }) => ({ work, n: now.get(work) ?? 0 }))
+      .filter((w) => w.n || w.work === v.category);
+  });
+
   const sort = $derived(SORTS.some((s) => s.value === v.sort) ? v.sort : "pays");
   const groups = $derived(groupMissions(sortMissions(searched.filter((r) => passes(r)), sort, sessionStore.runMinutes), faction, rank));
   const shown = $derived(groups.flatMap((g) => g.rows));
@@ -222,7 +238,7 @@
           id: key,
           ids: [key],
           ladder: null,
-          m: { mission_id: key, contracts: [], locations: [], blueprint_rewards: [], payout: { calculated: false, fixed: 100_000, estimate: null, buy_in: 0, time_to_complete: 10 } } as unknown as MissionEntryView,
+          m: { mission_id: key, contracts: [], locations: [], blueprint_rewards: [], cargo: [], encounters: [], payout: { calculated: false, fixed: 100_000, estimate: null, buy_in: 0, time_to_complete: 10 } } as unknown as MissionEntryView,
         },
       ],
     }),
@@ -290,6 +306,17 @@
 
   const heading = $derived(v.faction === "none" ? "No faction" : v.faction === "events" ? "Events" : v.faction || "All factions");
 
+  /** What each blueprint makes, for its icon: read once a mission gives one. */
+  let recipes = $state.raw(new Map<string, BlueprintRowView>());
+  const gives = $derived(!!mission?.blueprints.size);
+  $effect(() => {
+    const channel = dataStore.channel;
+    if (!gives || !channel || untrack(() => recipes.size)) return;
+    void getBlueprints(channel).then((r) => {
+      if (typeof r !== "string") recipes = new Map(r.map((b) => [b.guid, b]));
+    });
+  });
+
   onMount(() => {
     void loadOwnedBlueprints();
     void loadStanding();
@@ -343,6 +370,18 @@
   {#if faction}<FactionHead {faction} {rank} title={menu} onrank={(i) => show({ rank: i < 0 ? "" : faction.ladder!.ranks[i] })} />{/if}
 {/snippet}
 
+{#snippet allHead(menu: Snippet | undefined)}
+  {@const look = v.category ? lookOf(v.category) : { icon: ScrollText, hue: "var(--primary)" }}
+  {@const n = shown.filter(takes).length}
+  <ListHead
+    icon={look.icon}
+    hue={look.hue}
+    title={menu ?? (v.category && !v.faction ? v.category : heading)}
+    figures={status !== "ready" ? [] : [{ value: fmt(n), label: you ? "you can take" : n === 1 ? "mission" : "missions" }]}
+  />
+  {#if works.length || status === "loading"}<WorkTiles {works} picked={v.category} onpick={(work) => show({ category: work })} />{/if}
+{/snippet}
+
 {#snippet nothing()}
   <div class="nothing">
     <p>No mission fits.</p>
@@ -362,7 +401,7 @@
       railLabel="Factions"
       {heading}
       listLabel="Missions"
-      head={scoped ? scopeHead : faction ? factionHead : undefined}
+      head={scoped ? scopeHead : faction ? factionHead : allHead}
       picked={!!picked}
       onback={() => browse.set("sel", "")}
     >
@@ -388,6 +427,8 @@
             row={mission}
             {version}
             {you}
+            faction={faction ? undefined : factions.find((f) => f.name === mission.faction)}
+            {recipes}
             factionName={(guid) => (guid && names.get(guid)) || undefined}
             blueprint={blueprint?.guid}
             onversion={(id) => browse.set("sel", id)}
@@ -411,6 +452,7 @@
     flex-direction: column;
     --page-gap: 12px;
     gap: var(--page-gap);
+    --browse-pane: clamp(400px, 27%, 480px);
     height: 100%;
     min-height: 0;
   }

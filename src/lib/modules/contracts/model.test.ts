@@ -3,6 +3,8 @@ import type { MissionEntryView, RepRequirementView } from "$lib/bindings";
 import {
   blueprintChance,
   briefing,
+  briefingStart,
+  cargoOf,
   countsPoints,
   factionsOf,
   foldMissions,
@@ -18,7 +20,9 @@ import {
   payOf,
   plainText,
   poolDraw,
+  rangeOf,
   rangeText,
+  rankFill,
   rankIndex,
   rankName,
   reasonOf,
@@ -154,6 +158,11 @@ describe("texts the game fills in", () => {
   it("cleans a briefing of drawn rules, and keeps the game's marks", () => {
     expect(briefing("Hello.\\n-------------\\n\\n\\n<EM4>[Location]</EM4>")).toBe("Hello.\n\n<EM4>place</EM4>");
     expect(briefing(null)).toBe("");
+  });
+  it("begins a cut briefing where it says what it is about", () => {
+    const about = "InterSec requires a skilled contractor to eliminate a group of criminals in Nyx.";
+    expect(briefingStart(`MISSION SPECS\n\nArea of Operation: Nyx System\nBriefing: ${about}\n\nPay is good.`)).toBe(`${about} Pay is good.`);
+    expect(briefingStart("Hi,\n\nBring it over.")).toBe("Hi, Bring it over.");
   });
   it("names a wave in words", () => {
     expect(waveName("ShipWave01Wrapper")).toBe("Ship wave 1");
@@ -358,14 +367,44 @@ describe("one mission, its versions", () => {
     expect(titles("time")[0]).toBe("Haul");
     expect(titles("name")).toEqual(["Drop", "Haul", "Later", "Party", "HH_Pyro_RegionB_LRT_Criminals_KillShip"]);
   });
+  it("says how full each rank's bar is", () => {
+    const [hh] = factionsOf(foldMissions(list, you(4000)), you(4000));
+    expect([hh.work, hh.ladder!.ranks.map((_, i) => rankFill(hh, i))]).toEqual(["Bounty Hunter", [100, 100, 50, 0, 0, 0, 0]]);
+    const [unread] = factionsOf(foldMissions(list, null), null);
+    expect(rankFill(unread, 0)).toBe(0);
+  });
   it("sums up who you meet", () => {
-    const wave = { name: "Wave_02", ships: [{ count_min: 1, count_max: 3, ships: ["Cutlass"], factions: ["Nine Tails"] }], cargo: [], spawns: [] };
-    const guard = { count_min: 2, count_max: 4, concurrent: 2, kinds: ["PU_Soldier"], factions: ["Nine Tails"], allied: false, target: false };
-    const m = simpleHit({ encounters: [{ label: "", difficulty: null, kind: "ships", waves: [wave, { ...wave, name: "Wave_03", ships: [{ ...wave.ships[0], count_max: 5 }] }, { ...wave, ships: [], spawns: [guard, guard] }] }] });
-    expect(meetingsOf(m)).toEqual({
-      ships: [{ waves: ["Wave 2", "Wave 3"], min: 1, max: 5, ships: ["Cutlass"] }],
+    const wave = (name: string, max: number, ships = ["Drake Cutlass Black", "Esperia Blade", "Vanduul Blade"], faction = "NineTails") => ({
+      ...{ name, cargo: [], spawns: [] },
+      ships: [{ count_min: 1, count_max: max, ships, factions: [faction] }],
+    });
+    const soldier = { count_min: 2, count_max: 4, concurrent: 2, kinds: ["PU_Soldier"], factions: ["NineTails"], allied: false, target: false };
+    const waves = [
+      wave("ShipToDefend", 1, ["Aegis Idris-P"], "UEE_Navy"),
+      wave("Ship_To_Defend_2", 1, ["Aegis Idris-P"], "UEE_Navy"),
+      wave("Wave_01", 3),
+      wave("EscortReinforcementsWave01", 2, []),
+      { ...wave("Guards", 1), ships: [], spawns: [soldier, soldier, { ...soldier, kinds: ["Medic"], allied: true, factions: ["UEE_Navy"] }] },
+    ];
+    expect(meetingsOf(simpleHit({ encounters: [{ label: "", difficulty: null, kind: "ships", waves }] }))).toEqual({
+      waves: [
+        { min: 1, max: 3, groups: [{ name: "Cutlass Black, Blade", min: 1, max: 3 }] },
+        { min: 1, max: 2, groups: [{ name: "Any ship", min: 1, max: 2 }] },
+      ],
+      ships: { min: 2, max: 5 },
+      friends: [
+        { name: "Idris-P", min: 2, max: 2, what: "to guard" },
+        { name: "Medic", min: 2, max: 4, what: "with you" },
+      ],
       people: [{ name: "Soldier", min: 4, max: 8 }],
+      onFoot: { min: 4, max: 8 },
       from: ["Nine Tails"],
     });
+  });
+  it("counts goods the game lists twice once", () => {
+    const leg = (commodity: string, min_scu: number, max_scu = 0) => ({ commodity, commodity_guid: null, min_scu, max_scu, max_box: 8 });
+    const c = cargoOf(simpleHit({ cargo: [leg("Hydrogen", 32), leg("Stims", 6, 40), leg("Hydrogen", 32)] }));
+    expect(c).toEqual({ goods: [{ name: "Stims", min: 6, max: 40 }, { name: "Hydrogen", min: 32, max: 32 }], min: 38, max: 72 });
+    expect([rangeOf(c), rangeOf(c.goods[1])]).toEqual(["38 to 72", "32"]);
   });
 });

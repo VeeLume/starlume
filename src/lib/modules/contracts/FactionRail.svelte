@@ -1,9 +1,12 @@
 <script lang="ts">
   // The factions: how many missions each has for you now, and where you are on
-  // its ladder, which is empty where you have no rep yet.
+  // its ladder, which is empty where you have no rep yet and has the hue of the
+  // work it gives most.
   import BrowseRail from "$lib/components/browse/BrowseRail.svelte";
   import { refreshStanding, standingStore } from "$lib/state/standing.svelte";
   import { ago } from "$lib/text";
+  import { lookOf } from "./look";
+  import RankSteps from "./RankSteps.svelte";
   import { namesRanks, rankName, type FactionEntry, type MissionRow } from "./model";
 
   let {
@@ -33,13 +36,13 @@
 </script>
 
 {#snippet entry(id: string, name: string, n: number, f?: FactionEntry)}
-  <button type="button" class="fac" class:two={!!f} class:on={picked === id} aria-pressed={picked === id} onclick={() => onpick(id)}>
+  <button type="button" class="fac" class:two={!!f} class:on={picked === id} style:--hue={f ? lookOf(f.work).hue : undefined} aria-pressed={picked === id} onclick={() => onpick(id)}>
     <span class="line"><span class="name">{name}</span><span class="n" class:zero={!n}>{fmt(n)}</span></span>
     {#if f}
       <span class="line">
         <small>{rankText(f)}</small>
         {#if f.ladder && namesRanks(f.ladder) && f.ladder.ranks.length <= 9}
-          <span class="steps" aria-hidden="true">{#each f.ladder.ranks as _, i (i)}<i class:at={f.score && i <= f.you}></i>{/each}</span>
+          <RankSteps faction={f} />
         {/if}
       </span>
     {/if}
@@ -86,7 +89,10 @@
     background: var(--secondary);
   }
   .fac.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue, var(--foreground)) 15%, var(--background));
+  }
+  .fac.on .name {
+    font-weight: var(--weight-semibold);
   }
   .fac:focus-visible {
     outline: 2px solid var(--primary);
@@ -113,24 +119,6 @@
   }
   .n.zero {
     color: var(--text-faint);
-  }
-  .steps {
-    display: flex;
-    flex: none;
-    gap: 2px;
-  }
-  .steps i {
-    width: 7px;
-    height: 4px;
-    border-radius: 1px;
-    background: var(--muted);
-  }
-  .on .steps i {
-    background: color-mix(in srgb, var(--text) 16%, transparent);
-  }
-  .steps i.at,
-  .on .steps i.at {
-    background: var(--success);
   }
   .label {
     display: flex;
