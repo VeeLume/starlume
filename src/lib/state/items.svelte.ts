@@ -22,6 +22,13 @@ const _counts = $derived(
       }
     : null,
 );
+const _held = $derived.by(() => {
+  const out = new Map<string, number>();
+  for (const i of _finder?.items ?? []) {
+    if (i.ownership !== "bricked") out.set(i.kind.guid, (out.get(i.kind.guid) ?? 0) + i.stack);
+  }
+  return out;
+});
 let _finderChannel: string | null = null;
 let _loading = $state(false);
 let _refreshing = $state(false);
@@ -37,6 +44,11 @@ export const itemsStore = {
   /** The finder over the cached inventory; null until loaded or fetched. */
   get finder() {
     return _finder;
+  },
+  /** How many you hold of each item, by GUID; a replaced ship's old parts are
+   *  gone. Empty until the finder is loaded. */
+  get held(): ReadonlyMap<string, number> {
+    return _held;
   },
   /** The explorer's containment tree over the finder; null with it. */
   get tree() {

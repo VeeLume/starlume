@@ -8,13 +8,11 @@
   // other one leaves.
   import { LayoutList } from "lucide-svelte";
   import type { CatalogSource } from "$lib/bindings";
-  import BrowseRail from "$lib/components/browse/BrowseRail.svelte";
-  import Choice from "$lib/components/Choice.svelte";
+  import RailEntry from "$lib/components/browse/RailEntry.svelte";
   import { KIND_GROUPS, placeGroups, placeName, placeText, type Place } from "$lib/catalog/browse";
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import { fmtN } from "$lib/catalog/model";
-  import { itemCatalog } from "$lib/state/itemCatalog.svelte";
-  import { ago } from "$lib/text";
+  import SourceRail from "./SourceRail.svelte";
 
   let {
     tab = $bindable(),
@@ -51,54 +49,27 @@
     { value: "loot", label: "Loot" },
   ];
   const systems = $derived(tab === "kinds" ? [] : placeGroups(places, tab, counts));
-
-  const prices = $derived(itemCatalog.prices);
-  const note = $derived(
-    prices?.fetchedAt
-      ? `Prices read ${ago(prices.fetchedAt, Date.now())}`
-      : !prices
-        ? ""
-        : !prices.online
-          ? "Prices are not read"
-          : prices.error
-            ? "Prices could not be read"
-            : "Reading prices…",
-  );
 </script>
 
-{#snippet top()}
-  <div class="modes"><Choice label="Browse by" options={TABS} value={tab} onchange={(t) => (tab = t as Tab)} /></div>
-{/snippet}
-
-{#snippet entry(name: string, n: number, on: boolean, Icon: typeof LayoutList, hue: string, press: () => void)}
-  <button type="button" class="kind" class:on class:nil={!n} aria-pressed={on} style:--hue={hue} onclick={press}>
-    <span class="icon"><Icon size={16} /></span>
-    <span class="name">{name}</span>
-    <small>{fmtN(n)}</small>
-  </button>
-{/snippet}
-
-<!-- The lists are read again by themselves once UEX has new ones. -->
-<BrowseRail label="Kinds and places" {top} {note} read busy={false} onread={prices && !prices.online ? undefined : null}>
+<SourceRail label="Kinds and places" tabs={TABS} bind:tab>
   {#if tab === "kinds"}
-    {@render entry("All items", kinds.get("") ?? 0, !kind, LayoutList, "var(--muted-foreground)", () => onkind(""))}
+    <RailEntry icon={LayoutList} hue="var(--muted-foreground)" name="All items" n={kinds.get("") ?? 0} on={!kind} onclick={() => onkind("")} />
     {#each KIND_GROUPS as g (g.name)}
       <p class="label">{g.name}</p>
       {#each g.kinds as k (k)}
-        {@const look = lookOf(k)}
-        {@render entry(k, kinds.get(k) ?? 0, kind === k, look.icon, look.hue, () => onkind(k))}
+        <RailEntry {...lookOf(k)} name={k} n={kinds.get(k) ?? 0} on={kind === k} onclick={() => onkind(k)} />
       {/each}
     {/each}
   {:else}
     {@const from = tab}
     {@const look = SOURCE_LOOK[from]}
     {@const every = source === from && !place}
-    {@render entry(from === "shop" ? "Every shop" : "All loot", all[from], every, look.icon, look.hue, () => onplace(every ? "" : from, null))}
+    <RailEntry {...look} name={from === "shop" ? "Every shop" : "All loot"} n={all[from]} on={every} onclick={() => onplace(every ? "" : from, null)} />
     {#each systems as s (s.system)}
       <p class="label">{s.system || "Elsewhere"}</p>
       {#each s.places as { place: p, n } (p.key)}
         {@const on = p.key === place?.key}
-        <button type="button" class="place" class:on aria-pressed={on} style:--hue={look.hue} onclick={() => onplace(on ? "" : from, on ? null : p)}>
+        <button type="button" class:on aria-pressed={on} style:--hue={look.hue} onclick={() => onplace(on ? "" : from, on ? null : p)}>
           <span class="cell">
             <span class="name">{placeName(p.name)}</span>
             <small>{#each placeText(p) as t (t)}<span>{t}</span>{/each}</small>
@@ -110,19 +81,18 @@
       <p class="none">{from === "shop" ? "No shop sells it." : "No place has it as loot."}</p>
     {/each}
   {/if}
-</BrowseRail>
+</SourceRail>
 
 <style>
-  .modes {
-    margin-bottom: 8px;
-  }
   button {
     all: unset;
     box-sizing: border-box;
     display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
     align-items: center;
     width: 100%;
+    height: 44px;
     padding: 0 10px;
     border-radius: var(--radius);
     font-size: 0.875rem;
@@ -130,14 +100,6 @@
     color: var(--text);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
-  }
-  .kind {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    height: 36px;
-  }
-  .place {
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: 44px;
   }
   button:hover {
     background: var(--secondary);
@@ -151,13 +113,6 @@
   button:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
-  }
-  .nil {
-    opacity: 0.45;
-  }
-  .icon {
-    display: grid;
-    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
   }
   .cell {
     min-width: 0;

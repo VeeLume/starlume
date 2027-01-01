@@ -6,6 +6,7 @@ import {
   Box,
   Crosshair,
   CupSoda,
+  Flag,
   Footprints,
   Glasses,
   Hammer,
@@ -20,12 +21,15 @@ import {
   Radar,
   Recycle,
   Rocket,
+  Search,
   Shield,
   ShieldHalf,
   Shirt,
   Snowflake,
   Store,
   Swords,
+  Target,
+  Truck,
   Users,
   Utensils,
   Zap,
@@ -91,6 +95,20 @@ const LOOK: Record<string, Look> = {
 const OTHER: Look = { icon: Box, hue: "var(--text-dim)" };
 /** A shelf's look, or a kind's. */
 export const lookOf = (name: string): Look => LOOK[name] ?? OTHER;
+
+/** A mission ship's kind. */
+const SHIP_LOOK: Record<string, Look> = {
+  Fighters: { icon: Crosshair, hue: ROSE },
+  "Gunships and bombers": { icon: Target, hue: APRICOT },
+  Warships: { icon: Shield, hue: SKY },
+  Freight: { icon: Truck, hue: TEAL },
+  Exploration: { icon: Search, hue: SKY },
+  Starters: { icon: Rocket, hue: TEAL },
+  Industry: { icon: Pickaxe, hue: SAND },
+  "Racing and touring": { icon: Flag, hue: APRICOT },
+  Other: { icon: Box, hue: SAND },
+};
+export const shipLook = (kind: string): Look => SHIP_LOOK[kind] ?? SHIP_LOOK.Other;
 
 export const SOURCE_LOOK: Record<CatalogSource, Look> = {
   shop: { icon: Store, hue: SKY },

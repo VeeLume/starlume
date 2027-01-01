@@ -58,6 +58,8 @@ const SHELVES: Record<string, Shelf> = {
 };
 
 const OTHER = shelf("Clothing and supplies", "Other", "Item");
+/** The shelves' names, in their order. */
+export const shelfNames = () => [...new Set(Object.values(SHELVES).map((s) => s.name))];
 export const shelfOf = (itemType: string): Shelf => SHELVES[itemType] ?? OTHER;
 
 /** The sources, in the order a row shows them. */
