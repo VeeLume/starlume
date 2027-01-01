@@ -1,6 +1,6 @@
 <script lang="ts">
   // Items: everything you can get, by kind, with the easiest way to get it
-  // (design pass 6, Firefly note "Items design pass"). The left column narrows
+  // (passes 6 and 7, Firefly note "Items design pass"). The left column narrows
   // the list to a kind, and to a place that sells it or has it as loot; both
   // hold together. An armour with its pieces and colours is one row. The picked
   // item stands beside the list with all its ways.
@@ -9,12 +9,13 @@
   // blueprints you own and your plans are laid over it while their modules are
   // on. Links from outside: `?sel=` names an item by its GUID, `?q=` a search.
   import { onMount, untrack, type Snippet } from "svelte";
-  import { X } from "lucide-svelte";
+  import { PackageSearch, X } from "lucide-svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { Placeholder, Surface, createBrowseState, createExpansion, createScroller, sampleRows, type GroupHeader, type Status } from "@veelume/ui";
   import BarLead from "$lib/components/BarLead.svelte";
   import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
   import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
   import PartBar from "$lib/components/browse/PartBar.svelte";
   import CatalogRail, { type Tab } from "$lib/components/catalog/CatalogRail.svelte";
   import EntryRow from "$lib/components/catalog/EntryRow.svelte";
@@ -243,6 +244,7 @@
   let tab = $state<Tab>(browse.values.place.startsWith("loot:") ? "loot" : browse.values.place ? "shop" : "kinds");
   const priced = $derived(!!itemCatalog.prices?.fetchedAt);
   const title = $derived(v.kind || "All items");
+  const look = $derived(v.kind ? lookOf(v.kind) : { icon: PackageSearch, hue: "var(--primary)" });
   /** All the kind has, whatever the filters leave of them, so none moves. */
   const parts = $derived(v.kind ? partsOf(itemCatalog.entries.filter((e) => e.kind === v.kind && (v.from === UNKNOWN || e.members.some((m) => hasSource(m, ""))))) : []);
   const share = (n: number, of: number) => (of ? (n / of) * 100 : 0);
@@ -306,25 +308,31 @@
   />
 {/snippet}
 
+{#snippet chip()}
+  {#if place}
+    {@const { icon: Icon, hue } = SOURCE_LOOK[place.source]}
+    <button type="button" class="place" style:--hue={hue} aria-label="Leave {placeName(place.name)}" data-tip={placeText(place).join(", ")} onclick={() => show({ from: "", place: "" })}>
+      <Icon size={15} />{placeName(place.name)}<X size={13} />
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet head(menu: Snippet | undefined)}
-  <div class="title">
-    {#if menu}{@render menu()}{:else}<h2>{title}</h2>{/if}
-    {#if place}
-      {@const { icon: Icon, hue } = SOURCE_LOOK[place.source]}
-      <button type="button" class="place" aria-label="Leave {placeName(place.name)}" data-tip={placeText(place).join(", ")} onclick={() => show({ from: "", place: "" })}>
-        <span style:color={hue}><Icon size={14} /></span>{placeName(place.name)}<X size={14} />
-      </button>
-    {/if}
-    {#if status === "ready"}
-      <div class="facts">
-        <span><b>{fmtN(inKind.length)}</b>{inKind.length === 1 ? "item" : "items"}</span>
-        {#if priced}<span><b>{fmtN(withSource(inKind, "shop"))}</b>sold in shops</span>{/if}
-        {#if showHeld}<span><b>{fmtN(inKind.filter((h) => heldIn(h.entry.members)).length)}</b>you hold</span>{/if}
-      </div>
-    {/if}
-  </div>
+  <ListHead
+    icon={look.icon}
+    hue={look.hue}
+    title={menu ?? title}
+    beside={place ? chip : undefined}
+    figures={status === "ready"
+      ? [
+          { value: fmtN(inKind.length), label: inKind.length === 1 ? "item" : "items" },
+          ...(priced ? [{ value: fmtN(withSource(inKind, "shop")), label: "sold in shops" }] : []),
+          ...(showHeld ? [{ value: fmtN(inKind.filter((h) => heldIn(h.entry.members)).length), label: "you hold" }] : []),
+        ]
+      : []}
+  />
   {#if parts.length > 1}
-    <PartBar label="Parts" parts={bars} picked={v.part} hue={SOURCE_LOOK.shop.hue} onpick={(part) => show({ part })} />
+    <PartBar label="Parts" parts={bars} picked={v.part} hue={look.hue} onpick={(part) => show({ part })} />
   {/if}
 {/snippet}
 
@@ -340,7 +348,7 @@
 
 {#if plans && plansStore.error}<p class="error">{plansStore.error}</p>{/if}
 
-<BrowseColumns bind:beside {rail} railLabel="Kinds and places" heading={title} listLabel="Items" {head} picked={!!picked} onback={() => browse.set("sel", "")}>
+<BrowseColumns --browse-pane="clamp(420px, 29.5%, 500px)" bind:beside {rail} railLabel="Kinds and places" heading={title} listLabel="Items" {head} picked={!!picked} onback={() => browse.set("sel", "")}>
   {#snippet list()}
     {#if status === "ready" && !shown.length && unknown && v.from !== UNKNOWN}
       <button type="button" class="link" onclick={() => show({ from: UNKNOWN, place: "" })}>Show {fmtN(unknown)} with no known source</button>
@@ -376,60 +384,30 @@
   .error {
     margin: 0;
   }
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    height: 32px;
-  }
-  h2 {
-    margin: 0;
-    white-space: nowrap;
-  }
   .place {
     all: unset;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    height: 28px;
-    padding: 0 8px 0 10px;
-    border-radius: var(--radius);
-    background: var(--accent);
-    font-size: 0.8125rem;
-    font-weight: 500;
+    gap: 8px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--hue) 24%, var(--background));
+    font-size: 0.875rem;
+    font-weight: var(--weight-semibold);
     white-space: nowrap;
     cursor: pointer;
   }
   .place:hover {
-    background: var(--secondary-hover, var(--secondary));
+    background: color-mix(in oklab, var(--hue) 34%, var(--background));
+  }
+  .place > :global(svg:first-child) {
+    color: color-mix(in oklab, var(--hue) 75%, var(--foreground));
   }
   .place:focus-visible,
   .link:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
-  }
-  .place span {
-    display: grid;
-  }
-  /* One line: what has no room beside a picked place wraps out of sight, so
-     picking one moves nothing. */
-  .facts {
-    flex: 1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 16px;
-    height: 22px;
-    overflow: hidden;
-    font-size: 0.75rem;
-    line-height: 22px;
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-  }
-  .facts b {
-    margin-right: 5px;
-    font-size: 0.875rem;
-    font-weight: var(--weight-semibold);
-    color: var(--text-strong);
   }
   .section {
     display: flex;

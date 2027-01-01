@@ -2,7 +2,7 @@
 // one row, the places items are sold and found at, and the easiest way to get
 // each. Pure; what is yours comes in as functions.
 
-import type { CatalogBoxNameView, CatalogItemView, CatalogPlaceView, CatalogSource } from "$lib/bindings";
+import type { CatalogBoxNameView, CatalogFactView, CatalogItemView, CatalogPlaceView, CatalogSource } from "$lib/bindings";
 import { SOURCES, boxName, fmtChance, fmtCraft, fmtN, found, plural, type Shelved } from "./model";
 
 // ── Kinds and parts ─────────────────────────────────────────────────────────
@@ -264,10 +264,15 @@ export interface Around {
   read: boolean;
 }
 
-/** One way to get an item, as a figure and what stands under it. */
+/** One way to get an item, as a figure with its unit and what stands under it. */
 export interface Way {
   source: CatalogSource;
+  /** Several of them, and this is the lowest. */
+  from: boolean;
+  /** A price, a chance, or a few words. */
   figure: string;
+  /** Empty for words. */
+  unit: string;
   under: string;
 }
 
@@ -298,33 +303,34 @@ const shortPlace = (name: string) => placeName(name).replace(/ \(.*\)$/, "").rep
 export function easiest(members: Member[], { places, owns, read }: Around): Way | null {
   const { item } = byEase(members, owns)[0];
   const source = waysOf(item, owns)[0];
+  const words = { source, from: false, unit: "" };
   switch (source) {
     case "shop": {
       const [place, price] = item.shops[0];
       const several = members.some((m) => m.item.shops.length && m.item.shops[0][1] !== price);
       const more = item.shops.length - 1;
-      return { source, figure: `${several ? "from " : ""}${fmtN(price)} aUEC`, under: shortPlace(places[place].name) + (more ? ` and ${more} more` : "") };
+      return { source, from: several, figure: fmtN(price), unit: "aUEC", under: shortPlace(places[place].name) + (more ? ` and ${more} more` : "") };
     }
     case "craft": {
       const { blueprint, seconds } = item.craft!;
       return {
-        source,
+        ...words,
         figure: owns(blueprint) ? "You can craft it" : read ? "Needs its blueprint" : "Can be crafted",
         under: seconds ? `${fmtCraft(seconds)} to craft` : "",
       };
     }
     case "market": {
       const { price, listings } = item.market!;
-      return { source, figure: `~${fmtN(price)} aUEC`, under: listings ? `${plural(listings, "player offers", "players offer")} it` : "No offer right now" };
+      return { source, from: false, figure: `~${fmtN(price)}`, unit: "aUEC", under: listings ? `${plural(listings, "player offers", "players offer")} it` : "No offer right now" };
     }
     case "loot": {
       const [place, chance] = item.loot[0];
-      return { source, figure: `${fmtChance(chance)} a box`, under: places[place].name };
+      return { source, from: false, figure: fmtChance(chance), unit: "a box", under: places[place].name };
     }
     case "ship":
-      return { source, figure: `On ${plural(item.ships, "mission ship")}`, under: "" };
+      return { ...words, figure: plural(item.ships, "mission ship"), under: "" };
     case "reward":
-      return { source, figure: "Mission reward", under: "" };
+      return { ...words, figure: "Mission reward", under: "" };
     default:
       return null;
   }
@@ -344,14 +350,16 @@ export function atPlace(members: Member[], place: Place, { places, boxes }: Arou
   if (!best) return null;
   if (place.source === "loot") {
     const [, chance, box] = best.item.loot.find(([p]) => p === place.index)!;
-    return { source: "loot", figure: `${fmtChance(chance)} a box`, under: boxName(box == null ? { name: null, body: false } : boxes[box]) };
+    return { source: "loot", from: false, figure: fmtChance(chance), unit: "a box", under: boxName(box == null ? { name: null, body: false } : boxes[box]) };
   }
   const priceOf = (m: Member) => m.item.shops.find(([p]) => p === place.index)![1];
   const price = priceOf(best);
   const [least, low] = best.item.shops[0];
   return {
     source: "shop",
-    figure: `${others.some((m) => priceOf(m) !== price) ? "from " : ""}${fmtN(price)} aUEC`,
+    from: others.some((m) => priceOf(m) !== price),
+    figure: fmtN(price),
+    unit: "aUEC",
     under: low < price ? `${fmtN(low)} in ${shortPlace(places[least].name)}` : best.item.shops.length > 1 ? "Nowhere cheaper" : "Only here",
   };
 }
@@ -452,4 +460,20 @@ export function factsOf({ entry, members, sub }: Pick<Row, "entry" | "members" |
     storage ? "" : (item.note ?? ""),
     item.maker === "Unknown" ? "" : (item.maker ?? ""),
   ].filter(Boolean);
+}
+
+/** An item's facts as the few figures its pane starts with, as many short ones
+ *  as stand side by side, and the rest. Who makes it stands under its name. */
+export function figuresOf(facts: CatalogFactView[]): { figures: CatalogFactView[]; rest: CatalogFactView[] } {
+  const told = facts.filter((f) => f.label !== "Maker");
+  const figures: CatalogFactView[] = [];
+  /** In letters of the caption; those of a figure are larger. */
+  let room = 48;
+  for (const f of told) {
+    const wide = Math.max(f.value.length * 1.6, f.label.length);
+    if (figures.length === 4 || f.value.length > 15 || wide > room) continue;
+    figures.push(f);
+    room -= wide;
+  }
+  return { figures, rest: told.filter((f) => !figures.includes(f)) };
 }

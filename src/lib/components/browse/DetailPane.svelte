@@ -69,7 +69,7 @@
   </header>
   <div class="scroll" bind:this={box}>
     {#if figures.length}
-      <dl class="figures">
+      <dl class="figures" class:few={figures.length < 4}>
         {#each figures as f (f.label)}<div><dd class:good={f.good}>{f.value}</dd><dt>{f.label}</dt></div>{/each}
       </dl>
     {/if}
@@ -144,6 +144,10 @@
     justify-content: space-between;
     gap: 10px 12px;
     margin: 4px 0 0;
+  }
+  .few {
+    justify-content: flex-start;
+    column-gap: 30px;
   }
   dt {
     font-size: 0.75rem;

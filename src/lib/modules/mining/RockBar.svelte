@@ -12,7 +12,7 @@
   import { dataStore } from "$lib/state/data.svelte";
   import { captureScan, miningStore, parseNumber, pickRock, readScreenshot, type RockRow, type RockSource, useOverlayRock } from "$lib/state/mining.svelte";
   import { followOverlayReads, overlayTabStore } from "$lib/state/overlay.svelte";
-  import Choice from "./Choice.svelte";
+  import Choice from "$lib/components/Choice.svelte";
   import { int, namesOf, rockName } from "./format";
   import { titleOre } from "./plates";
 

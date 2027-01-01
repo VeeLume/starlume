@@ -12,7 +12,7 @@
   import { miningStore, miningUi, parseNumber, setDistance, setLead, setMassOverride } from "$lib/state/mining.svelte";
   import { alternatives, byOutcome, improves } from "./alternatives";
   import ChargeBar from "./ChargeBar.svelte";
-  import Choice from "./Choice.svelte";
+  import Choice from "$lib/components/Choice.svelte";
   import Facts, { type Fact } from "./Facts.svelte";
   import MassBand from "./MassBand.svelte";
   import OnRock from "./OnRock.svelte";

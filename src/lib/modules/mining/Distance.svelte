@@ -6,7 +6,7 @@
   // distance drifts differently when the ship hovers and when the rock turns.
   import type { YourSetupView } from "$lib/bindings";
   import { miningStore, setDistance, setSurface } from "$lib/state/mining.svelte";
-  import Choice from "./Choice.svelte";
+  import Choice from "$lib/components/Choice.svelte";
 
   let { yours, distance }: { yours: YourSetupView | null; distance: number | null } = $props();
 

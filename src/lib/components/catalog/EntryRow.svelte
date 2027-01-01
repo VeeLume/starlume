@@ -1,8 +1,9 @@
 <script lang="ts">
   // A row of Items: an item, or an armour with its pieces, and the easiest way
-  // to get it; with a place picked, what that place asks. What comes in several
-  // colours or versions opens them under itself, each a row like it. The name
-  // is the row's button, stretched under the rest.
+  // to get it, its price the largest thing; with a place picked, what that
+  // place asks. The other ways are small marks. What comes in several colours
+  // or versions opens them under itself, each a row like it. The name is the
+  // row's button, stretched under the rest.
   import { Bookmark, Target } from "lucide-svelte";
   import Chevron from "$lib/components/Chevron.svelte";
   import { atPlace, easiest, factsOf, variantWord, type Around, type Heading, type Place, type Row } from "$lib/catalog/browse";
@@ -51,33 +52,36 @@
   });
 </script>
 
-<div class="row" class:sub={row.sub} class:on={selected} data-open>
-  <span>{#if !row.sub}<span class="tile" style:--hue={look.hue}><Icon size={15} /></span>{/if}</span>
-  <button type="button" class="hit" aria-pressed={selected} onclick={onpick}>
-    <b>{row.title}</b>
-    <small>{#each facts as f, i (i)}<span>{f}</span>{/each}</small>
-  </button>
-  <span class="over">
-    {#if row.more}
-      <button type="button" class="more" aria-expanded={row.open} aria-label="{words} of {row.title}" onclick={ontoggle}>{words}<Chevron open={row.open} dir="right" /></button>
-    {/if}
+<div class="row" class:sub={row.sub} class:on={selected} data-open style:--hue={look.hue}>
+  <span>{#if !row.sub}<span class="tile"><Icon size={15} /></span>{/if}</span>
+  <span class="what">
+    <span class="title">
+      <button type="button" class="hit" aria-pressed={selected} onclick={onpick}><b>{row.title}</b></button>
+      {#if row.more}
+        <button type="button" class="more over" aria-expanded={row.open} aria-label="{words} of {row.title}" onclick={ontoggle}>{words}<Chevron open={row.open} dir="right" /></button>
+      {/if}
+    </span>
+    {#if facts.length}<span class="facts">{#each facts as f, i (i)}<small>{f}</small>{/each}</span>{/if}
   </span>
-  <span class="way">
+  <span class="ways">
     {#if way && wayLook}
       {@const Way = wayLook.icon}
-      <span class="icon" style:color={wayLook.hue} role="img" aria-label={SOURCE_NAME[way.source]}><Way size={16} /></span>
-      <span class="cell"><span>{way.figure}</span><small>{way.under}</small></span>
-    {:else}
-      <span></span><span class="cell none">No known source</span>
+      <span class="first over" style:--hue={wayLook.hue} role="img" aria-label={SOURCE_NAME[way.source]} data-tip={SOURCE_NAME[way.source]}><Way size={15} /></span>
     {/if}
-  </span>
-  <span class="others">
     {#each others as s (s)}
       {@const Other = SOURCE_LOOK[s].icon}
-      <span class="icon over" style:color={SOURCE_LOOK[s].hue} role="img" aria-label={SOURCE_NAME[s]} data-tip={SOURCE_NAME[s]}><Other size={14} /></span>
+      <span class="other over" style:--hue={SOURCE_LOOK[s].hue} role="img" aria-label={SOURCE_NAME[s]} data-tip={SOURCE_NAME[s]}><Other size={14} /></span>
     {/each}
   </span>
-  <span class="cell held">{#if held}<span>{fmtN(held)}</span><small>held</small>{/if}</span>
+  <span class="held">{#if held}<span>{fmtN(held)}</span><small>held</small>{/if}</span>
+  <span class="cost">
+    {#if way}
+      <span class="sum" class:words={!way.unit}>{#if way.from}<small>from</small>{/if}<b>{way.figure}</b>{#if way.unit}<small>{way.unit}</small>{/if}</span>
+      <small class="under">{way.under}</small>
+    {:else}
+      <small>No known source</small>
+    {/if}
+  </span>
   <span class="end over">
     {#if one}
       <ItemPlan item={one} small />
@@ -95,7 +99,7 @@
     position: relative;
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto 200px 92px 40px 52px;
+    grid-template-columns: 30px minmax(0, 1fr) 108px 40px 176px 52px;
     column-gap: 14px;
     align-items: center;
     width: 100%;
@@ -103,7 +107,7 @@
     padding: 0 10px;
     border-radius: var(--radius);
     font-size: 0.875rem;
-    line-height: 1.35;
+    line-height: 1.3;
     color: var(--text);
     font-variant-numeric: tabular-nums;
   }
@@ -114,32 +118,55 @@
   .sub::before {
     content: "";
     position: absolute;
-    left: 23px;
+    left: 24px;
     top: 0;
     bottom: 0;
     width: 1px;
-    background: var(--border);
+    background: color-mix(in oklab, var(--hue) 35%, var(--background));
   }
   .row:hover {
     background: var(--secondary);
   }
   .row.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 15%, var(--background));
   }
-  .tile {
+  .tile,
+  .first {
     display: grid;
+    flex: none;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius);
-    color: var(--hue);
-    background: color-mix(in srgb, var(--hue) 12%, transparent);
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
+    background: color-mix(in oklab, var(--hue) 18%, var(--background));
+  }
+  .on .tile,
+  .on .first {
+    background: color-mix(in oklab, var(--hue) 32%, var(--background));
+  }
+  .first {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+  .what {
+    min-width: 0;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .hit {
     all: unset;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
   }
+  /* The whole row. */
   .hit::before {
     content: "";
     position: absolute;
@@ -151,37 +178,43 @@
     outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
-  .hit > *,
-  .cell > * {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   b {
     font-weight: var(--weight-semibold);
   }
   small {
     font-size: 0.75rem;
     color: var(--text-dim);
+    white-space: nowrap;
   }
-  small span {
-    margin-right: 12px;
+  /* One line: a fact that has no room wraps out of sight as a whole. */
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    height: 1rem;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1rem;
   }
-  .sub .hit {
+  .facts small {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sub .what {
     display: flex;
     align-items: baseline;
-    gap: 12px;
+    gap: 14px;
   }
-  .sub b {
+  .sub .title {
     flex: none;
     max-width: 70%;
+  }
+  .sub .hit b {
     font-weight: 400;
   }
-  .sub .hit small {
-    min-width: 0;
-  }
-  .cell {
+  .sub .facts {
+    flex: 1;
     min-width: 0;
   }
   .over {
@@ -189,44 +222,64 @@
   }
   .more {
     all: unset;
+    position: relative;
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 6px;
-    border-radius: var(--radius);
+    gap: 3px;
+    height: 20px;
+    padding: 0 5px;
+    margin-left: -5px;
+    border-radius: 5px;
     font-size: 0.75rem;
     white-space: nowrap;
     color: var(--text-dim);
     cursor: pointer;
   }
   .more:hover {
-    background: var(--secondary-hover, var(--accent));
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
     color: var(--text);
   }
-  .way {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    gap: 10px;
-    align-items: center;
-    min-width: 0;
-  }
-  .icon {
-    display: grid;
-  }
-  .none {
-    color: var(--text-dim);
-  }
-  .others {
+  .ways {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
     gap: 7px;
   }
-  .held {
+  .other {
+    display: grid;
+    color: color-mix(in oklab, var(--hue) 75%, var(--foreground));
+  }
+  .held,
+  .cost {
+    min-width: 0;
     text-align: right;
+  }
+  .held > *,
+  .cost > * {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .held > span {
     color: var(--success-text);
+  }
+  .sum b {
+    font-size: 1.125rem;
+    line-height: 1.2;
+    color: var(--text-strong);
+  }
+  .sum small:first-child {
+    margin-right: 5px;
+  }
+  .sum small:last-child {
+    margin-left: 5px;
+  }
+  .sum.words b {
+    font-size: 0.875rem;
+  }
+  .sub .sum b {
+    font-size: 1rem;
   }
   .end {
     display: flex;
@@ -248,16 +301,16 @@
   /* Beside the pane in a smaller window: the pane has the rest. */
   @container rows (max-width: 699px) {
     .row {
-      grid-template-columns: 28px minmax(0, 1fr) auto 184px 40px 52px;
+      grid-template-columns: 30px minmax(0, 1fr) 26px 40px 160px 52px;
       column-gap: 12px;
     }
-    .others {
+    .other {
       display: none;
     }
   }
   @container rows (max-width: 599px) {
     .row {
-      grid-template-columns: 28px minmax(0, 1fr) auto 164px 40px;
+      grid-template-columns: 30px minmax(0, 1fr) 26px 34px 176px;
     }
     .end {
       display: none;
@@ -265,7 +318,7 @@
   }
   @container rows (max-width: 479px) {
     .row {
-      grid-template-columns: 28px minmax(0, 1fr) auto 140px;
+      grid-template-columns: 30px minmax(0, 1fr) 26px 150px;
       column-gap: 10px;
     }
     .held {

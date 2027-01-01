@@ -7,6 +7,7 @@
     icon,
     hue,
     title,
+    beside = undefined,
     figures = [],
     actions = undefined,
   }: {
@@ -14,6 +15,8 @@
     hue: string;
     /** A name, or the menu that picks it in a narrower window. */
     title: string | Snippet;
+    /** What else narrows the list, beside the name. */
+    beside?: Snippet;
     figures?: { value: string; label: string; tip?: string }[];
     actions?: Snippet;
   } = $props();
@@ -24,7 +27,7 @@
 <header style:--hue={hue}>
   <span class="tile"><Icon size={29} strokeWidth={1.6} /></span>
   <div class="what">
-    {#if typeof title === "string"}<h2>{title}</h2>{:else}{@render title()}{/if}
+    <div class="name">{#if typeof title === "string"}<h2>{title}</h2>{:else}{@render title()}{/if}{@render beside?.()}</div>
     <p>{#each figures as f (f.label)}<span data-tip={f.tip}><b>{f.value}</b>{f.label}</span>{/each}</p>
   </div>
   {@render actions?.()}
@@ -52,7 +55,14 @@
     flex: 1;
     min-width: 0;
   }
+  .name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
+  }
   h2 {
+    min-width: 0;
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -7,9 +7,9 @@
   // from. A kind and a place narrow the list together, so each counts what the
   // other one leaves.
   import { LayoutList } from "lucide-svelte";
-  import { ViewTabs } from "@veelume/ui";
   import type { CatalogSource } from "$lib/bindings";
   import BrowseRail from "$lib/components/browse/BrowseRail.svelte";
+  import Choice from "$lib/components/Choice.svelte";
   import { KIND_GROUPS, placeGroups, placeName, placeText, type Place } from "$lib/catalog/browse";
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import { fmtN } from "$lib/catalog/model";
@@ -67,12 +67,12 @@
 </script>
 
 {#snippet top()}
-  <div class="tabs"><ViewTabs views={TABS} view={tab} onview={(t) => (tab = t as Tab)} label="Browse by" class="h-9" /></div>
+  <div class="modes"><Choice label="Browse by" options={TABS} value={tab} onchange={(t) => (tab = t as Tab)} /></div>
 {/snippet}
 
 {#snippet entry(name: string, n: number, on: boolean, Icon: typeof LayoutList, hue: string, press: () => void)}
-  <button type="button" class="kind" class:on class:nil={!n} aria-pressed={on} onclick={press}>
-    <span class="icon" style:color={hue}><Icon size={16} /></span>
+  <button type="button" class="kind" class:on class:nil={!n} aria-pressed={on} style:--hue={hue} onclick={press}>
+    <span class="icon"><Icon size={16} /></span>
     <span class="name">{name}</span>
     <small>{fmtN(n)}</small>
   </button>
@@ -81,7 +81,7 @@
 <!-- The lists are read again by themselves once UEX has new ones. -->
 <BrowseRail label="Kinds and places" {top} {note} read busy={false} onread={prices && !prices.online ? undefined : null}>
   {#if tab === "kinds"}
-    {@render entry("All items", kinds.get("") ?? 0, !kind, LayoutList, "var(--text-dim)", () => onkind(""))}
+    {@render entry("All items", kinds.get("") ?? 0, !kind, LayoutList, "var(--muted-foreground)", () => onkind(""))}
     {#each KIND_GROUPS as g (g.name)}
       <p class="label">{g.name}</p>
       {#each g.kinds as k (k)}
@@ -98,7 +98,7 @@
       <p class="label">{s.system || "Elsewhere"}</p>
       {#each s.places as { place: p, n } (p.key)}
         {@const on = p.key === place?.key}
-        <button type="button" class="place" class:on aria-pressed={on} onclick={() => onplace(on ? "" : from, on ? null : p)}>
+        <button type="button" class="place" class:on aria-pressed={on} style:--hue={look.hue} onclick={() => onplace(on ? "" : from, on ? null : p)}>
           <span class="cell">
             <span class="name">{placeName(p.name)}</span>
             <small>{#each placeText(p) as t (t)}<span>{t}</span>{/each}</small>
@@ -113,9 +113,8 @@
 </BrowseRail>
 
 <style>
-  .tabs {
-    margin-bottom: 6px;
-    border-bottom: 1px solid var(--border);
+  .modes {
+    margin-bottom: 8px;
   }
   button {
     all: unset;
@@ -144,7 +143,10 @@
     background: var(--secondary);
   }
   button.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 15%, var(--background));
+  }
+  button.on .name {
+    font-weight: var(--weight-semibold);
   }
   button:focus-visible {
     outline: 2px solid var(--primary);
@@ -155,6 +157,7 @@
   }
   .icon {
     display: grid;
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
   }
   .cell {
     min-width: 0;
