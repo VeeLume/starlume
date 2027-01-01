@@ -143,4 +143,10 @@
       grid-template-columns: repeat(7, minmax(0, 1fr));
     }
   }
+  /* Alpha's "per shot" is the one unit too long for seven in so little room. */
+  @container (min-width: 560px) and (max-width: 720px) {
+    .tile:first-child small span {
+      display: none;
+    }
+  }
 </style>

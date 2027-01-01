@@ -4,19 +4,19 @@
   // get one, its editions and what it comes with.
   import type { Component } from "svelte";
   import { Button } from "@veelume/ui";
-  import { Bookmark, ExternalLink, MapPin, Rocket, Store } from "lucide-svelte";
-  import type { OfferView, ShipRowView } from "$lib/bindings";
+  import { Bookmark, MapPin, Rocket } from "lucide-svelte";
+  import type { ShipRowView } from "$lib/bindings";
   import { shipLook } from "$lib/catalog/look";
   import { fmtN, plural } from "$lib/catalog/model";
   import DetailPane from "$lib/components/browse/DetailPane.svelte";
   import PaneLine from "$lib/components/browse/PaneLine.svelte";
+  import GetShip from "./GetShip.svelte";
   import OwnedLine from "$lib/components/items/OwnedLine.svelte";
   import { copyHeadings, FITTED, myItemsShipHref, SAVED } from "$lib/ownedShips";
   import { settingsStore } from "$lib/state/settings.svelte";
-  import { shipsLoadouts, shipsOwned, shipsPrices, shipsStock } from "$lib/state/ships.svelte";
+  import { shipsLoadouts, shipsOwned, shipsStock } from "$lib/state/ships.svelte";
   import RatingTiles from "./RatingTiles.svelte";
   import ShipPicture from "./ShipPicture.svelte";
-  import UexLink from "./UexLink.svelte";
   import { SYSTEMS } from "./SlotCards.svelte";
   import type { RatedShip } from "./model/fleet";
   import type { ListShip } from "./model/list";
@@ -66,23 +66,6 @@
   const saved = $derived(shipsLoadouts.of(s.guid));
   const myItems = $derived(settingsStore.current?.enabled_modules.includes("items") ?? false);
 
-  // ── Where to get one ──────────────────────────────────────────────────────
-  const FIRST = 2;
-  const prices = $derived(shipsPrices.of(s.guid));
-  let every = $state(false);
-  $effect.pre(() => {
-    void s.guid;
-    every = false;
-  });
-  const buy = $derived(prices?.buy ?? (m?.buy ? [m.buy] : []));
-  const rent = $derived(prices?.rent ?? (m?.rent ? [m.rent] : []));
-  const more = $derived(Math.max(0, buy.length - FIRST) + Math.max(0, rent.length - 1));
-  const ago = (t: number) => {
-    const d = Math.floor((Date.now() / 1000 - t) / 86400);
-    return d < 1 ? "seen today" : d < 2 ? "seen yesterday" : `seen ${d} days ago`;
-  };
-  const place = (o: OfferView) => o.place.split(" · ").slice(0, 2).filter((p) => !o.terminal.includes(p)).join(", ");
-
   const parts = $derived.by(() => {
     const slots = shipsStock.of(s.guid);
     return slots ? [...fittedParts(slots)] : [];
@@ -117,19 +100,7 @@
     </section>
   {/if}
 
-  <section>
-    <h3>Get one</h3>
-    {#each every ? buy : buy.slice(0, FIRST) as o (o.terminal + o.place)}
-      <OwnedLine line={{ icon: Store, hue: "var(--hue-teal)", name: o.terminal, facts: [place(o), ago(o.updated)], value: `${fmtN(o.price)} aUEC` }} />
-    {/each}
-    {#each every ? rent : rent.slice(0, 1) as o (o.terminal + o.place)}
-      <OwnedLine line={{ icon: Store, hue: "var(--hue-sand)", name: o.terminal, facts: ["To rent", place(o), ago(o.updated)], value: `${fmtN(o.price)} a day` }} />
-    {/each}
-    {#if m?.storeUsd}<OwnedLine line={{ icon: ExternalLink, hue: "var(--muted-foreground)", name: "Pledge store", value: `$${fmtN(m.storeUsd)}` }} />{/if}
-    {#if !buy.length && !rent.length && !m?.storeUsd}<OwnedLine line={{ icon: Store, hue: "var(--muted-foreground)", name: "Not sold anywhere", quiet: true }} />{/if}
-    {#if more && !every}<p><button type="button" class="link" onclick={() => (every = true)}>Show {plural(more, "more shop")}</button></p>{/if}
-    {#if buy.length || rent.length}<p class="source">Prices from <UexLink />, reported by players</p>{/if}
-  </section>
+  <GetShip ship={s.guid} />
 
   {#if f?.deflection}
     <section>
@@ -175,9 +146,5 @@
   }
   p {
     margin: 6px 0 0;
-  }
-  .source {
-    font-size: 0.75rem;
-    color: var(--text-dim);
   }
 </style>

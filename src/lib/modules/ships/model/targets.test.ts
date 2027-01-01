@@ -37,8 +37,8 @@ describe("targets", () => {
   });
   it("are counted once in a strip", () => {
     const bars = barsOf(t.targets, t.guns[0], 0, scaleOf(t.targets, t.guns));
-    expect(bars.reduce((n, b) => n + b.n, 0)).toBe(3);
-    expect(bars.filter((b) => b.hit).reduce((n, b) => n + b.n, 0)).toBe(2);
+    expect(bars.reduce((n, b) => n + b.ships.length, 0)).toBe(3);
+    expect(bars.filter((b) => b.hit).reduce((n, b) => n + b.ships.length, 0)).toBe(2);
   });
   it("read their times", () => {
     expect([0, 0.4, 8, 125, 4000, null].map(timeText)).toEqual(["none", "<1 s", "8 s", "2 min", "1 h 7 min", "–"]);

@@ -9,6 +9,9 @@ const TURN_MS = 450;
 const ELEVATION = (12 * Math.PI) / 180;
 /** A part this close to the ship's axis has no side to turn to. */
 const CENTRED = 0.04;
+/** Width over height from which on the viewer's own framing leaves room at
+ *  the ship's sides (sc-render's `frame`). */
+const FULL_WIDTH = 1.2;
 
 /** Shortest signed way from angle `a` to angle `b`. */
 export function shortest(a: number, b: number): number {
@@ -39,6 +42,16 @@ export class Turntable {
       controls.target.y + Math.sin(azimuth) * flat,
       controls.target.z + Math.sin(ELEVATION) * distance,
     );
+    controls.update();
+  }
+
+  /** Further off, so that the ship fits the middle between two columns:
+   *  `free` is the middle's share of the width. Once after each `frame`. */
+  fit(free: number) {
+    const { camera, controls } = this.view;
+    const far = (aspect: number) => Math.max(1, FULL_WIDTH / aspect);
+    const by = far(camera.aspect * free) / far(camera.aspect);
+    camera.position.sub(controls.target).multiplyScalar(by).add(controls.target);
     controls.update();
   }
 

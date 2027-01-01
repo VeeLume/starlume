@@ -1,7 +1,9 @@
 <script lang="ts">
   // Every gun's shot against the armour of every ship: the ships stand from the
   // thinnest armour to the thickest, and the shot gets past all to its left.
+  // Pointing at a bar names its ships.
   import { KIND_NAME } from "./model/fight";
+  import { bareName } from "./model/list";
   import { armourOf, barsOf, scaleOf, type Target, type TargetGun } from "./model/targets";
 
   let { guns, targets, picked, was }: { guns: TargetGun[]; targets: Target[]; picked: Target | null; /** How many it could damage before, by gun and place. */ was: (g: TargetGun) => number | null } = $props();
@@ -10,11 +12,27 @@
   const strips = $derived(
     guns.map((g, i) => {
       const bars = barsOf(targets, g, i, scale);
-      const most = Math.max(...bars.map((b) => b.n), 1);
+      const most = Math.max(...bars.map((b) => b.ships.length), 1);
       const old = was(g);
-      return { g, bars: bars.map((b) => ({ ...b, h: 18 + (b.n / most) * 82 })), by: old === null ? 0 : g.hurts - old };
+      return { g, bars: bars.map((b) => ({ ...b, h: 18 + (b.ships.length / most) * 82 })), by: old === null ? 0 : g.hurts - old };
     }),
   );
+  /** The place along a strip under the pointer, and the ships standing there. */
+  let over = $state<{ strip: number; x: number } | null>(null);
+  function point(e: PointerEvent, strip: number, bars: { x: number }[]) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const at = (e.clientX - r.left) / r.width;
+    const b = bars.find((b) => at >= b.x && at < b.x + 1 / 56);
+    over = b ? { strip, x: b.x } : null;
+  }
+  const there = $derived.by(() => {
+    const s = over && strips[over.strip];
+    const ships = s ? s.bars.filter((b) => b.x === over!.x).flatMap((b) => b.ships.map((t) => ({ t, hit: b.hit }))) : [];
+    if (!s || !ships.length) return null;
+    const armour = ships.map(({ t }) => armourOf(t.figures, s.g.kind ?? "physical"));
+    const [lo, hi] = [n(Math.min(...armour)), n(Math.max(...armour))];
+    return { ships, armour: lo === hi ? lo : `${lo} to ${hi}` };
+  });
   const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 1 : 0 });
 </script>
 
@@ -28,10 +46,18 @@
   {#each strips as { g, bars, by }, i (g.gun.item + g.gun.turret)}
     <div class="strip">
       <span class="who"><b data-tip={g.gun.name}>{g.gun.count}× {g.gun.name}</b><small>{g.gun.turret ? "Turrets" : "Pilot"}</small></span>
+      <span class="field" role="presentation" onpointermove={(e) => point(e, i, bars)} onpointerleave={() => (over = null)}>
       <span class="plot" role="img" aria-label="{g.gun.name} damages {g.hurts} of {targets.length} ships">
         {#if g.kind}<i class="reach" style:width="{scale.at(g.alpha) * 100}%"></i>{/if}
-        {#each bars as b (`${b.x} ${b.hit}`)}<u class:hit={b.hit} style:left="{b.x * 100}%" style:height="{b.h}%"></u>{/each}
+        {#each bars as b (`${b.x} ${b.hit}`)}<u class:hit={b.hit} class:on={over?.strip === i && over.x === b.x} style:left="{b.x * 100}%" style:height="{b.h}%"></u>{/each}
         {#if picked && g.kind}<i class="mark" class:past={picked.by[i]} style:left="{scale.at(armourOf(picked.figures, g.kind)) * 100}%"></i>{/if}
+      </span>
+      {#if there && over?.strip === i}
+        <span class="ships" style:left="{over.x * 100}%" style:translate="{-over.x * 100}% 0">
+          <span class="top"><b>{there.ships.length === 1 ? "1 ship" : `${there.ships.length} ships`}</b><small>Armour {there.armour}</small></span>
+          <span class="names" style:--columns={Math.min(4, Math.ceil(there.ships.length / 12))}>{#each there.ships as { t, hit } (t.ship.guid)}<span class:hit>{bareName(t.ship)}</span>{/each}</span>
+        </span>
+      {/if}
       </span>
       <span class="fig"><b>{g.kind ? n(g.alpha) : "–"}</b><small>{g.kind ? `${KIND_NAME[g.kind].toLowerCase()} per shot` : "no hull damage"}</small></span>
       <span class="fig"><b>{g.hurts}{#if by}<em class:good={by > 0} class:bad={by < 0}>{by > 0 ? "+" : ""}{by}</em>{/if}</b><small>of {targets.length} ships</small></span>
@@ -42,6 +68,8 @@
 
 <style>
   .strips {
+    position: relative;
+    z-index: 2;
     container-type: inline-size;
     display: grid;
     gap: 6px;
@@ -112,6 +140,52 @@
     background: var(--sunk);
     overflow: hidden;
   }
+  .field {
+    position: relative;
+    min-width: 0;
+  }
+  /* Over the strips and the list below, and never in the pointer's way. */
+  .ships {
+    position: absolute;
+    top: calc(100% + 6px);
+    z-index: 5;
+    display: grid;
+    gap: 6px;
+    width: max-content;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 9px 12px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--popover);
+    box-shadow: var(--shadow-toast);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    pointer-events: none;
+  }
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .top b {
+    font-weight: var(--weight-semibold);
+  }
+  .names {
+    columns: var(--columns);
+    column-gap: 18px;
+  }
+  .names > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+  }
+  .names > .hit {
+    color: color-mix(in oklab, var(--hue-apricot) 60%, var(--foreground));
+  }
   .reach {
     position: absolute;
     inset: 0 auto 0 0;
@@ -128,6 +202,12 @@
   }
   u.hit {
     background: var(--hue-apricot);
+  }
+  u.on {
+    background: color-mix(in oklab, var(--foreground) 60%, var(--background));
+  }
+  u.hit.on {
+    background: color-mix(in oklab, var(--hue-apricot) 55%, var(--foreground));
   }
   .plot .mark {
     position: absolute;

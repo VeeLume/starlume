@@ -77,10 +77,8 @@
         if (!drawn && picture && !shipsUi.picture && !calm()) sweeping = true;
         drawn = true;
         // `show` framed it anew.
-        if (open) {
-          turntable?.free();
-          turntable?.level();
-        } else turntable?.lock();
+        if (open) spread(turntable);
+        else turntable?.lock();
       })
       .catch((e) => console.warn("the ship holo failed:", e))
       .finally(() => {
@@ -88,14 +86,29 @@
       });
   });
 
+  /** ShipDetails' columns at the sides, with their gaps; none of them lie
+   *  over the ship in a narrow page. */
+  const COLUMNS = 2 * (12 + 420 + 16);
+  const BESIDE = 1400;
+  /** Free, from a low look, and whole between the columns. */
+  function spread(turntable: Turntable | null) {
+    const wide = box?.clientWidth ?? 0;
+    turntable?.free();
+    turntable?.level();
+    if (wide >= BESIDE) turntable?.fit((wide - COLUMNS) / wide);
+  }
+
   // Back to a card is back to its one view.
   $effect(() => {
     if (!view || !table || !drawn) return;
-    if (open) table.free();
-    else {
-      view.frame();
-      table.lock();
-    }
+    const [shown, turntable, opened] = [view, table, open];
+    // The canvas takes its new size first, which the framing goes by.
+    const wait = requestAnimationFrame(() => requestAnimationFrame(() => {
+      shown.frame();
+      if (opened) spread(turntable);
+      else turntable.lock();
+    }));
+    return () => cancelAnimationFrame(wait);
   });
 
   // The expansion is revealed out of the card; the canvas is at its new

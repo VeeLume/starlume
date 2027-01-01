@@ -81,12 +81,13 @@ export function scaleOf(targets: readonly Target[], guns: readonly TargetGun[]):
   const at = (v: number) => (v <= 0 ? 0 : Math.min(1, Math.max(0, (Math.log(v) - lo) / (hi - lo))));
   return { at, marks: [10, 30, 100, 300, 1000, 3000, 10000].filter((v) => Math.log(v) < hi) };
 }
-/** How many ships have armour there, from left to right, and whether the shot
+/** The ships whose armour lies there, the thinnest first, and whether the shot
  *  gets past it. A bar holds only ships of one answer. */
-export function barsOf(targets: readonly Target[], gun: TargetGun, i: number, scale: Scale, n = 56): { x: number; n: number; hit: boolean }[] {
+export function barsOf(targets: readonly Target[], gun: TargetGun, i: number, scale: Scale, n = 56): { x: number; ships: Target[]; hit: boolean }[] {
   const kind = gun.kind ?? "physical";
-  const bins = Map.groupBy(targets, (t) => `${Math.min(n - 1, Math.floor(scale.at(armourOf(t.figures, kind)) * n))} ${t.by[i]}`);
-  return [...bins].map(([key, list]) => ({ x: Number(key.split(" ")[0]) / n, n: list.length, hit: list[0].by[i] }));
+  const byArmour = [...targets].sort((a, b) => armourOf(a.figures, kind) - armourOf(b.figures, kind) || a.ship.name.localeCompare(b.ship.name));
+  const bins = Map.groupBy(byArmour, (t) => `${Math.min(n - 1, Math.floor(scale.at(armourOf(t.figures, kind)) * n))} ${t.by[i]}`);
+  return [...bins].map(([key, list]) => ({ x: Number(key.split(" ")[0]) / n, ships: list, hit: list[0].by[i] }));
 }
 
 /** "3 s", "2:10 min", "1 h 4 min". */
