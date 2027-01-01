@@ -1413,3 +1413,28 @@ fn every_ship_has_its_figures() {
     let jumps = all.iter().filter(|f| f.jump_32gm.is_some()).count();
     assert!(jumps > 200, "{jumps} can jump");
 }
+
+/// Every rated part type has enough parts of its common sizes for a middle.
+#[test]
+#[ignore = "needs STARLUME_REAL_P4K"]
+fn parts_to_rate_against() {
+    let all = mod_ships::parts(&cooked());
+    let mut by: std::collections::BTreeMap<(String, i32), usize> = Default::default();
+    for p in &all {
+        *by.entry((p.item_type.clone(), p.size)).or_default() += 1;
+    }
+    eprintln!("{} parts: {by:?}", all.len());
+    for kind in [
+        "WeaponGun",
+        "Shield",
+        "PowerPlant",
+        "Cooler",
+        "QuantumDrive",
+        "Radar",
+    ] {
+        for size in 1..=3 {
+            let n = by.get(&(kind.to_string(), size)).copied().unwrap_or(0);
+            assert!(n >= 8, "{n} of {kind} size {size}");
+        }
+    }
+}

@@ -18,7 +18,7 @@
   let {
     picture,
     name,
-    detail = "",
+    details = [],
     live,
     scene,
     open = false,
@@ -31,7 +31,8 @@
     picture: string | undefined;
     /** The nameplate on the card. */
     name: string;
-    detail?: string;
+    /** What it is, under the name. */
+    details?: string[];
     /** The 3D view (the "Ship holo" setting); off, just the picture. */
     live: boolean;
     /** Null until assembled, and for a ship without a model. */
@@ -182,7 +183,7 @@
 
 <!-- The label below is the keyboard's way to the same action. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="holo" class:open class:pictured={showPicture} class:projected={live && drawn && !showPicture} bind:this={box} onpointerdown={pressed} onclick={released}>
+<div class="holo" class:open class:pictured={showPicture} bind:this={box} onpointerdown={pressed} onclick={released}>
   {#if showPicture}<img class="shot" src={picture} alt="" in:veil out:unveil />{/if}
   {#if sweeping}<span class="scan" onanimationend={() => (sweeping = false)}></span>{/if}
   <!-- The view's own dark floor: on a transparent canvas the see-through
@@ -193,10 +194,9 @@
     </div>
   {/if}
   {#if !open}
-    <div class="frame"></div>
     <div class="plate">
       <span class="name">{name}</span>
-      {#if detail}<span class="detail">{detail}</span>{/if}
+      <span class="detail">{#each details as d (d)}<span>{d}</span>{/each}</span>
     </div>
   {/if}
   <div class="actions">
@@ -233,16 +233,11 @@
     position: relative;
     height: 100%;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: 12px;
     background: var(--bg-sunk);
     cursor: pointer;
-    transition: border-color 400ms var(--easing);
   }
-  .holo.projected {
-    border-color: color-mix(in srgb, var(--hue-sky) 32%, var(--border));
-  }
-  /* The card's own light over either view: the nameplate's ground below, and
+  /* The card's own light over either view: the nameplate's ground above, and
    * the view's edges sunk into the card. */
   .holo:not(.open)::after {
     content: "";
@@ -250,46 +245,31 @@
     inset: 0;
     z-index: 2;
     pointer-events: none;
-    background: linear-gradient(to top, color-mix(in srgb, var(--bg-sunk) 90%, transparent), transparent 42%);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-sunk) 90%, transparent), transparent 36%);
     box-shadow: inset 0 0 48px color-mix(in srgb, var(--bg-sunk) 70%, transparent);
-  }
-  /* Corner marks: the same frame around the picture and the projection. */
-  .frame {
-    --mark: color-mix(in srgb, var(--text-strong) 38%, transparent);
-    --long: 14px;
-    position: absolute;
-    inset: 10px;
-    z-index: 3;
-    pointer-events: none;
-    background:
-      linear-gradient(var(--mark), var(--mark)) top left / var(--long) 1px no-repeat,
-      linear-gradient(var(--mark), var(--mark)) top left / 1px var(--long) no-repeat,
-      linear-gradient(var(--mark), var(--mark)) top right / var(--long) 1px no-repeat,
-      linear-gradient(var(--mark), var(--mark)) top right / 1px var(--long) no-repeat;
-  }
-  .projected .frame {
-    --mark: color-mix(in srgb, var(--hue-sky) 70%, transparent);
   }
   .plate {
     position: absolute;
     left: 16px;
-    bottom: 11px;
+    top: 12px;
     z-index: 3;
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    max-width: calc(100% - 140px);
+    gap: 2px;
+    max-width: calc(100% - 220px);
     pointer-events: none;
   }
   .name {
-    overflow: hidden;
     font-family: var(--font-display);
-    font-size: 1.15rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.2;
     color: var(--text-strong);
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .detail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
     font-size: var(--text-small);
     color: var(--text-dim);
   }
@@ -393,8 +373,8 @@
   }
   .actions {
     position: absolute;
-    right: 10px;
-    bottom: 10px;
+    right: 12px;
+    top: 12px;
     z-index: 3;
     display: flex;
     gap: 6px;

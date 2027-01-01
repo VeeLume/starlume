@@ -5,7 +5,7 @@
   // (Mk II, Executive, Wikelo specials) are the page's second picker; here
   // only base hulls; ground vehicles are one group of their own. Filtering and sorting the whole list is the start
   // page's job; this stays a quick pick. Esc or a click outside closes.
-  import { ChevronDown, ChevronRight, Factory, Search } from "lucide-svelte";
+  import { ChevronDown, ChevronRight, Search } from "lucide-svelte";
   import type { ShipRowView } from "$lib/bindings";
   import { shipsImages } from "$lib/state/ships.svelte";
   import { careerLook } from "./careers";
@@ -70,7 +70,7 @@
 
 <div class="menu" bind:this={el}>
   <button type="button" class="trigger" class:on={open} aria-haspopup="true" aria-expanded={open} onclick={() => (open = !open)}>
-    <Factory size={15} />
+    <small>Ship</small>
     <span class="cur">{current ? current.name : "Pick a ship"}</span>
     <ChevronDown size={15} />
   </button>
@@ -86,7 +86,7 @@
           <span class="fh"><span>Ship</span><span>Role</span><span>Crew</span><span>Cargo</span></span>
           {#each found as s (s.guid)}
             <button type="button" class="hull row" class:sel={s.guid === value} onclick={() => pick(s.guid)}>
-              <span>{s.name}</span><small>{s.role ?? ""}</small><b data-tip={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "—"}</b>
+              <span>{s.name}</span><small>{s.role ?? ""}</small><b data-tip={crewTitle(s.seats)}>{s.seats.crew}</b><b>{s.cargo ? `${s.cargo.toLocaleString("en-US")} SCU` : "–"}</b>
             </button>
           {:else}
             <p class="none">No ship matches.</p>
@@ -129,28 +129,30 @@
     min-width: 280px;
     height: var(--control);
     padding: 0 12px;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--bg-raised);
+    background: var(--secondary);
+    font-size: 0.875rem;
     color: var(--text-dim);
     cursor: pointer;
   }
+  .trigger > small {
+    font-size: 0.75rem;
+  }
   .trigger:hover,
   .trigger.on {
-    border-color: var(--accent-border);
+    background: color-mix(in oklab, var(--foreground) 14%, var(--background));
   }
   .cur {
     flex: 1;
     color: var(--text-strong);
     font-weight: var(--weight-medium);
   }
-  /* The picker sits at the tab row's right end: the panel opens leftwards
-   * from it, so it stays in the window. */
+  /* The picker leads the row: the panel opens rightwards from it. */
   .pop {
     position: absolute;
     z-index: 20;
     top: calc(100% + 6px);
-    right: 0;
+    left: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;

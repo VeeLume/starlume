@@ -7,7 +7,7 @@
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import { keepSearch } from "$lib/keepSearch";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
-  import { listenForShipChanges, loadFleet, loadImages, loadMarket, loadPlaces, loadShips, refreshImages, shipsStore } from "$lib/state/ships.svelte";
+  import { listenForShipChanges, loadFleet, loadImages, loadMarket, loadParts, loadPlaces, loadShips, refreshImages, shipsStore } from "$lib/state/ships.svelte";
 
   let { children }: { children: Snippet } = $props();
   keepSearch();
@@ -24,6 +24,7 @@
           void loadMarket(c);
         });
         void loadFleet(c);
+        void loadParts(c);
         void loadPlaces(c);
         refreshImages();
       });

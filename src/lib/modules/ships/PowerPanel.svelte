@@ -84,57 +84,26 @@
   }
 
   function pct(c: ColumnView): string {
-    if (c.excluded) return "—";
+    if (c.excluded) return "–";
     if (c.off) return "off";
     return c.max > 0 ? `${Math.round((c.level / c.max) * 100)}%` : "";
   }
 </script>
 
 <section class="mfd" aria-label="Power management">
-  <div class="mfd-h">
-    <h2 class="card-title">Power</h2>
-    <span class="grow"></span>
-    <b class:over={free < 0}>{free}</b><span class="of">/ {power.supply} pips free</span>
-  </div>
-  <div class="sig">
-    <span data-tip="IR signature"><Flame size={16} /><b>{k(power.ir)}</b><small>IR</small></span
-    >
-    <span data-tip="EM signature"><Zap size={16} /><b>{k(power.em)}</b><small>EM</small></span
-    >
-    <span
-      data-tip={crossSection ? `Radar cross-section, the largest side: ${crossSection.map((v, i) => `${["side", "front", "top"][i]} ${k(v)}`).join(", ")}` : "Radar cross-section"}
-      ><Box size={16} /><b>{crossSection ? k(Math.max(...crossSection)) : "—"}</b><small>CS</small></span
-    >
-    {#if crossSection}
-      <!-- Which side the radar sees how big, under the largest. -->
-      <p class="split">
-        {#each [["nose", crossSection[1]], ["flank", crossSection[0]], ["top", crossSection[2]]] as const as [side, v] (side)}<span
-            ><small>{side}</small>{k(v)}</span
-          >{/each}
-      </p>
-    {/if}
-  </div>
-  <div class="bars">
-    <div class="cool" data-tip="Coolant asked for over coolant made">
-      <Fan size={16} /><span class="cap">Cooling</span>
-      <span class="tr"><i class:hot={coolPct === null || coolPct > 85} style:width="{Math.min(coolPct ?? 100, 100)}%"></i></span>
-      <b>{coolPct === null ? "—" : `${coolPct} %`}</b>
-    </div>
-    {#if aimAssist}
-      <div class="cool" data-tip="How far the radar's aim assist reaches at its power (full power: {Math.round(aimAssist[1]).toLocaleString('en-US')} m)">
-        <Rss size={16} /><span class="cap">Aim assist</span>
-        <span class="tr"><i style:width="{Math.min((aimAssist[0] / aimAssist[1]) * 100, 100)}%"></i></span>
-        <b>{Math.round(aimAssist[0]).toLocaleString("en-US")} m</b>
-      </div>
-    {/if}
-    {#if resist.length}
-      <!-- Follows the shields' pips, so it sits where they are set. -->
-      <div class="cool" data-tip="Shield resistance at the shields' power now">
-        <Shield size={16} /><span class="cap">Resists</span>
-        <span class="rs">{#each resist as [type, v] (type)}<span><b>{Math.round(v * 100)} %</b><small>{type}</small></span>{/each}</span>
-      </div>
-    {/if}
-  </div>
+  <header>
+    <h2>Power</h2>
+    <span class="free"><b class:over={free < 0}>{free}</b>of {power.supply} pips free</span>
+    <Segmented
+      options={[
+        { value: "scm", label: "SCM" },
+        { value: "nav", label: "NAV" },
+      ]}
+      value={power.mode}
+      onchange={(v) => onmode(v as ModeView)}
+    />
+    <Button variant="secondary" onclick={onreset}>Power on</Button>
+  </header>
   <div class="cols">
     {#each power.columns as c, i (c.id)}
       {@const name = label(c, i)}
@@ -176,17 +145,32 @@
       </div>
     {/each}
   </div>
-  <div class="mfd-f">
-    <Segmented
-      options={[
-        { value: "scm", label: "SCM" },
-        { value: "nav", label: "NAV" },
-      ]}
-      value={power.mode}
-      onchange={(v) => onmode(v as ModeView)}
-    />
-    <span class="grow"></span>
-    <Button variant="secondary" onclick={onreset}>Power-on</Button>
+  <div class="sig">
+    <p data-tip="IR signature"><span><Flame size={15} />IR</span><b>{k(power.ir)}</b></p>
+    <p data-tip="EM signature"><span><Zap size={15} />EM</span><b>{k(power.em)}</b></p>
+    <div data-tip="Coolant asked for over coolant made">
+      <p><span><Fan size={15} />Cooling in use</span><b>{coolPct === null ? "–" : `${coolPct}%`}</b></p>
+      <span class="tr"><i class:hot={coolPct === null || coolPct > 85} style:width="{Math.min(coolPct ?? 100, 100)}%"></i></span>
+    </div>
+    {#if aimAssist}
+      <div data-tip="How far the radar's aim assist reaches at its power. At full power: {Math.round(aimAssist[1]).toLocaleString('en-US')} m">
+        <p><span><Rss size={15} />Aim assist</span><b>{Math.round(aimAssist[0]).toLocaleString("en-US")} m</b></p>
+        <span class="tr"><i style:width="{Math.min((aimAssist[0] / aimAssist[1]) * 100, 100)}%"></i></span>
+      </div>
+    {/if}
+    {#if crossSection}
+      <p class="wide" data-tip="How big the radar sees it">
+        <span><Box size={15} />Cross-section</span>
+        {#each [["nose", crossSection[1]], ["flank", crossSection[0]], ["top", crossSection[2]]] as const as [side, v] (side)}<em><b>{k(v)}</b>{side}</em>{/each}
+      </p>
+    {/if}
+    {#if resist.length}
+      <!-- Follows the shields' pips, set right above. -->
+      <p class="wide" data-tip="What the shields cancel at their power now">
+        <span><Shield size={15} />Shields cancel</span>
+        {#each resist as [type, v] (type)}<em><b>{Math.round(v * 100)}%</b>{type.toLowerCase()}</em>{/each}
+      </p>
+    {/if}
   </div>
 </section>
 
@@ -194,102 +178,83 @@
   .mfd {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 14px 18px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--primary) 9%, var(--background));
+    font-variant-numeric: tabular-nums;
   }
-  .mfd-h {
+  header {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
   }
-  .mfd-h .card-title {
+  h2 {
     margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: color-mix(in oklab, var(--primary) 62%, var(--foreground));
   }
-  .mfd-h b {
-    font: 700 1.15rem var(--font-mono);
-    color: var(--primary-text);
+  .free {
+    margin-left: auto;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
   }
-  .mfd-h b.over {
+  .free b {
+    margin-right: 6px;
+    font-size: 1.125rem;
+    color: var(--foreground);
+  }
+  .free b.over {
     color: var(--destructive-text);
-  }
-  .of {
-    font: 0.8rem var(--font-mono);
-    color: var(--text-faint);
-  }
-  .grow {
-    flex: 1;
   }
   .sig {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border);
-    color: var(--primary-text);
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 28px;
+    font-size: 0.875rem;
   }
-  .sig span {
+  .sig p {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+  }
+  .sig p > span {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
-  .sig b {
-    font: 700 1.1rem var(--font-mono);
-    color: var(--text-strong);
+  .sig p > span > :global(svg) {
+    color: color-mix(in oklab, var(--primary) 70%, var(--foreground));
   }
-  .sig small,
-  .cap {
-    font: var(--font-caption);
-    color: var(--text-dim);
-  }
-  /* The whole row, ending under CS: a narrow panel has no room for it in
-   * the CS cell alone. */
-  .split {
+  .sig .wide {
     grid-column: 1 / -1;
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin: -4px 0 0;
-    font: 0.74rem var(--font-mono);
+  }
+  .wide > span {
+    flex: 1;
+  }
+  em {
+    min-width: 5.5rem;
+    font-size: 0.75rem;
+    font-style: normal;
+    text-align: right;
     color: var(--text-dim);
   }
-  .sig .split small {
-    margin-right: 4px;
-    font: 0.7rem var(--font-sans);
-    color: var(--text-faint);
-  }
-  .rs {
-    grid-column: 3 / 5;
-    display: flex;
-    gap: 16px;
-  }
-  .cool .rs b {
-    font: 700 0.95rem var(--font-mono);
-    color: var(--text-strong);
-  }
-  .rs small {
-    margin-left: 5px;
-    font-size: 0.74rem;
-    color: var(--text-dim);
-  }
-  .bars {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .cool {
-    display: grid;
-    grid-template-columns: 16px 72px minmax(0, 1fr) 64px;
-    gap: 8px;
-    align-items: center;
-    color: var(--primary-text);
+  em b {
+    margin-right: 5px;
+    font-size: 0.875rem;
+    color: var(--text);
   }
   .tr {
-    height: 6px;
+    display: block;
+    height: 5px;
+    margin-top: 5px;
     border-radius: 3px;
-    background: var(--bg-sunk);
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
     overflow: hidden;
   }
   .tr i {
@@ -301,36 +266,30 @@
   .tr i.hot {
     background: var(--warning);
   }
-  .cool b {
-    font: 700 0.95rem var(--font-mono);
-    color: var(--text-strong);
-    text-align: right;
-  }
   .cols {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: 8px;
     align-items: end;
-    padding-top: 6px;
   }
   .col {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
   }
   .n {
-    min-height: 16px;
-    font: 700 0.85rem var(--font-mono);
-    color: var(--text-strong);
+    min-height: 18px;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--foreground);
   }
   .stack {
     display: flex;
     flex-direction: column-reverse;
     gap: 3px;
     width: 100%;
-    max-width: 38px;
   }
   .blk {
     all: unset;
@@ -339,31 +298,29 @@
     align-items: center;
     justify-content: center;
     border-radius: 3px;
-    background: var(--bg-sunk);
-    border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-    font: 700 0.68rem var(--font-mono);
+    background: color-mix(in oklab, var(--primary) 20%, var(--background));
+    font-size: 0.6875rem;
+    font-weight: 700;
     color: var(--text-dim);
     cursor: pointer;
   }
   .blk:hover:not(:disabled) {
-    border-color: var(--primary);
+    background: color-mix(in oklab, var(--primary) 42%, var(--background));
   }
   .blk.on {
-    background: color-mix(in srgb, var(--primary) 70%, transparent);
-    border-color: transparent;
-    color: var(--bg);
+    background: var(--primary);
+    color: var(--background);
   }
-  .blk.min {
-    background: color-mix(in srgb, var(--primary) 30%, var(--bg-sunk));
-    color: var(--text-strong);
+  .blk.on:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--primary) 84%, var(--foreground));
   }
   .blk.min.on {
-    background: color-mix(in srgb, var(--primary) 55%, var(--bg-sunk));
+    background: color-mix(in oklab, var(--primary) 76%, var(--background));
   }
   .blk.hollow {
     height: 11px;
+    border: 1px dashed color-mix(in oklab, var(--foreground) 24%, transparent);
     background: transparent;
-    border-style: dashed;
     cursor: default;
   }
   /* Set but powering nothing: lit, at the switched-off columns' strength. */
@@ -376,31 +333,27 @@
   }
   .ico {
     all: unset;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     width: 34px;
-    height: 30px;
+    height: 28px;
     border-radius: var(--radius);
-    color: var(--primary-text);
+    color: var(--text);
     cursor: pointer;
   }
   .ico:hover {
-    background: var(--accent-fill-faint);
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
   }
   .ico.off {
     color: var(--text-faint);
     opacity: 0.5;
   }
-  .col small {
-    font: 0.66rem var(--font-mono);
-    color: var(--text-faint);
+  button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
   }
-  .mfd-f {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
+  .col small {
+    font-size: 0.75rem;
+    color: var(--text-dim);
   }
 </style>

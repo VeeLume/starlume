@@ -120,6 +120,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         crafting::crafting_stock,
         ships::ships_list,
         ships::ships_fleet,
+        ships::ships_parts,
         ships::ships_stock,
         ships::ships_view,
         ships::ships_scene,

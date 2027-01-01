@@ -12,6 +12,11 @@
   import type { SystemView } from "$lib/bindings";
   import PowerPanel from "$lib/modules/ships/PowerPanel.svelte";
   import SlotCards, { SYSTEMS, change, type Entry, type Fig } from "$lib/modules/ships/SlotCards.svelte";
+  import ChangesMenu from "$lib/modules/ships/ChangesMenu.svelte";
+  import RatingTiles from "$lib/modules/ships/RatingTiles.svelte";
+  import { changesBetween } from "$lib/modules/ships/model/changes";
+  import { figuresOfPage } from "$lib/modules/ships/model/fight";
+  import { copyHeadings, FITTED, SAVED } from "$lib/ownedShips";
   import { shieldResist } from "$lib/modules/ships/figures";
   import { dataStore } from "$lib/state/data.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
@@ -23,6 +28,8 @@
   import ShipMenu from "$lib/modules/ships/ShipMenu.svelte";
   import type { SlotView } from "$lib/bindings";
   import {
+    againstEdits,
+    againstOf,
     closePicker,
     loadHome,
     loadOwned,
@@ -35,10 +42,15 @@
     openShip,
     openPicker,
     pick,
+    putBack,
     resetPower,
     setCrafted,
     setLevel,
     shipsCandidates,
+    shipsFleet,
+    shipsLoadouts,
+    shipsOwned,
+    shipsParts,
     shipsPicker,
     shipsScene,
     shipsStore,
@@ -124,7 +136,7 @@
   // Recompute when the ship, its edits or the power settings change.
   $effect(() => {
     const c = channel;
-    const key = JSON.stringify([shipsUi.ship, shipsUi.edits[shipsUi.ship], shipsUi.mode, shipsUi.off[shipsUi.ship], shipsUi.levels[shipsUi.ship]]);
+    const key = JSON.stringify([shipsUi.ship, shipsUi.edits[shipsUi.ship], shipsUi.mode, shipsUi.off[shipsUi.ship], shipsUi.levels[shipsUi.ship], againstEdits(shipsUi.ship)]);
     if (!c || !shipsUi.ship || !key) return;
     untrack(() => void loadPage(c));
   });
@@ -166,8 +178,28 @@
   );
 
 
+  // ── Compared with ─────────────────────────────────────────────────────────
+  const against = $derived(againstOf(shipsUi.ship));
+  const againstOptions = $derived.by((): SelectOption[] => {
+    const copies = shipsOwned.of(shipsUi.ship)?.ships ?? [];
+    const heads = copyHeadings(copies);
+    const which = (i: number) => (copies.length > 1 ? `, ${heads[i]}` : "");
+    return [
+      { value: "stock", label: "Stock" },
+      ...copies.flatMap((c, i) => [{ value: `insured:${c.urn}`, label: `${SAVED}${which(i)}` }, ...(c.live ? [{ value: `live:${c.urn}`, label: `${FITTED}${which(i)}` }] : [])]),
+      ...shipsLoadouts.of(shipsUi.ship).map((l) => ({ value: l.id, label: l.name })),
+    ];
+  });
+  const beside = $derived(shipsStore.beside && page && shipsStore.beside.ship === page.ship ? shipsStore.beside : null);
+  const changes = $derived(page && beside ? changesBetween(page.slots, beside.slots) : []);
+
+  // ── Ratings ───────────────────────────────────────────────────────────────
+  const fleet = $derived(shipsFleet.view);
+  const ratings = $derived(page && fleet ? fleet.rate(page.ship, figuresOfPage(page)) : null);
+  const ratingsWas = $derived(beside && fleet ? fleet.rate(beside.ship, figuresOfPage(beside)) : undefined);
+
   const fmt = (n: number | null | undefined, d = 0) =>
-    n === null || n === undefined ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: d });
+    n === null || n === undefined ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: d });
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
   /** A trip time's change in whole seconds; shorter is better. */
   const secs = (now: number, before: number) => {
@@ -177,15 +209,13 @@
 
   /** Holo layout: the ship-level figures each system's header line adds
    *  (the old figures panel, handed out to the panels they belong to). */
-  /** The factory loadout under the same power, while the ship has edits. */
-  const stockPage = $derived(shipsStore.stock && page && shipsStore.stock.ship === page.ship ? shipsStore.stock : null);
-  const stock = $derived(stockPage ? { slots: stockPage.slots, guns: new Map(stockPage.guns.map((g) => [g.path, g])) } : null);
+  const stock = $derived(beside ? { slots: beside.slots, guns: new Map(beside.guns.map((g) => [g.path, g])) } : null);
 
   const lines = $derived.by(() => {
     const out: Partial<Record<SystemView, Fig[]>> = {};
     if (!page) return out;
     const s = page.summary;
-    const was = stockPage?.summary ?? null;
+    const was = beside?.summary ?? null;
     if (s.missiles) {
       const m = s.missiles;
       out.missiles = [
@@ -194,7 +224,7 @@
       ];
     }
     const regen = page.power?.shieldRegen ?? s.shieldRegenMax;
-    const regenWas = stockPage ? (stockPage.power?.shieldRegen ?? stockPage.summary.shieldRegenMax) : null;
+    const regenWas = beside ? (beside.power?.shieldRegen ?? beside.summary.shieldRegenMax) : null;
     out.shields = [
       ...(regen !== null ? [{ v: fmt(regen), u: "HP/s", change: change(regen, regenWas) }] : []),
       ...(s.shield?.face ? [{ v: "", u: s.shield.face.toLowerCase() }] : []),
@@ -211,22 +241,25 @@
 </script>
 
 {#snippet loadout()}
-  {#if shipsUi.ship && channel}
-    <div class="loadout">
-      <LoadoutBar {channel} {shipName} />
-    </div>
-  {/if}
-{/snippet}
-
-<PageBar title="Build" lead={loadout}>
   <div class="open">
     <ShipMenu ships={allShips.filter((s) => !s.base)} value={baseOf} onpick={openShip} />
     {#if shipsUi.ship && editions.length > 1}
       <Select label="Edition" options={editionOptions} value={shipsUi.ship} onchange={openShip} />
     {/if}
+    {#if shipsUi.ship && channel}
+      <LoadoutBar {channel} {shipName} />
+      <span class="against">Compared with<Select label="Compared with" options={againstOptions} value={against} onchange={(id) => (shipsUi.against[shipsUi.ship] = id)} /></span>
+    {/if}
   </div>
+{/snippet}
+
+<PageBar title="Build" lead={loadout}>
+  {#if shipsUi.ship}
+    <ChangesMenu {changes} name={againstOptions.find((o) => o.value === against)?.label ?? "Stock"} rate={shipsParts.rate} onundo={putBack} />
+  {/if}
 </PageBar>
 
+<div class="body">
 {#if !shipsUi.ship}
   <p class="hint">No ship is open. Pick one above, or from <a href="/ships">all ships</a>.</p>
 {:else if shipsStore.pageError}
@@ -258,6 +291,7 @@
       {columns}
       {lines}
       {stock}
+      rate={shipsParts.rate}
       selected={shipsPicker.open?.targets[0].join("/") ?? null}
       onpick={(ss) => channel && void openPicker(channel, ss.map((s) => s.path))}
       ontoggle={toggleOff}
@@ -313,7 +347,7 @@
           <ShipHolo
             {picture}
             name={shipName}
-            detail={[row?.career, row?.role].filter(Boolean).join(" · ")}
+            details={[row?.career, row?.role].filter((x): x is string => !!x)}
             live={holo}
             scene={shipsScene.of(shipsUi.ship)}
             open={details}
@@ -323,6 +357,9 @@
             focus={hoverLine}
             onclick={() => (details = !details)}
           />
+        </div>
+        <div class="tiles fades" inert={details}>
+          {#if ratings && fleet}<RatingTiles {ratings} was={ratingsWas} cls={fleet.classOf(page.ship)} count={fleet.count} small />{/if}
         </div>
         <div class="fades" inert={details}>{@render power()}</div>
       </div>
@@ -335,15 +372,37 @@
 {:else}
   <p class="hint">Reading the ship…</p>
 {/if}
+</div>
 
 <style>
-  /* One row: the open loadout, and the ship at its end. */
+  /* The ship, its loadout, and what that is compared with. */
   .open {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 8px 10px;
+    gap: 8px;
+  }
+  .against {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 6px;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
+  }
+  /* Everything under the bar scrolls as one. */
+  .body {
+    container-type: inline-size;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  /* Its place is kept while the ratings are worked out. */
+  .tiles {
+    min-height: 106px;
   }
   /* What the ship sheet lies over. */
   .stage {
@@ -353,15 +412,15 @@
   /* The holo card, at a fixed height so the power screen starts in view
    * under it. It keeps its place while the holo is expanded. */
   .holo-slot {
-    height: clamp(220px, 32vh, 380px);
+    height: clamp(240px, 36vh, 480px);
   }
   /* Build: the ship and its power screen in the middle, the parts around
    * it. The middle column is capped so the parts keep their room. */
   .around {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(400px, 520px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(560px, 620px) minmax(0, 1fr);
     grid-template-areas: "left core right";
-    gap: 16px;
+    gap: 14px;
     align-items: start;
   }
   /* The sheet can be shorter than the cards; they go, it doesn't stretch.
@@ -391,7 +450,7 @@
     grid-area: core;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     min-width: 0;
   }
   /* Too narrow for three columns: the ship and power side by side on
@@ -405,7 +464,15 @@
     }
     .core {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 380px;
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 46%);
+    }
+    .tiles {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    .core > :last-child {
+      grid-row: 1 / 3;
+      grid-column: 2;
     }
   }
   .hint {

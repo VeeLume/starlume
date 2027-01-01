@@ -234,6 +234,54 @@ pub fn candidates(
     Ok(out)
 }
 
+/// A part as it is sold, for comparing parts of a type and size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub item: String,
+    pub item_type: String,
+    pub size: i32,
+    pub stats: Vec<Stat>,
+}
+
+/// The part types that are rated.
+const RATED: [EItemType; 6] = [
+    EItemType::WeaponGun,
+    EItemType::Shield,
+    EItemType::PowerPlant,
+    EItemType::Cooler,
+    EItemType::QuantumDrive,
+    EItemType::Radar,
+];
+
+/// Every part of the rated types a player can see, each once: what a part's
+/// rating compares it with.
+pub fn parts(cooked: &CookedData) -> Vec<Part> {
+    let empty = Default::default();
+    let items = cooked.holotable.items.as_ref().unwrap_or(&empty);
+    let weapons = weapon_entries(cooked);
+    let mut out: Vec<(&str, Part)> = items
+        .iter()
+        .filter(|(_, item)| RATED.contains(&item.item_type))
+        .filter_map(|(g, item)| {
+            let name = item.display_name(&cooked.locale)?;
+            if name.contains("PLACEHOLDER") {
+                return None;
+            }
+            let part = Part {
+                item: g.to_string(),
+                item_type: item.item_type.as_dcb_str().to_string(),
+                size: item.size,
+                stats: stats(cooked, g, &item.item_type, &weapons),
+            };
+            (!part.stats.is_empty()).then_some((name, part))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.item.cmp(&b.1.item)));
+    // The same part under several records counts once.
+    out.dedup_by(|b, a| a.0 == b.0 && a.1.size == b.1.size && a.1.stats == b.1.stats);
+    out.into_iter().map(|(_, p)| p).collect()
+}
+
 /// A component's class from its description's `Class:` line (sc-items
 /// reads the shipped `global.ini`, which the cook keeps). Only the five
 /// component classes: on weapons the same line names a weapon class.

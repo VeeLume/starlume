@@ -24,7 +24,7 @@ pub mod store;
 pub mod tree;
 pub mod view;
 
-pub use candidates::{Candidate, Impact, Stat, candidates};
+pub use candidates::{Candidate, Impact, Part, Stat, candidates, parts};
 pub use catalog::{ShipRow, ship_name, ships};
 pub use crew::{Seats, seats};
 pub use fleet::{FleetGun, FleetShip, fleet};

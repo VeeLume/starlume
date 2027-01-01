@@ -1058,6 +1058,18 @@ async shipsFleet(channel: string) : Promise<Result<FleetShipView[], AppError>> {
 }
 },
 /**
+ * Every gun, shield, power plant, cooler, quantum drive and radar of the
+ * build. The page keeps the answer until the game data changes.
+ */
+async shipsParts(channel: string) : Promise<Result<PartView[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ships_parts", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * A ship's stock loadout as slots.
  */
 async shipsStock(channel: string, ship: string) : Promise<Result<SlotView[], AppError>> {
@@ -5464,6 +5476,10 @@ export type PartSource =
  * drops).
  */
 "loot"
+/**
+ * A part as it is sold: what parts of its type and size are rated against.
+ */
+export type PartView = { item: string; itemType: string; size: number; stats: StatView[] }
 /**
  * A patch-note thread and what its title says.
  */

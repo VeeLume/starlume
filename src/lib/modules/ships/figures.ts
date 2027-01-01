@@ -165,7 +165,7 @@ export function shieldResist(sh: ShieldView | null): [string, number][] {
   const r = sh?.resistance;
   if (!sh || !r) return [];
   const types = [
-    ["physical", "Physical"],
+    ["physical", "Ballistic"],
     ["energy", "Energy"],
     ["distortion", "Distortion"],
   ] as const;

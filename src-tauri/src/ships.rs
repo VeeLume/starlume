@@ -1907,6 +1907,36 @@ pub(crate) async fn ships_fleet(
     .map_err(|e| AppError::Internal(e.to_string()))
 }
 
+/// A part as it is sold: what parts of its type and size are rated against.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PartView {
+    pub item: String,
+    pub item_type: String,
+    pub size: i32,
+    pub stats: Vec<StatView>,
+}
+
+/// Every gun, shield, power plant, cooler, quantum drive and radar of the
+/// build. The page keeps the answer until the game data changes.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ships_parts(
+    app: AppHandle,
+    channel: String,
+) -> Result<Vec<PartView>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    Ok(mod_ships::parts(&cooked)
+        .into_iter()
+        .map(|p| PartView {
+            item: p.item,
+            item_type: p.item_type,
+            size: p.size,
+            stats: p.stats.into_iter().map(Into::into).collect(),
+        })
+        .collect())
+}
+
 // ── Home and module state ───────────────────────────────────────────────────
 
 /// Serializes state read-modify-writes across commands.
