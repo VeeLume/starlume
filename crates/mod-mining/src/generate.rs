@@ -1614,7 +1614,7 @@ fn ore_scu_of(
             n += 1;
         }
     }
-    (n > 0).then(|| (ore / n as f32, rock / n as f32))
+    (n > 0).then_some((ore / n as f32, rock / n as f32))
 }
 
 /// Composition rolls per rock type for [`ore_sites`]: which parts a rock

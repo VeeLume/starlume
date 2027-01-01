@@ -529,7 +529,7 @@ pub fn rate(
                 0.0
             },
         },
-        ore_kept: (kept_n > 0).then(|| kept_sum / kept_n as f32),
+        ore_kept: (kept_n > 0).then_some(kept_sum / kept_n as f32),
     }
 }
 

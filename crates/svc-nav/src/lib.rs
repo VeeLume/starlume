@@ -662,7 +662,7 @@ impl Tracker {
             bearing,
             turn: flying.map(|s| sc_nav_geo::angle_diff(bearing, s.heading)),
             arrival: (closing > 5.0)
-                .then(|| distance / closing)
+                .then_some(distance / closing)
                 .or_else(|| self.above(distance).map(|(high, down)| high / down)),
         })
     }
