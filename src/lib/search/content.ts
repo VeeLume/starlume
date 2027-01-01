@@ -10,7 +10,7 @@ import type { Found } from "@veelume/ui";
 import { commands, type ShipRowView } from "$lib/bindings";
 import { lookOf } from "$lib/catalog/look";
 import { fmtN, found, hasSource, shelfOf, wordsOf, type Shelved } from "$lib/catalog/model";
-import { ancestors, areaOf, container, isBricked, isItem, type ItemNode, type Node, type ShipNode } from "$lib/components/items/model/tree";
+import { ancestors, areaOf, isBricked, isItem, type ItemNode, type Node, type ShipNode } from "$lib/components/items/model/tree";
 import { restName, shortName, type Atlas } from "$lib/maps/star/atlas";
 import { whereabouts } from "$lib/maps/star/panel";
 import { finds } from "$lib/maps/model";
@@ -125,15 +125,13 @@ async function owned(channel: string, q: string): Promise<Found[]> {
     const [n] = nodes;
     const name = nameOf(n);
     if (n.type === "ship") {
-      const go: Record<string, string> = nodes.length > 1 ? { q: name } : { at: n.id, sel: n.id };
+      const go: Record<string, string> = nodes.length > 1 ? { q: name } : { sel: n.id };
       return hit("My Items", n.id, name, whereOwned(nodes, nodes.length), Rocket, to("/items/ships", go));
     }
     const icon = lookOf(shelfOf(n.item.kind.item_type).name).icon;
-    if (n.item.resource) return hit("My Items", n.id, name, whereOwned(nodes, 1), icon, to("/items/resources", { q: name }));
-    const holders = new Set(nodes.map((x) => container(x) ?? tree.root));
-    const go: Record<string, string> = holders.size > 1 ? { q: name } : { at: [...holders][0].id, sel: n.id };
+    if (n.item.resource) return hit("My Items", n.id, name, whereOwned(nodes, 1), icon, to("/items/resources", { sel: n.id }));
     const count = nodes.reduce((sum, x) => sum + (isItem(x) ? x.item.stack : 1), 0);
-    return hit("My Items", n.id, name, whereOwned(nodes, count), icon, to("/items", go));
+    return hit("My Items", n.id, name, whereOwned(nodes, count), icon, to("/items", { sel: n.id }));
   };
   return [...groups.slice(0, MOST).map(row), ...rest("My Items", groups.length, to("/items", { q }))];
 }

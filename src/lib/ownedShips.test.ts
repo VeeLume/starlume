@@ -40,7 +40,7 @@ describe("myItemsShipHref", () => {
   it("opens the Ships page on the ship, selected", () => {
     const url = new URL(myItemsShipHref("urn:test:ship-1"), "http://x");
     expect(url.pathname).toBe("/items/ships");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ at: "ship:urn:test:ship-1", sel: "ship:urn:test:ship-1" });
-    expect(new URL(myItemsShipHref("geid:7", true), "http://x").searchParams.get("bricked")).toBe("1");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ sel: "ship:urn:test:ship-1" });
+    expect(new URL(myItemsShipHref("geid:7", true), "http://x").searchParams.get("show")).toBe("bricked");
   });
 });

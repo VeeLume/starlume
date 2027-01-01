@@ -5,7 +5,8 @@
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands, type FinderView, type InventorySummaryView } from "$lib/bindings";
-import { buildTree, units, type Tree } from "$lib/components/items/model/tree";
+import { ownedItems, unitsOf } from "$lib/components/items/model/owned";
+import { buildTree, type Tree } from "$lib/components/items/model/tree";
 
 let _summary = $state<InventorySummaryView | null>(null);
 // Raw, not deep: the finder is replaced whole, and the tree it derives is a
@@ -15,8 +16,7 @@ let _tree = $state.raw<Tree | null>(null);
 const _counts = $derived(
   _tree && _finder
     ? {
-        // The tree's own count (resource stacks are items in their storage).
-        items: units(_tree.root, (x) => x.item.ownership !== "bricked"),
+        items: unitsOf(ownedItems(_tree, "")),
         ships: _finder.ships.filter((s) => s.ownership !== "bricked").length,
         resources: new Set(_finder.items.flatMap((i) => (i.resource ? [i.resource.name] : []))).size,
       }

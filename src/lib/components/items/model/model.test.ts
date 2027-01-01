@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ItemKindView, LoadoutSlotView, OwnedItemView, PlaceView, ShipView } from "$lib/bindings";
-import { armourSets, categoryOf, isFull, isKitted, kitOf, shortPartName, subcategoryOf } from "./classify";
+import { armourSets, isFull, isKitted, kindOf, kitOf, partOf, shortPartName } from "./classify";
 import { avgIngredientQuality, statDeltas } from "./crafted";
-import { loadoutOf, offSaved, portLabel, portRows } from "./loadout";
-import { amountOf, fmtAmount, materials, qualityMix } from "./resources";
+import { differencesOf, partsOf, reportedTypes } from "./loadout";
+import { fittedBy, groupRows, isGear, modelOf, ownedItems, rowsOf, searchText, standText, standsOf } from "./owned";
+import { atText, bySystem, findSpots, isAt, pickedPlace, placesOf, type Heavens } from "./places";
+import { amountOf, groupMaterials, materials, scu } from "./resources";
+import { shipsOf } from "./ships";
 import { buildTree, container, isFolder, pathLabel, stowed, units, type ItemNode, type Node } from "./tree";
-import { areasBelow, gearOf, itemsBelow, whereLabel } from "./gear";
-import { suggest } from "./field";
-import { modelOf, modelRows, variantsText } from "./rows";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -123,13 +123,23 @@ describe("tree", () => {
 // ── Classification ─────────────────────────────────────────────────────────
 
 describe("classify", () => {
-  const n = (i: OwnedItemView) => buildTree([i], []).items[0];
+  it("files tools the game calls weapons as tools", () => {
+    expect(kindOf(kind("ParaMed", "WeaponPersonal", "Small"))).toBe("Medical and tools");
+    const pistol = kind("Arclight Pistol", "WeaponPersonal", "Small");
+    expect(kindOf(pistol)).toBe("Weapons");
+    expect(partOf(pistol, "Weapons")).toBe("Pistols");
+  });
 
-  it("files tools the game calls weapons under Utility", () => {
-    expect(categoryOf(n(item(kind("ParaMed", "WeaponPersonal", "Small"))))).toBe("Utility");
-    const pistol = n(item(kind("Arclight Pistol", "WeaponPersonal", "Small")));
-    expect(categoryOf(pistol)).toBe("Weapons");
-    expect(subcategoryOf(pistol, "Weapons")).toBe("Pistols");
+  it("files ship parts by what one looks for", () => {
+    const of = (type: string) => kindOf(kind("X", type));
+    expect(["Shield", "WeaponGun", "Turret", "WeaponMining", "LifeSupportGenerator", "Paints"].map(of)).toEqual([
+      "Shields",
+      "Ship weapons",
+      "Missiles and mounts",
+      "Mining and salvage",
+      "Other ship parts",
+      "Paints",
+    ]);
   });
 
   it("folds armour into sets with their weight and owned pieces", () => {
@@ -168,8 +178,8 @@ describe("classify", () => {
     const t = buildTree([rifle, ...parts], []);
     const kit = kitOf(node(t, rifle));
     expect(kit.map((k) => [k.slot, k.state])).toEqual([
-      ["MAG", "stock"],
-      ["OPT", "added"],
+      ["Optic", "added"],
+      ["Magazine", "stock"],
     ]);
     expect(isKitted(node(t, rifle))).toBe(true);
     expect(shortPartName(scope.name)).toBe("Myers 4x");
@@ -199,31 +209,24 @@ describe("resources", () => {
     const [iron, glac] = t.items as ItemNode[];
     expect(amountOf(iron)).toBe(8);
     expect(amountOf(glac)).toBe(4);
-    expect(fmtAmount(true, 0.027)).toBe("0.03 SCU");
-    expect(fmtAmount(true, 0.004)).toBe("<0.01 SCU");
-    expect(fmtAmount(false, 1)).toBe("1 pc");
+    expect([0.027, 0.004, 12.34, 0].map(scu)).toEqual(["0.03", "<0.01", "12.3", "0.00"]);
   });
 
-  it("folds stacks per material with best quality, Q500+ amount and places", () => {
-    const baijini = { name: "Baijini Point", parents: ["ArcCorp", "Stanton"], key: "bp" };
-    const t = buildTree(
-      [res("Glacosite", "Misc", 972, 0.001, 2), res("Glacosite", "Misc", 410, 0.001, 3, storage(baijini))],
-      [],
-    );
+  it("folds stacks per material with its best quality and what is 500 or better", () => {
+    const t = buildTree([res("Glacosite", "Misc", 972, 0.001, 2), res("Glacosite", "Misc", 410, 0.001, 3)], []);
     const [m] = materials(t.items);
     expect(m.total).toBe(5);
     expect(m.best).toBe(972);
     expect(m.good).toBe(2);
-    expect([...m.places].sort()).toEqual(["Baijini Point", "New Babbage"]);
     expect(materials(t.items, 500)[0].total).toBe(2);
   });
 
-  it("gives the heat strip each band's share of the material", () => {
-    const t = buildTree([res("Iron", "Cargo", 325, 3, 1), res("Iron", "Cargo", 874, 1, 1)], []);
-    const mix = qualityMix(t.items);
-    expect(mix[3].share).toBeCloseTo(0.75);
-    expect(mix[8].share).toBeCloseTo(0.25);
-    expect(mix[0].amount).toBe(0);
+  it("keeps boxes and pieces of one material apart, the best quality first", () => {
+    const t = buildTree([res("Iron", "Cargo", 325, 3, 1), res("Gold", "Cargo", 874, 1, 1), res("Iron", "Misc", 900, 0.001, 2)], []);
+    expect(groupMaterials(materials(t.items), "best").map((g) => [g.label, g.list.map((m) => `${m.name} ${m.total}`)])).toEqual([
+      ["In boxes", ["Gold 1", "Iron 3"]],
+      ["Picked by hand", ["Iron 2"]],
+    ]);
   });
 });
 
@@ -263,178 +266,228 @@ describe("crafted", () => {
   });
 });
 
-// ── Loadout ─────────────────────────────────────────────────────────────────
+// ── What is on a ship ───────────────────────────────────────────────────────
 
 describe("loadout", () => {
   const gun = kind("FR-76", "WeaponGun");
   const other = kind("CF-337", "WeaponGun");
   const gimbal = kind("VariPuck", "Turret");
   const missile = kind("Ignite II", "Missile");
+  const blade = kind("Flight Blade", "FlightController");
+  const fit = (port: string, k: ItemKindView, depth = 0) => ({ geid: `${port}${k.name}`, port, depth, kind: k });
+  const all = new Set(["WeaponGun", "Turret", "Missile", "Shield"]);
 
-  it("compares fitted with saved per port; missiles are unknown, not missing", () => {
+  it("says what you changed and what it came with there", () => {
     const s = ship("Hornet", {
-      stock: [slot(["hardpoint_weapon_left"], gun), slot(["hardpoint_missile"], missile)],
-      saved: [slot(["hardpoint_weapon_left"], other), slot(["hardpoint_missile"], missile)],
-      fitted: [{ geid: "9", port: "hardpoint_weapon_left", depth: 0, kind: gun }],
+      stock: [slot(["left"], gun), slot(["right"], gun)],
+      saved: [slot(["left"], other), slot(["right"], gun)],
+      fitted: [fit("left", other), fit("right", gun)],
     });
-    const rows = portRows(s)!;
-    expect(rows.map((r) => [r.status, r.custom])).toEqual([
-      ["off", true],
-      ["unknown", false],
+    expect(partsOf(s, all).map((p) => [p.part.name, p.n, p.changed, p.instead?.name])).toEqual([
+      ["CF-337", 1, true, "FR-76"],
+      ["FR-76", 1, false, undefined],
     ]);
-    expect(offSaved(s)).toBe(1);
+    expect(differencesOf(s, all)).toEqual([]);
   });
 
-  it("measures against stock when no saved loadout is recorded", () => {
-    const s = ship("Hornet", {
-      stock: [slot(["hardpoint_weapon_left"], gun)],
-      fitted: [{ geid: "9", port: "hardpoint_weapon_left", depth: 0, kind: gun }],
-    });
-    expect(portRows(s)![0].status).toBe("ok");
+  it("names what is missing and what is there instead", () => {
+    const s = ship("Hornet", { stock: [slot(["left"], gun), slot(["right"], gun)], fitted: [fit("left", other)] });
+    expect(differencesOf(s, all)!.map((d) => [d.saved.name, d.fitted?.name ?? null, d.n])).toEqual([
+      ["FR-76", "CF-337", 1],
+      ["FR-76", null, 1],
+    ]);
   });
 
-  it("puts a gimbal above its gun and folds identical hardpoints", () => {
-    const hp = (side: string) => [slot([side], gimbal), slot([side, "hardpoint_class_2"], gun)];
-    const s = ship("Hornet", {
-      stock: [...hp("hardpoint_left"), ...hp("hardpoint_right")],
-      fitted: ["hardpoint_left", "hardpoint_right"].flatMap((p) => [
-        { geid: `${p}g`, port: p, depth: 0, kind: gimbal },
-        { geid: `${p}w`, port: "hardpoint_class_2", depth: 1, kind: gun },
-      ]),
-    });
-    const l = loadoutOf(s);
-    expect(l.hardpoints).toHaveLength(1);
-    expect(l.hardpoints[0]).toMatchObject({ section: "Weapons", n: 2 });
-    expect(l.hardpoints[0].mount?.name).toBe("VariPuck");
-    expect(l.off).toBe(0);
+  it("takes two parts that swapped their ports for no difference", () => {
+    const s = ship("Hornet", { stock: [slot(["left"], gun), slot(["right"], other)], fitted: [fit("left", other), fit("right", gun)] });
+    expect(differencesOf(s, all)).toEqual([]);
   });
 
-  it("labels ports readably", () => {
-    expect(portLabel(["hardpoint_mining_arm", "hardpoint_mining_laser"])).toBe("Mining arm › mining laser");
+  it("does not miss what the stash never holds, nor spent missiles", () => {
+    const s = ship("Hornet", { stock: [slot(["fc"], blade), slot(["rack"], missile), slot(["left"], gun)], fitted: [fit("left", gun)] });
+    expect(differencesOf(s, reportedTypes([s]))).toEqual([]);
+    expect(differencesOf(s, all)).toEqual([]);
+    // The blade is on it all the same.
+    expect(partsOf(s, all).map((p) => p.part.name)).toContain("Flight Blade");
+  });
+
+  it("looks at a docked ship as one thing", () => {
+    const snub = kind("Merlin", "NOITEM_Vehicle");
+    const s = ship("Constellation", { stock: [slot(["dock"], snub), slot(["dock", "gun"], gun), slot(["left"], gimbal)], fitted: [fit("left", gimbal)] });
+    expect(differencesOf(s, all)!.map((d) => [d.saved.name, d.ship])).toEqual([["Merlin", true]]);
+    expect(differencesOf(s, all, new Set([snub.guid]))).toEqual([]);
+    expect(partsOf(s, all).map((p) => p.part.name)).toEqual(["VariPuck"]);
+  });
+
+  it("says nothing of a ship it cannot read", () => {
+    const stock = [slot(["left"], gun)];
+    expect(differencesOf(ship("Hornet", { stock }), all)).toBeNull();
+    expect(differencesOf(ship("Hornet", { stock, place: null, fitted: [fit("left", other)] }), all)).toBeNull();
+    expect(partsOf(ship("Hornet", { stock }), all).map((p) => [p.part.name, p.changed])).toEqual([["FR-76", false]]);
   });
 });
 
-// ── Your gear ───────────────────────────────────────────────────────────────
+// ── Places ──────────────────────────────────────────────────────────────────
 
-describe("gear", () => {
-  const LB = { name: "Lorville", parents: ["Hurston", "Stanton"], key: "lb" };
-  const crafted = { ingredients: [], properties: [] };
-  const piece = (set: string, t: string, p = NB) =>
-    item(kind(`${set} ${t}`, `Char_Armor_${t === "Core" ? "Torso" : t}`, "Heavy"), { place: storage(p) });
-  const full = (set: string, p = NB) => ["Helmet", "Core", "Arms", "Legs"].map((t) => piece(set, t, p));
+const at = (name: string, parents: string[], key = name) => ({ name, parents, key });
+const LORVILLE = at("Lorville", ["Hurston", "Stanton"]);
+const thing = (p: { name: string; parents: string[]; key: string }, of = storage) => item(kind("Crate", "Misc"), { place: of(p) });
 
-  it("finds crafted things, full sets and kitted weapons, each once", () => {
-    const rifle = item(kind("P6-LR Sniper Rifle", "WeaponPersonal", "Medium"));
-    const scope = item(kind("Myers (4x Telescopic)", "WeaponAttachment", "IronSight"), {
-      holders: [holder(rifle)],
-    });
-    const kittedCrafted = item(kind("Novian Crossbow", "WeaponPersonal", "Medium"), { crafted });
-    const scope2 = item(kind("Myers (4x Telescopic)", "WeaponAttachment", "IronSight", "myers2"), {
-      holders: [holder(kittedCrafted)],
-    });
-    const plain = item(kind("LH86 Pistol", "WeaponPersonal", "Small"));
-    const t = buildTree([rifle, scope, kittedCrafted, scope2, plain, ...full("Antium"), piece("Monde", "Arms")], []);
-    const g = gearOf(itemsBelow(t.root, () => true));
-    expect(g.crafted.map((s) => s.node.name)).toEqual(["Novian Crossbow"]);
-    // The crafted crossbow is kitted too, but shows once, under Crafted.
-    expect(g.kitted.map((s) => s.node.name)).toEqual(["P6-LR Sniper Rifle"]);
-    expect(g.sets.map((s) => s.name)).toEqual(["Antium"]);
+describe("places", () => {
+  it("takes the storage and the hangar at one place together, each to pick alone", () => {
+    const [a, b, c] = [thing(NB), thing(NB, hangar), thing(LORVILLE)];
+    const t = buildTree([b, a, c], []);
+    const p = placesOf(t);
+    const nb = p.spots.find((s) => s.name === "New Babbage")!;
+    expect(nb.areas.map((x) => x.name)).toEqual(["Storage", "Hangar"]);
+    const here = (id: string) => t.items.filter((n) => isAt(id, p.of(n))).length;
+    expect([here(""), here(nb.id), here(nb.areas[1].id)]).toEqual([3, 2, 1]);
+    expect(atText(pickedPlace(p.spots, nb.id)!)).toBe("at New Babbage");
+    expect(atText(pickedPlace(p.spots, nb.areas[1].id)!)).toBe("in your New Babbage hangar");
   });
 
-  it("counts a set full only within one area", () => {
-    const split = [piece("Antium", "Helmet"), piece("Antium", "Core"), piece("Antium", "Arms", LB), piece("Antium", "Legs", LB)];
-    const t = buildTree(split, []);
-    expect(gearOf(itemsBelow(t.root, () => true)).sets).toEqual([]);
+  it("lists a planet's places as one meets them, whatever is in them", () => {
+    const places = [
+      at("HUR-L2 Faithful Dream Station", ["Hurston", "Stanton"]),
+      at("HUR-L1 Green Glade Station", ["Hurston", "Stanton"]),
+      at("HDMS-Edmond", ["Aberdeen", "Hurston", "Stanton"]),
+      at("Everus Harbor", ["Hurston", "Stanton"]),
+      LORVILLE,
+    ];
+    const sky: Heavens = { of: (key) => (key === "Lorville" ? { planet: "Hurston", kind: "city" } : null), systems: [], planets: () => [], hue: () => "" };
+    const t = buildTree([...places.map((p) => thing(p)), thing(places[0]), item(kind("Crate", "Misc"), { place: { ...at("Hurston", ["Stanton"]), kind: "adrift" } })], []);
+    const [stanton] = bySystem(placesOf(t, sky).spots, sky);
+    expect(stanton.columns.map((c) => c.name)).toEqual(["Hurston"]);
+    expect(stanton.columns[0].spots.map((s) => s.name)).toEqual(["Lorville", "Everus Harbor", "HDMS-Edmond", "HUR-L1", "HUR-L2", "Space near Hurston"]);
   });
 
-  it("does not look into ships or attachments", () => {
-    const s = ship("Golem");
-    const inShip = item(kind("Crafted pod", "Container"), { crafted, holders: [holder(s)], place: hangar() });
-    const t = buildTree([inShip], [s]);
-    expect(itemsBelow(t.root, () => true)).toEqual([]);
-  });
-
-  it("lists areas below a place biggest first and says where things are", () => {
-    const a = item(kind("Rifle", "WeaponPersonal", "Medium"));
-    const b = item(kind("Pistol", "WeaponPersonal", "Small"), { place: storage(LB) });
-    const c = item(kind("Pistol", "WeaponPersonal", "Small"), { place: storage(LB) });
-    const t = buildTree([a, b, c], []);
-    const areas = areasBelow(t.root, (n) => units(n, () => true));
-    expect(areas.map((x) => [x.area.parent!.name, x.area.name, x.n])).toEqual([
-      ["Lorville", "Storage", 2],
-      ["New Babbage", "Storage", 1],
+  it("orders systems and planets as the star map has them, and asks it for a planet the data lacks", () => {
+    const sky: Heavens = {
+      of: (key) => (key === "Patch City" ? { planet: "Bloom", kind: "station" } : null),
+      systems: ["Stanton", "Pyro"],
+      planets: (s) => (s === "Stanton" ? ["Hurston", "Crusader", "ArcCorp", "microTech"] : ["Pyro I", "Bloom"]),
+      hue: () => "",
+    };
+    const t = buildTree([at("Patch City", ["Pyro"]), at("Gateway", ["Pyro"]), NB, LORVILLE].map((p) => thing(p)), []);
+    expect(bySystem(placesOf(t, sky).spots, sky).map((s) => [s.name, s.columns.map((c) => c.name)])).toEqual([
+      ["Stanton", ["Hurston", "microTech"]],
+      ["Pyro", ["Bloom", ""]],
     ]);
-    expect(whereLabel(node(t, a))).toBe("New Babbage · Storage");
-  });
-});
-
-// ── The scope field ─────────────────────────────────────────────────────────
-
-describe("scope field", () => {
-  const LB = { name: "Lorville", parents: ["Hurston", "Stanton"], key: "lb" };
-  const build = () => {
-    const a = item(kind("Arrowhead Sniper Rifle", "WeaponPersonal", "Medium"));
-    const b = item(kind("LH86 Pistol", "WeaponPersonal", "Small"));
-    const c = item(kind("P6-LR Sniper Rifle", "WeaponPersonal", "Medium"), { place: storage(LB), crafted: { ingredients: [], properties: [] } });
-    const t = buildTree([a, b, c], []);
-    const nb = node(t, a).parent!;
-    const all = itemsBelow(t.root, () => true);
-    const here = itemsBelow(nb, () => true);
-    const count = (n: Node) => units(n, () => true);
-    return { t, nb, ctx: { tree: t, kindsFrom: here, here, all, count, areas: areasBelow(t.root, count), crafted: 1 } };
-  };
-
-  it("offers gear, places and kinds before you type", () => {
-    const { ctx } = build();
-    const g = suggest("", ctx);
-    expect(g.map((x) => x.title)).toEqual(["Your gear", "Places", "Kinds here"]);
-    expect(g[2].items.map((s) => s.label)).toEqual(["Weapons"]);
   });
 
-  it("finds kinds, things here, and the same thing elsewhere last", () => {
-    const { ctx } = build();
-    const g = suggest("sni", ctx);
-    expect(g.map((x) => x.title)).toEqual(["Kinds here", "Things here", "Elsewhere"]);
-    expect(g[0].items.map((s) => [s.label, s.n])).toEqual([["Snipers", 1]]);
-    expect(g[1].items.map((s) => s.label)).toEqual(["Arrowhead Sniper Rifle"]);
-    expect(g[2].items.map((s) => [s.label, s.note])).toEqual([["P6-LR Sniper Rifle", "Lorville · Storage"]]);
-  });
-
-  it("finds places by name", () => {
-    const { ctx } = build();
-    const g = suggest("lorv", ctx);
-    expect(g.map((x) => x.title)).toEqual(["Places"]);
-    expect(g[0].items.map((s) => s.label)).toEqual(["Lorville"]);
+  it("finds a place by its name, its planet or its system", () => {
+    const { spots } = placesOf(buildTree([at("HUR-L1 Green Glade Station", ["Hurston", "Stanton"]), LORVILLE, NB].map((p) => thing(p)), []));
+    const find = (q: string) => findSpots(spots, q).map((s) => s.name).sort();
+    expect(find("glade")).toEqual(["HUR-L1"]);
+    expect(find("hurston")).toEqual(["HUR-L1", "Lorville"]);
+    expect(find("stanton lor")).toEqual(["Lorville"]);
+    expect(find("")).toHaveLength(3);
   });
 });
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 
-describe("model rows", () => {
+describe("rows", () => {
+  const crafted = { ingredients: [], properties: [] };
+  const pistol = (name: string, o: Partial<OwnedItemView> = {}) => item(kind(name, "WeaponPersonal", "Small"), o);
+  const piece = (set: string, t: string, p = NB, of = storage) => item(kind(`${set} ${t}`, `Char_Armor_${t === "Core" ? "Torso" : t}`, "Heavy"), { place: of(p) });
+  const rows = (items: OwnedItemView[], ships: ShipView[] = [], show: "" | "ships" | "bricked" = "") => {
+    const t = buildTree(items, ships);
+    return rowsOf(ownedItems(t, show), placesOf(t), show ? undefined : fittedBy(t));
+  };
+
   it("reads the model and the variant from a name", () => {
     expect(modelOf('Arclight "Executive Edition" Pistol')).toEqual({ model: "Arclight Pistol", variant: "Executive Edition" });
-    expect(modelOf("P8-SC \"Midnight\" SMG")).toEqual({ model: "P8-SC SMG", variant: "Midnight" });
-    expect(modelOf("LH86 Pistol")).toEqual({ model: "LH86 Pistol", variant: null });
+    expect(modelOf("LH86 Pistol")).toEqual({ model: "LH86 Pistol", variant: "" });
   });
 
-  it("folds variants into one row per model and keeps what you care about apart, first", () => {
-    const pistol = (name: string, o: Partial<OwnedItemView> = {}) => item(kind(name, "WeaponPersonal", "Small", name), o);
-    const t = buildTree(
-      [
-        pistol('Arclight "Glimmer" Pistol'),
-        pistol("Arclight Pistol"),
-        pistol("Arclight Pistol"),
-        pistol('Arclight "Executive Edition" Pistol'),
-        pistol("Coda Pistol", { crafted: { ingredients: [], properties: [] } }),
-        pistol("LH86 Pistol", { stack: 2 }),
-      ],
-      [],
-    );
-    const rows = modelRows(t.items);
-    expect(rows.map((r) => [r.label, r.n, r.cared, variantsText(r)])).toEqual([
-      ["Coda Pistol", 1, true, ""],
-      ["Arclight Pistol", 4, false, "Executive Edition · Glimmer · plain ×2"],
-      ["LH86 Pistol", 2, false, ""],
+  it("has one row for a weapon with its versions, and one of its own for what you made", () => {
+    const list = rows([pistol('Arclight "Glimmer" Pistol'), pistol("Arclight Pistol", { stack: 2 }), pistol('Arclight "Executive Edition" Pistol'), pistol("Arclight Pistol", { crafted }), pistol("LH86 Pistol")]);
+    const [group, rest] = groupRows(list, "Weapons", "kind", ["Pistols"], ["Weapons"]);
+    expect([group.label, group.rows.map((r) => r.title)]).toEqual(["Crafted and kitted", ["Arclight Pistol"]]);
+    expect(rest.rows.map((r) => [r.title, r.n, r.versions.map((v) => `${v.name}${v.n}`)])).toEqual([
+      ["Arclight Pistol", 4, ["Executive Edition1", "Glimmer1", "2"]],
+      ["LH86 Pistol", 1, ["1"]],
     ]);
+  });
+
+  it("calls a set full only where all of it lies, storage and hangar together", () => {
+    const four = ["Helmet", "Core", "Arms", "Legs"];
+    const split = four.map((t, i) => piece("Antium", t, i < 2 ? NB : LORVILLE));
+    const near = four.map((t, i) => piece("Monde", t, NB, i < 2 ? storage : hangar));
+    const list = rows([...split, ...near]);
+    expect(list.map((r) => [r.title, r.n, r.full])).toEqual([
+      ["Antium", 4, false],
+      ["Monde", 4, true],
+    ]);
+    expect(list.filter(isGear).map((r) => r.title)).toEqual(["Monde"]);
+  });
+
+  it("shows attachments with their weapon, never as rows", () => {
+    const rifle = item(kind("P6-LR Sniper Rifle", "WeaponPersonal", "Medium"));
+    const scope = item(kind("Myers (4x Telescopic)", "WeaponAttachment", "IronSight"), { holders: [holder(rifle)] });
+    const list = rows([rifle, scope]);
+    expect(list.map((r) => [r.title, r.what])).toEqual([["P6-LR Sniper Rifle", "kitted"]]);
+  });
+
+  it("counts a part on a ship beside the loose ones, and lists it when asked", () => {
+    const s = ship("Golem");
+    const shield = kind("AllStop", "Shield");
+    const items = [item(shield), item(shield, { place: hangar(), holders: [holder(s)], fitted: true })];
+    const [r] = rows(items, [s]);
+    expect([r.n, r.ships.map((x) => [x.ship.name, x.n])]).toEqual([1, [["Golem", 1]]]);
+    expect(rows(items, [s], "ships")[0].n).toBe(2);
+  });
+
+  it("leaves bricked ones out until asked for", () => {
+    const items = [pistol("LH86 Pistol", { ownership: "bricked" })];
+    expect(rows(items)).toEqual([]);
+    expect(rows(items, [], "bricked")).toHaveLength(1);
+  });
+
+  it("says where in two words", () => {
+    const text = (items: OwnedItemView[]) => {
+      const t = buildTree(items, []);
+      return standText(standsOf(t.items, placesOf(t)));
+    };
+    const g = (o: Partial<OwnedItemView> = {}) => pistol("LH86 Pistol", o);
+    expect(text([g()])).toEqual({ place: "New Babbage", under: "Storage" });
+    expect(text([g(), g({ place: hangar() })])).toEqual({ place: "New Babbage", under: "Storage and hangar" });
+    expect(text([g({ stack: 3 }), g({ place: storage(LORVILLE) })])).toEqual({ place: "2 places", under: "most at New Babbage" });
+    expect(text([g({ place: ON_YOU })])).toEqual({ place: "On you", under: "Worn" });
+  });
+
+  it("is found by what it is, what is on it and where it is", () => {
+    const rifle = item(kind("P6-LR Sniper Rifle", "WeaponPersonal", "Medium"), { place: storage(LORVILLE) });
+    const scope = item(kind("Myers", "WeaponAttachment", "IronSight"), { holders: [holder(rifle)] });
+    const t = buildTree([rifle, scope], []);
+    const text = searchText(t.items[0], placesOf(t));
+    for (const word of ["snipers", "myers", "hurston", "storage"]) expect(text).toContain(word);
+  });
+});
+
+// ── Ships ───────────────────────────────────────────────────────────────────
+
+describe("ships", () => {
+  it("has one row for ships nobody can tell apart, and one each where they stand somewhere", () => {
+    const k = kind("Golem", "NOITEM_Vehicle");
+    const lost = (key: string, o: Partial<ShipView> = {}) => ship("Golem", { key, kind: k, place: null, ...o });
+    const t = buildTree([], [lost("1"), lost("2"), lost("3", { source: "rental" }), lost("4", { geid: null }), ship("Golem", { key: "5", kind: k }), ship("Golem", { key: "6", kind: k })]);
+    const list = shipsOf(t, placesOf(t), []);
+    expect(list.map((s) => [s.nodes.length, s.spot?.name])).toEqual([
+      [2, "Place not readable"],
+      [1, "Place not readable"],
+      [1, "Not spawned yet"],
+      [1, "New Babbage"],
+      [1, "New Babbage"],
+    ]);
+  });
+
+  it("says which ship one stands in", () => {
+    const carrier = ship("Carrack");
+    const rover = ship("Rover", { holders: [holder(carrier)] });
+    const t = buildTree([], [carrier, rover]);
+    const [a, b] = shipsOf(t, placesOf(t), []);
+    expect([a.aboard.map((n) => n.name), b.on?.name, b.spot?.name]).toEqual([["Rover"], "Carrack", "New Babbage"]);
   });
 });

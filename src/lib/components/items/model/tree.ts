@@ -28,6 +28,7 @@ export interface PlaceNode extends Base {
   sub: string;
   /** Set on areas. */
   area?: AreaKind;
+  place?: PlaceView;
 }
 export interface ShipNode extends Base {
   type: "ship";
@@ -209,6 +210,7 @@ export function buildTree(items: OwnedItemView[], ships: ShipView[]): Tree {
     const kind = (["storage", "hangar", "carried", "adrift"].includes(p.kind) ? p.kind : "other") as AreaKind;
     const a = placeNode(`a:${key}`, "area", AREA_NAME[kind] ?? p.name);
     a.area = kind;
+    a.place = p;
     areas.set(key, a);
     const sys = p.parents.at(-1);
     if (kind === "carried") {

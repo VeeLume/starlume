@@ -54,10 +54,9 @@ export function copyHeadings(copies: CopyFacts[], end: (t: number) => string = r
 }
 
 /** My Items' Ships page, on the ship with this key (its entitlement URN).
- *  A bricked leftover only shows there with "Show bricked" on. */
+ *  A bricked leftover only shows there when asked for. */
 export function myItemsShipHref(key: string, bricked = false): string {
-  const id = `ship:${key}`;
-  const p = new URLSearchParams({ at: id, sel: id });
-  if (bricked) p.set("bricked", "1");
+  const p = new URLSearchParams({ sel: `ship:${key}` });
+  if (bricked) p.set("show", "bricked");
   return `/items/ships?${p}`;
 }

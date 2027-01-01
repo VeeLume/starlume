@@ -10,6 +10,7 @@
 
   let {
     beside = $bindable(true),
+    wide = $bindable(true),
     rail,
     railLabel,
     heading,
@@ -22,6 +23,8 @@
   }: {
     /** Set here: the picked thing has a place beside the list. */
     beside?: boolean;
+    /** Set here: the left column is there, not a menu. */
+    wide?: boolean;
     /** The left column. It calls what it is given once something is picked. */
     rail: Snippet<[close: () => void]>;
     railLabel: string;
@@ -39,8 +42,8 @@
   } = $props();
 
   let width = $state(0);
-  const wide = $derived(width === 0 || width >= 1120);
   $effect.pre(() => {
+    wide = width === 0 || width >= 1120;
     beside = width === 0 || width >= 840;
   });
   let open = $state(false);

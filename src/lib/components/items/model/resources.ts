@@ -1,9 +1,8 @@
-// Resources in the explorer: stacks folded per material, one unit per
-// material (bulk in SCU, hand-gathered pieces counted, never mixed), and
-// the quality mix the heat strip draws.
+// Resources: stacks folded per material, in the unit it is held in (boxes in
+// SCU, what is picked by hand in pieces, never mixed). Pure.
 
 import { isBulk } from "./classify";
-import { areaOf, type ItemNode } from "./tree";
+import type { ItemNode } from "./tree";
 
 /** A stack's amount in its material's unit: SCU for bulk, pieces else. */
 export function amountOf(n: ItemNode): number {
@@ -11,20 +10,16 @@ export function amountOf(n: ItemNode): number {
   if (!r) return 0;
   return isBulk(n) ? r.scu * n.item.stack : n.item.stack;
 }
+/** An amount in SCU as far as it matters. */
+export const scu = (v: number) => (v > 0 && v < 0.01 ? "<0.01" : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2));
 
-export function fmtAmount(bulk: boolean, v: number): string {
-  if (!bulk) return `${v.toLocaleString("en-US")} pc${v === 1 ? "" : "s"}`;
-  if (v > 0 && v < 0.01) return "<0.01 SCU";
-  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} SCU`;
-}
-
-export const qualityOf = (n: ItemNode) => n.item.resource?.quality ?? 0;
-/** The quality where stock sits; the line on the strip. */
-export const STOCK_QUALITY = 500;
-/** The quality filter's steps. */
+/** From here on it is good stock. */
+const GOOD = 500;
+/** The lowest quality one can ask for. */
 export const QUALITY_STEPS = [0, 300, 500, 700, 900];
 
 export interface Material {
+  key: string;
   name: string;
   bulk: boolean;
   nodes: ItemNode[];
@@ -33,50 +28,42 @@ export interface Material {
   units: number;
   /** Best quality; 0 when the material carries none (creature parts). */
   best: number;
-  /** Amount at Q500 or better. */
+  /** The amount at 500 or better. */
   good: number;
-  /** Area names it sits in ("New Babbage", "On you"). */
-  places: Set<string>;
 }
 
-/** Resource stacks folded per material; with `min`, only stacks at or
- *  above that quality. */
+export const materialKey = (n: ItemNode) => `${isBulk(n) ? "box" : "hand"}|${n.item.resource?.name}`;
+
+/** Stacks folded per material; with `min`, only those of that quality or
+ *  better. */
 export function materials(list: ItemNode[], min = 0): Material[] {
   const m = new Map<string, Material>();
   for (const n of list) {
     const r = n.item.resource;
     if (!r || r.quality < min) continue;
-    let e = m.get(r.name);
-    if (!e) {
-      e = { name: r.name, bulk: isBulk(n), nodes: [], total: 0, units: 0, best: 0, good: 0, places: new Set() };
-      m.set(r.name, e);
-    }
+    const key = materialKey(n);
+    let e = m.get(key);
+    if (!e) m.set(key, (e = { key, name: r.name, bulk: isBulk(n), nodes: [], total: 0, units: 0, best: 0, good: 0 }));
     const a = amountOf(n);
     e.nodes.push(n);
     e.total += a;
     e.units += n.item.stack;
     e.best = Math.max(e.best, r.quality);
-    if (r.quality >= STOCK_QUALITY) e.good += a;
-    const area = areaOf(n);
-    e.places.add(n.item.place.kind === "carried" ? "On you" : (area?.parent?.name ?? n.item.place.name));
+    if (r.quality >= GOOD) e.good += a;
   }
   return [...m.values()];
 }
 
-/** Amount per quality band of 100 (ten bands on 0–1000). */
-export function qualityBands(list: ItemNode[]): number[] {
-  const b = Array<number>(10).fill(0);
-  for (const n of list) b[Math.min(9, Math.floor(qualityOf(n) / 100))] += amountOf(n);
-  return b;
+export const RESOURCE_SORTS = [
+  { value: "best", label: "Best quality" },
+  { value: "held", label: "Most held" },
+  { value: "name", label: "Name" },
+];
+export function groupMaterials(list: Material[], sort: string): { label: string; list: Material[] }[] {
+  const name = (a: Material, b: Material) => a.name.localeCompare(b.name);
+  const order = (a: Material, b: Material) => (sort === "name" ? 0 : sort === "held" ? b.total - a.total : b.best - a.best) || name(a, b);
+  return [
+    { label: "In boxes", list: list.filter((m) => m.bulk).sort(order) },
+    { label: "Picked by hand", list: list.filter((m) => !m.bulk).sort(order) },
+  ].filter((g) => g.list.length);
 }
-
-/** The heat strip's cells: each band's share of the material, so every row
- *  reads on its own and no scale is needed. */
-export function qualityMix(list: ItemNode[]): { amount: number; share: number }[] {
-  const bands = qualityBands(list);
-  const total = bands.reduce((a, b) => a + b, 0) || 1;
-  return bands.map((amount) => ({ amount, share: amount / total }));
-}
-
-/** Rated: the material carries a quality at all. */
-export const isRated = (list: ItemNode[]) => list.some((n) => qualityOf(n) > 0);

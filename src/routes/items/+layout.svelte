@@ -1,13 +1,14 @@
 <script lang="ts">
-  // The frame of My Items' pages, which the sidebar lists: the explorer over
-  // the player's items, ships and resources. The data is the cached inventory
-  // (svc-dossier) joined with the game data (mod-items); "Refresh" is the one
-  // network call, gated.
+  // The frame of My Items' pages, which the sidebar lists: what you own, your
+  // ships and your resources. The data is the cached inventory (svc-dossier)
+  // joined with the game data (mod-items); reading it again is the one network
+  // call, gated, and stands in the foot of each page's left column.
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { Button } from "@veelume/ui";
   import { page } from "$app/state";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
+  import { loadWhere, whereStore } from "$lib/components/items/where.svelte";
   import PageBar from "$lib/components/PageBar.svelte";
   import { keepSearch } from "$lib/keepSearch";
   import { dataStore, ensureChannel } from "$lib/state/data.svelte";
@@ -30,9 +31,10 @@
     const c = channel;
     if (c && fetched) untrack(() => void loadFinder(c));
   });
-  const updated = $derived(
-    fetched ? new Date(fetched * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : null,
-  );
+  $effect(() => {
+    const c = channel;
+    if (c && tree) untrack(() => void loadWhere(c));
+  });
 
   let unlisten: UnlistenFn | undefined;
   onMount(() => {
@@ -47,28 +49,20 @@
 </script>
 
 <div class="page">
-  <PageBar title={TITLES[page.url.pathname] ?? "My Items"}>
-    <span class="updated">{updated ? `Read from the game ${updated}` : "Not read yet"}</span>
-    <Button variant="secondary" onclick={refreshItems} disabled={itemsStore.refreshing}>{itemsStore.refreshing ? "Reading…" : "Refresh"}</Button>
-  </PageBar>
+  <PageBar title={TITLES[page.url.pathname] ?? "My Items"} />
 
-  {#if itemsStore.error}<p class="text-sm text-destructive">{itemsStore.error}</p>{/if}
-  {#if itemsStore.finderError}<p class="text-sm text-destructive">{itemsStore.finderError}</p>{/if}
-  {#if itemsStore.summary && itemsStore.summary.failed.length > 0}
-    <p class="text-sm muted">
-      {itemsStore.summary.failed.length} storage location(s) couldn't be read this time; their items are missing below.
-    </p>
-  {/if}
+  {#if itemsStore.finderError}<p class="error">{itemsStore.finderError}</p>{/if}
 
   {#if ready && !dataStore.channel}
     <NoGameData />
-  {:else if !fetched}
-    <p class="muted">
-      Press “Refresh” to read your items and ships. It needs “Items &amp; ships” on in
-      <a href="/settings/online">Settings → Online</a>.
-    </p>
-  {:else if tree}
+  {:else if tree && whereStore.places && fetched}
     {@render children()}
+  {:else if ready && itemsStore.summary && !fetched}
+    <div class="first">
+      <p>Your items and ships are not read yet. Reading them needs “Items &amp; ships” on in <a href="/settings/online">Settings → Online</a>.</p>
+      <Button onclick={refreshItems} disabled={itemsStore.refreshing}>{itemsStore.refreshing ? "Reading…" : "Read them"}</Button>
+      {#if itemsStore.error}<p class="error">{itemsStore.error}</p>{/if}
+    </div>
   {:else if itemsStore.loading}
     <p class="muted">Loading…</p>
   {/if}
@@ -78,13 +72,22 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    --page-gap: 12px;
+    gap: var(--page-gap);
     height: 100%;
     min-height: 0;
   }
-  .updated {
-    white-space: nowrap;
-    font-size: var(--text-small);
-    color: var(--text-faint);
+  .first {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  p {
+    margin: 0;
+  }
+  .error {
+    font-size: 0.875rem;
+    color: var(--destructive-text);
   }
 </style>
