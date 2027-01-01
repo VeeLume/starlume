@@ -31,7 +31,7 @@
     picture: string | undefined;
     /** The nameplate on the card. */
     name: string;
-    /** What it is, under the name. */
+    /** What it is, under the name, each once. */
     details?: string[];
     /** The 3D view (the "Ship holo" setting); off, just the picture. */
     live: boolean;

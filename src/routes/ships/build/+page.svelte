@@ -439,7 +439,7 @@
           <ShipHolo
             {picture}
             name={shipName}
-            details={[row?.career, row?.role].filter((x): x is string => !!x)}
+            details={[...new Set([row?.career, row?.role].filter((x): x is string => !!x))]}
             live={holo}
             scene={shipsScene.of(shipsUi.ship)}
             open={details}
