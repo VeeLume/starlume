@@ -20,7 +20,7 @@
   import { damages, figuresOfPage, portsOf, type Gun } from "$lib/modules/ships/model/fight";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { craftingStore, loadMarks } from "$lib/state/crafting.svelte";
-  import { copyHeadings, FITTED, SAVED } from "$lib/ownedShips";
+  import { loadoutOptions } from "$lib/modules/ships/loadouts";
   import { shieldResist } from "$lib/modules/ships/figures";
   import { dataStore } from "$lib/state/data.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
@@ -52,8 +52,6 @@
     setLevel,
     shipsCandidates,
     shipsFleet,
-    shipsLoadouts,
-    shipsOwned,
     shipsParts,
     shipsPicker,
     shipsScene,
@@ -191,16 +189,7 @@
 
   // ── Compared with ─────────────────────────────────────────────────────────
   const against = $derived(againstOf(shipsUi.ship));
-  const againstOptions = $derived.by((): SelectOption[] => {
-    const copies = shipsOwned.of(shipsUi.ship)?.ships ?? [];
-    const heads = copyHeadings(copies);
-    const which = (i: number) => (copies.length > 1 ? `, ${heads[i]}` : "");
-    return [
-      { value: "stock", label: "Stock" },
-      ...copies.flatMap((c, i) => [{ value: `insured:${c.urn}`, label: `${SAVED}${which(i)}` }, ...(c.live ? [{ value: `live:${c.urn}`, label: `${FITTED}${which(i)}` }] : [])]),
-      ...shipsLoadouts.of(shipsUi.ship).map((l) => ({ value: l.id, label: l.name })),
-    ];
-  });
+  const againstOptions = $derived(loadoutOptions(shipsUi.ship));
   const beside = $derived(shipsStore.beside && page && shipsStore.beside.ship === page.ship ? shipsStore.beside : null);
   const changes = $derived(page && beside ? changesBetween(page.slots, beside.slots) : []);
 

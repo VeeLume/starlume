@@ -146,7 +146,36 @@ export async function loadFleet(channel: string, force = false): Promise<void> {
 /** How many ships the Compare page has room for. */
 export const COMPARE_MOST = 4;
 /** The ships picked to compare, in the order they were picked. */
-export const shipsCompare = $state({ ships: [] as string[] });
+export const shipsCompare = $state({
+  ships: [] as string[],
+  /** Per ship: the loadout it is compared with; stock unless one is picked. */
+  loadout: {} as Record<string, string>,
+  /** Loadouts of one ship beside each other: the ship and the ones left out. */
+  one: "",
+  without: {} as Record<string, string[]>,
+});
+/** As it stands on Build, saved or not. */
+export const DRAFT = "draft";
+
+let _compared = $state.raw<Record<string, { page: ShipPageView; scene: ShipScene | null }>>({});
+const _comparing = new Set<string>();
+const comparedEdits = (ship: string, id: string): EditView[] => (id === DRAFT ? (shipsUi.edits[ship] ?? []) : (baseOf(ship, id)?.edits ?? []));
+const comparedKey = (ship: string, id: string) => JSON.stringify([ship, comparedEdits(ship, id)]);
+/** A ship with one of its loadouts, its power as the game hands it out. */
+export const shipsCompared = { of: (ship: string, id: string) => _compared[comparedKey(ship, id)] ?? null };
+export async function loadCompared(channel: string, ship: string, id: string): Promise<void> {
+  const key = comparedKey(ship, id);
+  if (_compared[key] || _comparing.has(key)) return;
+  _comparing.add(key);
+  const loadout = { ship, edits: $state.snapshot(comparedEdits(ship, id)) };
+  const [page, scene] = await Promise.all([commands.shipsView(channel, loadout, { mode: "scm", off: [], levels: [] }), commands.shipsScene(channel, loadout)]);
+  _comparing.delete(key);
+  if (page.status === "ok") _compared = { ..._compared, [key]: { page: page.data, scene: scene.status === "ok" ? scene.data : null } };
+}
+/** The page is left: what it held goes ("Cooked data is evictable"). */
+export function dropCompared(): void {
+  _compared = {};
+}
 /** Add a ship to the comparison or take it out; with no room left the first
  *  one goes. */
 export function toggleCompare(ship: string): void {
@@ -764,6 +793,7 @@ export async function listenForShipChanges(channel: () => string | null): Promis
     if (c) {
       _pageKey = "";
       _stockSlots = {};
+      _compared = {};
       void loadShips(c);
       void loadFleet(c, true);
       void loadParts(c, true);

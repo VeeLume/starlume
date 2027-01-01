@@ -18,6 +18,10 @@
     was?: Rating[];
     small?: boolean;
   } = $props();
+
+  // "soaks 45k" as its figure and the words around it, which go where the
+  // tile is too narrow for both.
+  const cut = (raw: string) => /^(\D*)(\d[\d.,]*[kM]?)(.*)$/.exec(raw)?.slice(1) ?? ["", raw, ""];
 </script>
 
 <div class="rated" class:small>
@@ -28,11 +32,12 @@
   <div class="tiles">
     {#each ratings as r, i (r.id)}
       {@const old = was?.[i]}
+      {@const [before, figure, after] = cut(r.raw)}
       {@const moved = old && r.value !== old.value && r.raw !== old.raw}
       <div class="tile" style:--hue={r.hue} style:--on="{r.strength * 100}%" data-tip={r.tip}>
         <span>{r.label}</span>
         <b>{r.text}</b>
-        <small class:up={moved && (r.value ?? 0) > (old.value ?? 0)} class:down={moved && (r.value ?? 0) < (old.value ?? 0)}>{r.raw}</small>
+        <small class:up={moved && (r.value ?? 0) > (old.value ?? 0)} class:down={moved && (r.value ?? 0) < (old.value ?? 0)}><span>{before}</span>{figure}<span>{after}</span></small>
         <i><u style:width="{(r.among ?? 0) * 100}%"></u></i>
       </div>
     {/each}
@@ -127,6 +132,11 @@
   }
   .small .tile > span {
     font-size: 0.75rem;
+  }
+  @container (max-width: 400px) {
+    small span {
+      display: none;
+    }
   }
   @container (min-width: 560px) {
     .tiles {
