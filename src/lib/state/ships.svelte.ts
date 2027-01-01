@@ -26,7 +26,9 @@ import {
   type ShipsHomeView,
   type SlotView,
   type CraftMarkView,
+  type FleetShipView,
 } from "$lib/bindings";
+import { fleetOf } from "$lib/modules/ships/model/fleet";
 
 let _ships = $state.raw<ShipRowView[] | null>(null);
 let _shipsChannel: string | null = null;
@@ -104,6 +106,60 @@ export const shipsHome = {
 export async function loadHome(channel: string): Promise<void> {
   const result = await commands.shipsHome(channel);
   if (result.status === "ok") _home = result.data;
+}
+
+let _figures = $state.raw<FleetShipView[] | null>(null);
+let _figuresChannel: string | null = null;
+let _figuresAsked: string | null = null;
+const _fleet = $derived(_figures && _ships ? fleetOf(_figures, _ships) : null);
+
+/** Every ship's figures with its stock loadout, rated in its class. */
+export const shipsFleet = {
+  get view() {
+    return _fleet;
+  },
+  /** The plain figures, the list's order. */
+  get figures() {
+    return _figures ?? [];
+  },
+};
+
+/** Work out every ship's figures (a second or two, Rust-side), once per
+ *  channel and build. */
+export async function loadFleet(channel: string, force = false): Promise<void> {
+  if (!force && (channel === _figuresChannel || channel === _figuresAsked)) return;
+  if (channel !== _figuresChannel) _figures = null;
+  _figuresAsked = channel;
+  const result = await commands.shipsFleet(channel);
+  if (_figuresAsked !== channel) return;
+  _figuresAsked = null;
+  if (result.status !== "ok") return;
+  _figures = result.data;
+  _figuresChannel = channel;
+}
+
+/** How many ships the Compare page has room for. */
+export const COMPARE_MOST = 4;
+/** The ships picked to compare, in the order they were picked. */
+export const shipsCompare = $state({ ships: [] as string[] });
+/** Add a ship to the comparison or take it out; with no room left the first
+ *  one goes. */
+export function toggleCompare(ship: string): void {
+  const now = shipsCompare.ships;
+  shipsCompare.ships = now.includes(ship) ? now.filter((s) => s !== ship) : [...now, ship].slice(-COMPARE_MOST);
+}
+
+let _stockSlots = $state.raw<Record<string, SlotView[]>>({});
+/** What a ship comes with, as slots. */
+export const shipsStock = {
+  of(ship: string): SlotView[] | null {
+    return _stockSlots[ship] ?? null;
+  },
+};
+export async function loadStockSlots(channel: string, ship: string): Promise<void> {
+  if (_stockSlots[ship]) return;
+  const result = await commands.shipsStock(channel, ship);
+  if (result.status === "ok") _stockSlots = { ..._stockSlots, [ship]: result.data };
 }
 
 let _places = $state.raw<QtPlacesView | null>(null);
@@ -225,7 +281,8 @@ export function openShip(ship: string): void {
  *  the draft in it. */
 const _hydrated = new Set<string>();
 
-async function loadLoadouts(ship: string): Promise<void> {
+/** `ship`'s saved loadouts, and on the first open this session its draft. */
+export async function loadLoadouts(ship: string): Promise<void> {
   const result = await commands.shipsLoadouts(ship);
   if (result.status !== "ok") return;
   _saved = { ..._saved, [ship]: result.data.saved };
@@ -298,17 +355,21 @@ export async function loadOwned(channel: string, ship: string): Promise<void> {
   if (result.status === "ok") _owned = { ..._owned, [ship]: result.data };
 }
 
-/** Open `ship` on the saved loadout of your copy `urn` (My Items' "Open in
- *  Ships"). The draft the ship was left with and your copies are read
+/** Open `ship` on one of its loadouts: a saved one's id, one of a copy of
+ *  yours (`insured:<urn>`, `live:<urn>`) or "stock". The draft the ship was left with and your copies are read
  *  first, so the loadout bar, which does the opening, knows the copy and
  *  can ask before unsaved changes go. */
-export async function openCopy(channel: string, ship: string, urn: string): Promise<void> {
+export async function openOn(channel: string, ship: string, id: string): Promise<void> {
   shipsUi.ship = ship;
   closePicker();
   void commands.shipsOpened(ship);
   await Promise.all([loadLoadouts(ship), loadOwned(channel, ship)]);
-  if (shipsUi.ship === ship) shipsUi.wanted = { ship, id: `insured:${urn}` };
+  if (shipsUi.ship === ship) shipsUi.wanted = { ship, id };
 }
+
+/** Open `ship` on the saved loadout of your copy `urn` (My Items' "Open in
+ *  Ships"). */
+export const openCopy = (channel: string, ship: string, urn: string) => openOn(channel, ship, `insured:${urn}`);
 
 /** A loadout in the game as a draft's base: a copy's saved loadout
  *  (`insured:<urn>`) or what is fitted on it now (`live:<urn>`). The ids
@@ -416,6 +477,7 @@ export function closeShip(): void {
 export async function loadShips(channel: string): Promise<void> {
   if (channel !== _shipsChannel) {
     _ships = null;
+    _stockSlots = {};
     _page = null;
     _pageKey = "";
     _shipsChannel = channel;
@@ -653,7 +715,9 @@ export async function listenForShipChanges(channel: () => string | null): Promis
     const c = channel();
     if (c) {
       _pageKey = "";
+      _stockSlots = {};
       void loadShips(c);
+      void loadFleet(c, true);
       void loadPage(c);
       void loadImages(c);
       void loadPlaces(c, true);

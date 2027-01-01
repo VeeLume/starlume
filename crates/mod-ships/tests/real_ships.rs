@@ -13,7 +13,9 @@ mod real_install;
 
 use std::time::Instant;
 
-use mod_ships::{LoadoutInput, Mode, PowerInput, Slot, System, candidates, ships, slots, view};
+use mod_ships::{
+    LoadoutInput, Mode, PowerInput, Slot, System, candidates, fleet, ships, slots, view,
+};
 use svc_data::ships::{Loadout, RecordCollection};
 use svc_data::{CookedData, DataService, Recipes};
 
@@ -1381,4 +1383,33 @@ fn idris_remote_turrets_are_not_pilot_guns() {
     // Four pilot guns and two turrets of four.
     assert_eq!(pool(&tree, System::Weapons), (4, 4));
     assert_eq!(pool(&tree, System::Turrets), (2, 8));
+}
+
+/// Every ship has its figures, and none of them is out of this world.
+#[test]
+#[ignore = "needs a real Data.p4k — set STARLUME_REAL_P4K"]
+fn every_ship_has_its_figures() {
+    let cooked = cooked();
+    let t = Instant::now();
+    let all = fleet(&cooked);
+    eprintln!("{} ships in {:?}", all.len(), t.elapsed());
+    assert_eq!(all.len(), cooked.ships.listed.len());
+    let rows = ships(&cooked);
+    let of = |name: &str| {
+        let r = rows.iter().find(|r| r.record_name == name).unwrap();
+        all.iter().find(|f| f.guid == r.guid).unwrap()
+    };
+    let centaurus = of("RSI_Constellation_Mk5_Centaurus");
+    eprintln!("{centaurus:#?}");
+    assert_eq!(centaurus.shield_size, Some(3));
+    assert!(centaurus.guns.iter().any(|g| g.turret));
+    assert!(centaurus.guns.iter().any(|g| !g.turret));
+    assert!(centaurus.vital_health < centaurus.hull_health);
+    let armed = all.iter().filter(|f| !f.guns.is_empty()).count();
+    assert!(armed > 200, "{armed} armed");
+    // Minutes for 32 Gm, not hours and not nothing.
+    let jump = centaurus.jump_32gm.unwrap();
+    assert!((30.0..1200.0).contains(&jump), "{jump} s for 32 Gm");
+    let jumps = all.iter().filter(|f| f.jump_32gm.is_some()).count();
+    assert!(jumps > 200, "{jumps} can jump");
 }

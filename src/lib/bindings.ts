@@ -1045,6 +1045,19 @@ async shipsList(channel: string) : Promise<Result<ShipRowView[], AppError>> {
 }
 },
 /**
+ * Every ship's figures with its stock loadout: what ships are rated and
+ * compared by. The page keeps the answer until the game data changes, so
+ * nothing of it is held here.
+ */
+async shipsFleet(channel: string) : Promise<Result<FleetShipView[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ships_fleet", { channel }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * A ship's stock loadout as slots.
  */
 async shipsStock(channel: string, ship: string) : Promise<Result<SlotView[], AppError>> {
@@ -3692,6 +3705,60 @@ unnamed: number;
  */
 fetched_at: number }
 export type FittedPartView = { geid: string; port: string | null; depth: number; kind: ItemKindView }
+/**
+ * Guns of one kind on a ship.
+ */
+export type FleetGunView = { item: string; name: string; size: number; count: number; 
+/**
+ * In a turret: not the pilot's.
+ */
+turret: boolean; 
+/**
+ * One shot's damage.
+ */
+shot: TypedView; 
+/**
+ * All of them together, damage per second: firing, over a long fight,
+ * and over the first 30 seconds of one.
+ */
+burst: number; sustained: number; window: number }
+/**
+ * One ship's figures with its stock loadout, in SCM.
+ */
+export type FleetShipView = { guid: string; guns: FleetGunView[]; missiles: number; 
+/**
+ * The largest shield generator its ports take; null without one.
+ */
+shieldSize: number | null; shieldHealth: number; shieldRegen: number; 
+/**
+ * The share of a hit the shields cancel, and the share of the rest a
+ * full face takes.
+ */
+shieldResistance: TypedView | null; shieldAbsorption: TypedView | null; armorHealth: number; 
+/**
+ * A hit at or below it does nothing while the armour is whole.
+ */
+deflection: TypedView | null; 
+/**
+ * Damage the hull, and the armour itself, take per point.
+ */
+hullDamage: TypedView | null; durability: TypedView | null; 
+/**
+ * Every part's HP together, and what must go to destroy the ship.
+ */
+hullHealth: number; vitalHealth: number; 
+/**
+ * m/s: in combat, with boost, and the most it does.
+ */
+scmSpeed: number | null; boostSpeed: number | null; navSpeed: number | null; 
+/**
+ * Seconds for a jump of 32 Gm, and how far a full quantum tank goes.
+ */
+quantum32Gm: number | null; quantumRange: number | null; 
+/**
+ * Width, length, height, m.
+ */
+dimensions: [number, number, number] | null; em: number; ir: number }
 export type FlightView = { mass: number; scmSpeed: number; boostForward: number; boostBackward: number; navSpeed: number; 
 /**
  * deg/s: pitch, yaw, roll.

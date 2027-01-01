@@ -1,287 +1,350 @@
 <script lang="ts">
-  // The Ships list: every ship of the build, as spviewer and erkul open on
-  // their whole list. One filter row, every control the same dropdown:
-  // where you can get it, maker, landing pad, crew, and the order (all
-  // URL-backed, frontend rule 7). CIG's careers and roles stay on the cards
-  // and in the search, not as a filter: they are sometimes senseless.
-  // Untouched, yours, the new ones and the recently opened lead, then every
-  // hull; any search or filter shows only the matches. Your ships come from
-  // the inventory My Items last read (no fetch here); "new" counts from the
-  // first build Starlume saw; prices are UEX's and the pledge store's.
-  import { Select, createBrowseState, pageSearch, type SelectOption } from "@veelume/ui";
-  import { Search } from "lucide-svelte";
+  // All ships of the build. The kinds on the left, yours apart from the rest,
+  // the list with each ship's ratings in its class, and the picked ship beside
+  // it. Ships picked to compare wait under the list. What narrows
+  // it is in the address (frontend rule 7). Yours come from the inventory My
+  // Items last read, prices from UEX and the pledge store's last lists: no
+  // fetch here. Ratings: `model/fleet.ts`.
+  import { untrack, type Snippet } from "svelte";
+  import { Placeholder, Surface, createBrowseState, createScroller, type GroupHeader } from "@veelume/ui";
+  import { History, Rocket, Sparkles } from "lucide-svelte";
   import type { ShipRowView, ShipsHomeView } from "$lib/bindings";
-  import { holds } from "$lib/search/match";
-  import { shipsMarket } from "$lib/state/ships.svelte";
+  import { shipLook } from "$lib/catalog/look";
+  import { fmtN, plural } from "$lib/catalog/model";
   import PageBar from "$lib/components/PageBar.svelte";
+  import BrowseBar from "$lib/components/browse/BrowseBar.svelte";
+  import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import BrowseRail from "$lib/components/browse/BrowseRail.svelte";
+  import GroupHead from "$lib/components/browse/GroupHead.svelte";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
+  import PieceSwitch from "$lib/components/browse/PieceSwitch.svelte";
+  import RailEntry from "$lib/components/browse/RailEntry.svelte";
+  import { whenAsked } from "$lib/search/open.svelte";
+  import { loadLoadouts, loadOwned, loadShipPrices, loadStockSlots, loadWallpaper, shipsCompare, shipsFleet, shipsMarket, toggleCompare } from "$lib/state/ships.svelte";
+  import CompareTray from "./CompareTray.svelte";
+  import ShipPane from "./ShipPane.svelte";
+  import ShipRow from "./ShipRow.svelte";
   import { byGroup, groupOf } from "./group";
-  import ShipTile from "./ShipTile.svelte";
-  import UexLink from "./UexLink.svelte";
+  import { MEASURES, type Measure } from "./model/fleet";
+  import { CREW, GET, LIST_KINDS, NEW, PADS, RECENT, SORTS, groupShips, inKind, listShips, narrow, type ListShip } from "./model/list";
 
   let {
+    channel,
     ships,
     home,
-    onopen,
+    onbuild,
   }: {
+    channel: string;
     /** Every ship of the build, editions included. */
     ships: ShipRowView[];
     home: ShipsHomeView | null;
-    onopen: (guid: string) => void;
+    /** Open a ship on its Build page, on one of its loadouts when named. */
+    onbuild: (guid: string, loadout?: string) => void;
   } = $props();
 
   const browse = createBrowseState({
     q: { kind: "text" },
+    own: { kind: "one", default: "" },
+    kind: { kind: "one", default: "", narrows: false },
     get: { kind: "one", default: "" },
     maker: { kind: "one", default: "" },
     pad: { kind: "one", default: "" },
     crew: { kind: "one", default: "" },
+    sel: { kind: "one", default: "", narrows: false },
     sort: { kind: "one", default: "maker", narrows: false },
   });
+  const v = $derived(browse.values);
+  type Patch = Partial<Record<keyof typeof browse.values, string>>;
+  const show = (patch: Patch) => browse.setMany({ sel: "", ...patch });
 
+  const fleet = $derived(shipsFleet.view);
   const byGuid = $derived(new Map(ships.map((s) => [s.guid, s])));
-  const bases = $derived(ships.filter((s) => !s.base));
-  const owned = $derived((home?.owned ?? []).map((o) => ({ ...o, row: byGuid.get(o.ship) })).filter((o) => o.row));
-  const ownedSet = $derived(new Set(owned.map((o) => o.ship)));
-  const arrivals = $derived((home?.arrivals ?? []).map((a) => ({ ...a, row: byGuid.get(a.ship) })).filter((a) => a.row));
-  const recent = $derived((home?.recent ?? []).map((g) => byGuid.get(g)).filter((r): r is ShipRowView => !!r));
+  const all = $derived(listShips(ships, home, (g) => shipsMarket.of(g)));
+  const rows = $derived(new Map(all.map((s) => [s.ship.guid, s])));
+  const recent = $derived(home?.recent ?? []);
 
-  /** Where you can get a ship. "store" is the pledge store and nowhere in
-   *  game; "none" is neither shop nor rental in game (rewards, loot, store
-   *  ships never sold in game). */
-  const GET: [string, string, (s: ShipRowView) => boolean][] = [
-    ["owned", "Owned", (s) => ownedSet.has(s.guid)],
-    ["buy", "Buy in game", (s) => (shipsMarket.of(s.guid)?.buyShops ?? 0) > 0],
-    ["rent", "Rent in game", (s) => (shipsMarket.of(s.guid)?.rentShops ?? 0) > 0],
-    ["store", "Store only", (s) => inGame(s) === false && shipsMarket.of(s.guid)?.storeUsd != null],
-    ["none", "Not sold in game", (s) => inGame(s) === false],
-  ];
-  const inGame = (s: ShipRowView) => {
-    const m = shipsMarket.of(s.guid);
-    return m ? m.buyShops + m.rentShops > 0 : null;
-  };
-  const PADS = ["XS", "S", "M", "L", "XL"];
-  const CREW: [string, string, (n: number) => boolean][] = [
-    ["1", "Solo", (n) => n <= 1],
-    ["2-4", "2 to 4 crew", (n) => n >= 2 && n <= 4],
-    ["5+", "5 crew or more", (n) => n >= 5],
-  ];
-  /** The order: by name or maker A to Z, by price cheapest first (no price
-   *  last), by cargo and crew most first. */
-  const SORTS: [string, string][] = [
-    ["maker", "By maker"],
-    ["name", "Name"],
-    ["buy", "In-game price"],
-    ["store", "Store price"],
-    ["cargo", "Cargo"],
-    ["crew", "Crew"],
-  ];
+  // ── What shows ────────────────────────────────────────────────────────────
+  const yours = $derived(v.own === "yours");
+  const found = $derived(narrow(all, { q: v.q, yours, get: v.get, maker: v.maker, pad: v.pad, crew: v.crew }));
+  const shown = $derived(found.filter((s) => inKind(s, v.kind, recent)));
+  const sort = $derived(SORTS.some((s) => s.value === v.sort) ? v.sort : "maker");
+  const groups = $derived(groupShips(shown, sort, v.kind, yours, recent, fleet));
+  /** The rating the list is sorted by: the one a narrow list keeps. */
+  const lead = $derived(MEASURES.find((m) => m.id === sort)?.id ?? (null as Measure | null));
+  const own = (list: ListShip[]) => list.reduce((n, s) => n + s.owned, 0);
 
-  const makers = $derived([...new Set(bases.map(groupOf))].sort(byGroup));
-  const opts = (all: string, rows: [string, string][]): SelectOption[] => [{ value: "", label: all }, ...rows.map(([value, label]) => ({ value, label }))];
-  const getOptions = $derived(opts("Anywhere", GET.map(([v, l]) => [v, l])));
-  const makerOptions = $derived(opts("Every maker", makers.map((m) => [m, m])));
-  const padOptions = opts("Any pad", PADS.map((p) => [p, `${p} pad`]));
-  const crewOptions = opts("Any crew", CREW.map(([v, l]) => [v, l]));
-  const sortOptions = SORTS.map(([value, label]) => ({ value, label }));
-
-  const q = $derived(browse.values.q.trim().toLowerCase());
-  const get = $derived(GET.find(([v]) => v === browse.values.get));
-  const maker = $derived(browse.values.maker);
-  const pad = $derived(browse.values.pad);
-  const crew = $derived(CREW.find(([v]) => v === browse.values.crew));
-  const sort = $derived(browse.values.sort);
-  const narrowed = $derived(!!q || !!get || !!maker || !!pad || !!crew);
-  const list = $derived.by(() => {
-    const rows = bases.filter(
-      (s) =>
-        (!get || get[2](s)) &&
-        (!maker || groupOf(s) === maker) &&
-        (!pad || shipsMarket.of(s.guid)?.pad === pad) &&
-        (!crew || crew[2](s.seats.crew)) &&
-        (!q || holds(`${s.name} ${s.role ?? ""} ${s.career ?? ""} ${s.manufacturer ?? ""}`, q)),
-    );
-    const byName = (a: ShipRowView, b: ShipRowView) => a.name.localeCompare(b.name);
-    /** Cheapest first; a ship without the price goes last. */
-    const price = (f: (s: ShipRowView) => number | null | undefined) => (a: ShipRowView, b: ShipRowView) => {
-      const x = f(a) ?? Infinity;
-      const y = f(b) ?? Infinity;
-      return x === y ? byName(a, b) : x - y;
-    };
-    if (sort === "cargo") rows.sort((a, b) => (b.cargo ?? 0) - (a.cargo ?? 0) || byName(a, b));
-    else if (sort === "crew") rows.sort((a, b) => b.seats.crew - a.seats.crew || byName(a, b));
-    else if (sort === "buy") rows.sort(price((s) => shipsMarket.of(s.guid)?.buy?.price));
-    else if (sort === "store") rows.sort(price((s) => shipsMarket.of(s.guid)?.storeUsd));
-    else if (sort === "maker") rows.sort((a, b) => byGroup(groupOf(a), groupOf(b)) || byName(a, b));
-    else rows.sort(byName);
-    return rows;
+  type Line = ListShip & { key: string; title: string; group: number };
+  const lines = $derived(groups.flatMap((g, group) => g.ships.map((s): Line => ({ ...s, key: s.ship.guid, title: s.ship.name, group }))));
+  const descriptor = $derived({
+    sources: () => lines,
+    derive: (list: Line[]) => list,
+    groupBy: [{ key: (r: Line) => String(r.group), label: (k: string) => groups[Number(k)]?.label || "Ships", compare: (a: string, b: string) => Number(a) - Number(b) }],
   });
-  /** By maker: one group per maker, in the list's order. */
-  const groups = $derived.by(() => {
-    if (sort !== "maker") return [{ maker: "", rows: list }];
-    const out: { maker: string; rows: ShipRowView[] }[] = [];
-    for (const s of list) {
-      const m = groupOf(s);
-      const last = out[out.length - 1];
-      if (last?.maker === m) last.rows.push(s);
-      else out.push({ maker: m, rows: [s] });
-    }
-    return out;
+  const scroller = createScroller();
+  const listed = $derived(JSON.stringify([v.own, v.kind, v.get, v.maker, v.pad, v.crew, sort]));
+  $effect(() => {
+    void listed;
+    scroller.toStart({ move: "jump" });
   });
 
-  const age = (t: number) => {
-    const days = Math.floor((Date.now() / 1000 - t) / 86400);
-    return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  let beside = $state(true);
+  let wide = $state(true);
+  const selected = $derived(rows.has(v.sel) ? v.sel : "");
+  const opened = $derived(selected || (beside ? (lines[0]?.ship.guid ?? "") : ""));
+  const row = $derived(rows.get(opened) ?? null);
+  const editions = $derived.by(() => {
+    const base = row && (row.ship.base ?? row.ship.guid);
+    return row ? ships.filter((s) => s.guid !== row.ship.guid && (s.guid === base || s.base === base)) : [];
+  });
+  // What the pane says beyond the list, all from caches.
+  $effect(() => {
+    const [c, ship] = [channel, opened];
+    if (c && ship)
+      untrack(() => {
+        void loadShipPrices(c, ship);
+        void loadOwned(c, ship);
+        void loadLoadouts(ship);
+        void loadStockSlots(c, ship);
+        void loadWallpaper(c, ship);
+      });
+  });
+
+  // ── The left column and the head ──────────────────────────────────────────
+  const count = (kind: string) => found.filter((s) => inKind(s, kind, recent)).length;
+  const first = [
+    { id: "", name: "All kinds", icon: Rocket },
+    { id: NEW, name: "New ships", icon: Sparkles },
+    { id: RECENT, name: "Opened lately", icon: History },
+  ];
+  const kinds = $derived(LIST_KINDS.filter((k) => all.some((s) => s.kind === k)));
+  const look = $derived(LIST_KINDS.includes(v.kind) ? shipLook(v.kind) : { icon: first.find((f) => f.id === v.kind)?.icon ?? Rocket, hue: "var(--primary)" });
+  const title = $derived(v.kind ? (first.find((f) => f.id === v.kind)?.name ?? v.kind) : yours ? "Your ships" : "All ships");
+  const figures = $derived([
+    { value: fmtN(shown.length), label: shown.length === 1 ? "ship" : "ships" },
+    { value: fmtN(shown.filter((s) => s.market?.buyShops).length), label: "sold in game" },
+    { value: fmtN(own(shown)), label: "yours" },
+  ]);
+  const days = (t: number) => {
+    const d = Math.floor((Date.now() / 1000 - t) / 86400);
+    return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
   };
+  const note = $derived(home?.ownedAt ? `Yours read ${days(home.ownedAt)}` : home?.owned === null ? "Yours show once My Items has read them" : "");
+
+  // ── The bar ───────────────────────────────────────────────────────────────
+  const makers = $derived([...new Set(ships.filter((s) => !s.base).map(groupOf))].sort(byGroup));
+  const filters = $derived([
+    { id: "maker", label: "Maker", wide: true, value: v.maker, options: [{ value: "", label: "Every maker" }, ...makers.map((m) => ({ value: m, label: m }))] },
+    { id: "pad", label: "Landing pad", value: v.pad, options: [{ value: "", label: "Any pad" }, ...PADS.map((p) => ({ value: p, label: `${p} pad` }))] },
+    { id: "crew", label: "Crew", value: v.crew, options: [{ value: "", label: "Any crew" }, ...CREW.map(({ value, label }) => ({ value, label }))] },
+    { id: "get", label: "Where to get it", value: v.get, options: [{ value: "", label: "Any source" }, ...GET.map(({ value, label }) => ({ value, label }))] },
+  ]);
+  const offers = $derived([
+    { title: "Kinds", rows: kinds.map((k) => ({ key: k, label: k, n: all.filter((s) => s.kind === k && !s.ship.base).length, icon: shipLook(k).icon as unknown, pick: () => show({ q: "", kind: k }) })) },
+    { title: "Makers", rows: makers.map((m) => ({ key: m, label: m, n: all.filter((s) => groupOf(s.ship) === m && !s.ship.base).length, icon: Rocket as unknown, pick: () => show({ q: "", maker: m }) })) },
+  ]);
+
+  /** Show a ship wherever it stands: what hides it is taken away. */
+  function open(guid: string) {
+    if (rows.has(guid)) browse.setMany({ q: "", own: "", kind: "", get: "", maker: "", pad: "", crew: "", sel: guid });
+  }
+  whenAsked((address) => {
+    const sel = address.get("sel");
+    if (sel) open(sel);
+  });
+
+  const compared = $derived(shipsCompare.ships.map((g) => byGuid.get(g)).filter((s): s is ShipRowView => !!s));
 </script>
 
 {#snippet search()}
-  <label class="find">
-    <Search size={15} />
-    <input
-      {@attach pageSearch}
-      value={browse.values.q}
-      oninput={(e) => browse.set("q", e.currentTarget.value)}
-      placeholder="Find a ship by name, role or maker"
-      aria-label="Find a ship"
-    />
-  </label>
+  <BrowseBar
+    q={v.q}
+    placeholder="Ship, maker or role"
+    {offers}
+    {filters}
+    count={plural(shown.length, "ship")}
+    {sort}
+    sorts={SORTS}
+    onq={(q) => show({ q })}
+    onfilter={(id, value) => (id === "sort" ? browse.set("sort", value) : show({ [id]: value }))}
+  />
+{/snippet}
+<PageBar title="All ships" lead={search} />
+
+{#snippet whose()}
+  <div class="whose" style:--hue="var(--primary)">
+    <PieceSwitch pieces={["All", "Yours"]} picked={yours ? "Yours" : "All"} marked={[]} mark="" onpick={(p) => show({ own: p === "Yours" ? "yours" : "" })} />
+  </div>
 {/snippet}
 
-<div class="home">
-  <PageBar title="Ships" lead={search}>
-    <Select label="Where to get it" options={getOptions} value={browse.values.get} onchange={(v) => browse.set("get", v)} />
-    <Select label="Maker" options={makerOptions} value={maker} onchange={(v) => browse.set("maker", v)} />
-    <Select label="Landing pad" options={padOptions} value={pad} onchange={(v) => browse.set("pad", v)} />
-    <Select label="Crew" options={crewOptions} value={browse.values.crew} onchange={(v) => browse.set("crew", v)} />
-    <Select label="Order" options={sortOptions} value={sort} onchange={(v) => browse.set("sort", v)} />
-    <small class="source">In-game prices from <UexLink />, reported by players</small>
-  </PageBar>
+{#snippet rail(close: () => void)}
+  {@const pick = (kind: string) => {
+    close();
+    show({ kind });
+  }}
+  <BrowseRail label="Kinds of ships" top={whose} {note} read busy={false} onread={null}>
+    {#each first as f (f.id)}<RailEntry icon={f.icon} hue="var(--primary)" name={f.name} n={count(f.id)} on={v.kind === f.id} onclick={() => pick(f.id)} />{/each}
+    <p class="label">Kinds</p>
+    {#each kinds as k (k)}<RailEntry {...shipLook(k)} name={k} n={count(k)} on={v.kind === k} onclick={() => pick(k)} />{/each}
+  </BrowseRail>
+{/snippet}
 
-  {#if !narrowed}
-    {#if owned.length}
-      <section>
-        <h2>Your ships{#if home?.ownedAt}<small>read {age(home.ownedAt)}</small>{/if}</h2>
-        <div class="grid">
-          {#each owned as o (o.ship)}
-            <ShipTile
-              ship={o.row!}
-              note={o.count > 1 ? `×${o.count}` : ""}
-              rent={!o.rented ? "" : o.count > 1 ? `${o.rented} rented` : "rented"}
-              {onopen}
-            />
-          {/each}
-        </div>
-      </section>
-    {/if}
-    {#if arrivals.length}
-      <section>
-        <h2>New ships</h2>
-        <div class="grid">
-          {#each arrivals as a (a.ship)}<ShipTile ship={a.row!} note="new in {a.since}" tone="new" {onopen} />{/each}
-        </div>
-      </section>
-    {/if}
-    {#if recent.length}
-      <section>
-        <h2>Recently opened</h2>
-        <div class="grid">
-          {#each recent as r (r.guid)}<ShipTile ship={r} {onopen} />{/each}
-        </div>
-      </section>
-    {/if}
-  {/if}
+{#snippet head(menu: Snippet | undefined)}<ListHead {...look} title={menu ?? title} {figures} />{/snippet}
+{#snippet section(h: GroupHeader<Line>)}<GroupHead label={h.label} count={h.rows.length} />{/snippet}
+{#snippet none()}{/snippet}
 
-  <section>
-    <h2>
-      {narrowed ? `${list.length} ${list.length === 1 ? "ship" : "ships"}` : "All ships"}
-      {#if !narrowed && home && home.owned === null}<small>yours show above once My Items has read your hangar</small>{/if}
-    </h2>
-    {#each groups as g (g.maker)}
-      {#if g.maker}<h3>{g.maker}<span>{g.rows.length}</span></h3>{/if}
-      <div class="grid">
-        {#each g.rows as s (s.guid)}<ShipTile ship={s} {onopen} />{/each}
-      </div>
-    {:else}
-      <p class="empty">No ship matches.</p>
-    {/each}
-  </section>
+<div class="ships">
+  <BrowseColumns --browse-pane="clamp(420px, 29.5%, 500px)" bind:beside bind:wide {rail} railLabel="Kinds of ships" heading={title} listLabel="Ships" {head} picked={!!selected} onback={() => browse.set("sel", "")}>
+    {#snippet list()}
+      {#if lines.length}
+        <div class="col" class:led={!!lead}>
+          <div class="caps">
+            <span class="rated">
+              <em>In its class<i></i>among all</em>
+              {#each MEASURES as m (m.id)}<span data-tip={m.what}>{m.label}</span>{/each}
+            </span>
+            <span class="cargo">SCU</span>
+            <span>aUEC</span>
+          </div>
+          <Surface.Root {descriptor} {browse} selected={opened || null} class="min-h-0 flex-1">
+            <Surface.List status="ready" scroll={scroller} header={none} group={section}>
+              {#snippet row(r: Line)}
+                <ShipRow
+                  row={r}
+                  ratings={fleet?.of(r.ship.guid)?.ratings ?? null}
+                  {lead}
+                  selected={r.ship.guid === opened}
+                  compared={shipsCompare.ships.includes(r.ship.guid)}
+                  onclick={() => browse.set("sel", r.ship.guid)}
+                  oncompare={() => toggleCompare(r.ship.guid)}
+                />
+              {/snippet}
+            </Surface.List>
+          </Surface.Root>
+          {#if compared.length}<CompareTray ships={compared} onremove={toggleCompare} onclear={() => (shipsCompare.ships = [])} />{/if}
+        </div>
+      {:else}
+        <div class="nothing">
+          <p>No ship matches.</p>
+          <button type="button" onclick={() => show({ q: "", own: "", kind: "", get: "", maker: "", pad: "", crew: "" })}>Show every ship</button>
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet pane()}
+      {#if row}
+        <ShipPane
+          {row}
+          rated={fleet?.of(opened) ?? null}
+          count={fleet?.count ?? 0}
+          {editions}
+          compared={shipsCompare.ships.includes(opened)}
+          back={beside ? undefined : { label: "Ships", press: () => browse.set("sel", "") }}
+          onbuild={(loadout) => onbuild(opened, loadout)}
+          oncompare={() => toggleCompare(opened)}
+          onpick={(guid) => browse.set("sel", guid)}
+        />
+      {:else}
+        <div><Placeholder>Pick a ship to see what it can do and where to get it.</Placeholder></div>
+      {/if}
+    {/snippet}
+  </BrowseColumns>
 </div>
 
 <style>
-  .home {
+  .ships {
+    flex: 1;
     display: flex;
     flex-direction: column;
-    --page-gap: 18px;
-    gap: var(--page-gap);
+    min-height: 0;
+    --ship-columns: 56px minmax(0, 1fr) 18.5rem 3rem 7.75rem 30px;
   }
-  .find {
-    display: flex;
-    flex: 1;
-    max-width: 360px;
-    align-items: center;
-    gap: 8px;
-    height: 36px;
-    box-sizing: border-box;
-    padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-raised);
-    color: var(--text-faint);
+  .whose {
+    padding-bottom: 8px;
   }
-  .find:focus-within {
-    border-color: var(--accent-border);
-  }
-  .find input {
-    all: unset;
-    flex: 1;
-    color: var(--text);
-    font-size: var(--text-control);
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  h2 {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin: 8px 0 0;
-    color: var(--text-strong);
-  }
-  h2 small {
-    font-family: var(--font-sans);
-    font-size: var(--text-small);
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
-  }
-  /* In the filter row, so it shows above the first price however long the
-   * list is. */
-  .source {
-    margin-left: auto;
-    font-size: var(--text-small);
-    color: var(--text-faint);
-  }
-  h3 {
-    font: var(--font-title);
-    color: var(--text-strong);
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 10px 0 0;
-  }
-  h3 span {
-    font: 0.72rem var(--font-mono);
-    color: var(--text-faint);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 12px;
-  }
-  .empty {
+  .label {
     margin: 0;
-    font-size: var(--text-small);
-    color: var(--text-faint);
+    padding: 14px 10px 4px;
+  }
+  .col {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* Over the columns of the rows. */
+  .caps {
+    display: grid;
+    grid-template-columns: var(--ship-columns);
+    column-gap: 13px;
+    align-items: end;
+    padding: 0 10px 2px;
+    font-size: 0.6875rem;
+    color: var(--text-dim);
+  }
+  .caps > span {
+    text-align: right;
+  }
+  .caps > .rated {
+    grid-column: 3;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px 4px;
+  }
+  .rated > span {
+    display: flex;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  em {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-style: normal;
+  }
+  em i {
+    width: 16px;
+    height: 3px;
+    margin-left: 6px;
+    border-radius: 2px;
+    background: color-mix(in oklab, var(--foreground) 80%, transparent);
+  }
+  .nothing {
+    padding: 32px 10px;
+  }
+  .nothing p {
+    margin: 0 0 8px;
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  .nothing button {
+    all: unset;
+    font-size: 0.875rem;
+    color: var(--primary-text);
+    cursor: pointer;
+  }
+  .nothing button:hover {
+    text-decoration: underline;
+  }
+  @container rows (max-width: 799px) {
+    .col {
+      --ship-columns: 56px minmax(0, 1fr) 17.5rem 7.25rem 30px;
+    }
+    .cargo {
+      display: none;
+    }
+  }
+  @container rows (max-width: 639px) {
+    .col {
+      --ship-columns: 56px minmax(0, 1fr) 7.25rem 30px;
+    }
+    .col.led {
+      --ship-columns: 56px minmax(0, 1fr) 2.5rem 7.25rem 30px;
+    }
+    .caps {
+      display: none;
+    }
   }
 </style>
