@@ -170,6 +170,16 @@ export async function addItemPlan(channel: string, guids: string[], name: string
   return settle(await commands.plansAddItem(channel, guids, name, parked));
 }
 
+/** Plan to own `n` more of an item than now; one already planned stays as it
+ *  is. */
+export async function planItems(channel: string, guid: string, name: string, n: number): Promise<boolean> {
+  const of = () => _plans?.find((p) => p.goal.kind === "item" && p.goal.items.includes(guid));
+  if (of()) return true;
+  if (!(await addItemPlan(channel, [guid], name))) return false;
+  const made = of();
+  return n < 2 || made?.goal.kind !== "item" ? !!made : setItemPlan(made.id, made.goal.count + n - 1);
+}
+
 /** Change how many of its item an item plan wants. */
 export async function setItemPlan(id: string, count: number): Promise<boolean> {
   return settle(await commands.plansSetItem(id, count));

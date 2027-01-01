@@ -82,8 +82,10 @@ export const ROWS: RowGroup[] = [
   },
   {
     id: "signature",
-    label: "Signature",
+    label: "Power and signature",
     rows: [
+      row("pips", "Pips to give out", 1, (s) => s.page.power?.supply),
+      row("cooling", "Cooling in use", -1, (s) => s.page.power?.cooling, pct),
       row("em", "EM", -1, (s) => s.page.power?.em),
       row("ir", "IR", -1, (s) => s.page.power?.ir),
       row("nose", "Cross-section, nose", -1, (s) => s.page.summary.crossSection?.[1]),

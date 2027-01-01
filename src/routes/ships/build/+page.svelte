@@ -12,6 +12,8 @@
   import type { SystemView } from "$lib/bindings";
   import PowerPanel from "$lib/modules/ships/PowerPanel.svelte";
   import SlotCards, { SYSTEMS, change, type Entry, type Fig } from "$lib/modules/ships/SlotCards.svelte";
+  import Checkup from "$lib/modules/ships/Checkup.svelte";
+  import type { Advice } from "$lib/modules/ships/model/checkup";
   import Targets from "$lib/modules/ships/Targets.svelte";
   import { createBuildBrowse } from "$lib/modules/ships/browse";
   import ChangesMenu from "$lib/modules/ships/ChangesMenu.svelte";
@@ -24,7 +26,7 @@
   import { shieldResist } from "$lib/modules/ships/figures";
   import { dataStore } from "$lib/state/data.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
-  import { loadPlans, planCraft, plansStore } from "$lib/state/plans.svelte";
+  import { loadPlans, planCraft, planItems, plansStore } from "$lib/state/plans.svelte";
   import LoadoutBar from "$lib/modules/ships/LoadoutBar.svelte";
   import PartPicker from "$lib/modules/ships/PartPicker.svelte";
   import ShipDetails from "$lib/modules/ships/ShipDetails.svelte";
@@ -205,6 +207,7 @@
   const VIEWS = [
     ["", "Parts"],
     ["targets", "Targets"],
+    ["checkup", "Check-up"],
   ] as const;
   const view = $derived(VIEWS.some(([id]) => id === browse.values.view) ? browse.values.view : "");
   function show(id: string) {
@@ -225,6 +228,22 @@
     if (!shipsPicker.open) sortBy = "";
   });
 
+  /** The check-up's swaps, on the ship. */
+  function fit(swaps: Advice[]) {
+    for (const s of swaps) if (s.to) pick(s.topic.ports, s.to.part.item);
+    browse.set("sel", "");
+  }
+  function morePartsFor(ports: string[][]) {
+    if (!channel) return;
+    show("");
+    void openPicker(channel, ports);
+  }
+  async function planSwaps(swaps: Advice[]): Promise<boolean> {
+    if (!channel) return false;
+    for (const s of swaps) if (s.to && !(await planItems(channel, s.to.part.item, s.to.part.name, s.topic.ports.length - s.to.got.have))) return false;
+    return true;
+  }
+
   /** How many ships a gun's shot gets past the armour of. */
   const hurts = $derived(
     fleet
@@ -242,7 +261,7 @@
   let made = $state.raw<BlueprintRowView[]>([]);
   const blueprints = $derived(new Set(made.filter((b) => craftingStore.owns(b.guid)).map((b) => `${b.itemType} ${b.name}`)));
   $effect(() => {
-    if (!shipsPicker.open || !channel || made.length) return;
+    if (!(shipsPicker.open || view === "checkup") || !channel || made.length) return;
     void loadMarks();
     void getBlueprints(channel).then((r) => (made = Array.isArray(r) ? r : []));
   });
@@ -358,6 +377,10 @@
 {#if view === "targets" && page && page.ship === shipsUi.ship}
   {#if fleet && figures}
     <Targets guns={figures.guns} gunsWas={figuresWas?.guns ?? null} hulls={fleet.hulls} ships={allShips} {browse} onswap={swapGun} />
+  {:else}<p class="hint">Working out every ship…</p>{/if}
+{:else if view === "checkup" && page && page.ship === shipsUi.ship}
+  {#if fleet && row && channel}
+    <Checkup {channel} ship={row} {fleet} rate={shipsParts.rate} {blueprints} {browse} onfit={fit} onmore={morePartsFor} onplan={plansOn ? planSwaps : null} />
   {:else}<p class="hint">Working out every ship…</p>{/if}
 {:else}
 {#if page && shipsPicker.open}{@render picker(page, shipsPicker.open.targets)}{/if}
