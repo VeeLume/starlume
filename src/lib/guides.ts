@@ -30,6 +30,47 @@ export interface ReleaseGuide {
 
 export const RELEASE_GUIDES: ReleaseGuide[] = [
   {
+    version: "0.10.0",
+    changes: [
+      {
+        kind: "changed",
+        title: "A new look",
+        body: "All pages stand in the sidebar, and the picked thing opens beside its list. Ctrl+K finds ships, items, contracts, places and settings, Ctrl+F goes to the search of the page. Contrast, text size and motion are in Settings, General.",
+        href: "/settings/general",
+        action: "Open Settings",
+      },
+      {
+        kind: "new",
+        title: "Ships rates and compares",
+        body: "Every ship has ratings from 1 to 10 against its class, 5 is typical. In Build, Targets shows which ships your guns can damage, and Check-up says which part to change first. Compare sets up to four ships or loadouts side by side.",
+        href: "/ships",
+        action: "Open Ships",
+      },
+      {
+        kind: "changed",
+        title: "The map follows your ship",
+        body: "Planets and moons show their real ground, down to any outpost. With the game's telemetry on, the map shows your ship, its jump, how far the quantum fuel goes and the nearest stops worth making.",
+        href: "/map",
+        action: "Open Map",
+      },
+      {
+        kind: "setting",
+        title: "One page for the overlay",
+        body: "Place every piece on a picture of your own screen. New pieces lead you to a target and down to the ground, show the stopping distance, and warn with \"Pull up\" and \"No air\". Mining's overlay settings moved here as well.",
+        href: "/overlay",
+        action: "Open Overlay",
+        yours: (s) => (s.overlay_enabled ? "on" : "off"),
+      },
+      {
+        kind: "changed",
+        title: "Mining leads with the plan",
+        body: "The calculator starts with how to crack the rock. Loadouts says which swaps would crack more, and Crew shows what your group cracks together.",
+        href: "/mining",
+        action: "Open Mining",
+      },
+    ],
+  },
+  {
     version: "0.9.0",
     changes: [
       {
