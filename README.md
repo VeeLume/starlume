@@ -70,11 +70,16 @@ Mining reads your game install only; nothing goes online.
 
 Fit your ships and see what a swap does before you buy it:
 
+- **All ships:** each rated from 1 to 10 against its class for alpha, dps,
+  armour, shields, hull and speed
 - **Build:** every port, what it holds and what else fits, around the power
   network as the ship's power screen shows it; a swap or a pip updates damage,
   shields, signatures and quantum range
 - **Ship stats:** click the ship's picture for the hull itself, with its role,
   crew, structure, armour, flight, quantum travel and where to buy or rent it
+- **Targets** shows which ships your guns can damage and how fast, and
+  **Check-up** says which part to change first
+- **Compare:** up to four ships or loadouts side by side, drawn to scale
 - saved loadouts of your own and, with My Items on, your ships' insured and
   live loadouts
 - shop and player-market prices, player-reported through
@@ -103,6 +108,14 @@ items wait for you glow, and the nearest of them are listed as next stops.
 Planets and moons turn as they do in the game, so you see where it is night and
 how long the light lasts. The maps are made from your game install; services and shops are player-reported through
 [UEX](https://uexcorp.space).
+
+### Overlay *(opt-in)*
+
+A click-through window over the game. You place its pieces on a picture of your
+own screen: how to crack the rock you scanned, the way to a target and down to
+the ground, the stopping distance, thirst and hunger, and the warnings
+"Pull up" and "No air", which can be spoken. Most of it needs the game's
+telemetry, which stays on your PC.
 
 ### My Items *(opt-in)*
 

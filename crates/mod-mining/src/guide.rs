@@ -407,10 +407,10 @@ fn guide(
             + cat.add * ticks_per_s
     };
     let danger_drain = ruleset.danger_breaking_decay_rate * scale;
-    let seconds = |rate: f32| (rate > 0.0).then(|| 1.0 / rate);
+    let seconds = |rate: f32| (rate > 0.0).then_some(1.0 / rate);
     let fall = |gain_now: f32, high: f32| {
         let rate = decay - gain_now;
-        (rate > 0.0 && high < 1.0).then(|| (1.0 - high) / rate)
+        (rate > 0.0 && high < 1.0).then_some((1.0 - high) / rate)
     };
     // Danger gathered falling from charge `p` to `high` at `rate` per second.
     let gathered = |p: f32, high: f32, rate: f32, cat: &Combined| {
@@ -677,7 +677,7 @@ fn guide(
         too_much_power,
         climb_at_minimum: (climb_min > 0.0).then_some(climb_min),
         pulse_on_share: (too_much_power && gain(0.0) > 0.0).then(|| decay / gain(0.0)),
-        window_cross_s: (climb_min > 0.0).then(|| window / climb_min),
+        window_cross_s: (climb_min > 0.0).then_some(window / climb_min),
         lost_from,
         jumps,
         modifier_persistence_s: ruleset.modifier_persistence_time,

@@ -350,6 +350,13 @@
 {/if}
 
 <style>
+  /* WebView2 lays a window over every piece of the title bar that drags, and
+     `no-drag` is inherited: the bell's ring, turning while the app is busy,
+     changed those pieces with every frame. The window then stopped answering
+     for as long as the work took. Only `initial` takes a part out of it. */
+  :global([data-window-bar] > .vk-window-bar :is(button, a) *) {
+    -webkit-app-region: initial;
+  }
   .brand {
     display: flex;
     align-items: center;

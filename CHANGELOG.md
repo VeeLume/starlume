@@ -2,6 +2,64 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
+Starlume gets a new look on every page, Ships rates and compares ships, the
+map shows the real ground of planets and follows your ship, and the overlay
+helps you land. It also fixes a memory leak on the Overlay page. Game data is
+rebuilt once on the first start after updating.
+
+- **Fixed: the Overlay page used more and more memory** while it was open with
+  the game's telemetry on, up to tens of gigabytes, and the overlay froze.
+- **A new look**: calmer colours, one column of pages on the left, the picked
+  thing beside its list, and a title bar with the search. Each kind of thing
+  has its colour. Settings, General has contrast, text size and motion.
+- **Search**: Ctrl+K finds ships, items, contracts, places, blueprints, plans,
+  ores and settings. Ctrl+F goes to the search of the page.
+- **Ships**
+  - Every ship is rated from 1 to 10 for alpha, dps, armour, shields, hull and
+    speed, against ships of its class. 5 is typical. Click a column to sort.
+  - Parts are rated as well. The part picker shows what the ship gains and
+    where to get the part, and can list only what you own, can craft or can buy.
+  - Targets shows which ships your guns can damage and how fast.
+  - Check-up tries the parts you can get and says which to change first.
+  - Compare sets up to four ships or loadouts side by side, drawn to scale.
+- **Map**
+  - Planets and moons show their real ground. Zoom from the globe down to an
+    outpost in one motion, or to any other spot.
+  - With the game's telemetry on, the map follows your ship, counts down a
+    jump, shows how far your quantum fuel goes and where to refuel.
+  - It marks places with a contract, a planned part or stored items, shows
+    day and night, and leads to any spot on the ground you pick.
+- **Overlay**
+  - One page for everything it shows. Place the pieces on a picture of your
+    own screen, for all ships or for one.
+  - New, each with its own switch: the way to a target with height, braking and
+    the way down, the stopping distance, thirst and hunger, and the warnings
+    "Pull up" and "No air", which can be spoken.
+  - The flight parts need the game's telemetry. They were worked out from
+    recorded flights and are young, so keep an eye on the ground yourself.
+- **Mining**
+  - The calculator leads with the plan to crack the rock. Ores are coloured
+    cubes, and two qualities of an ore are never mixed.
+  - Loadouts says which swaps would crack more. Crew shows what your group
+    cracks together and who would help the most.
+- **Contracts** lists missions by the faction that gives them, with your rank.
+  Standing is part of it. No rep yet counts as 0 rep, so the first missions of
+  a faction show as open.
+- **Crafting** says for each item what is missing: a material, a mission or a
+  rank.
+- **Items** can be narrowed to a kind, a shop or a kind of loot site. Mission
+  ships can be found by the part you are after.
+- **My Items** has one overview of all places, and compares a ship with its
+  saved loadout by parts, so parts on swapped ports no longer count as missing.
+- **Home**'s cards can be moved, hidden and resized.
+- **Session Log** names where a quantum jump went instead of a number.
+- **Fixed: where you are** on the map and in Plans is the last area you came
+  into, not the last station you opened an inventory at.
+- **Fixed: Mining promised too many clean cracks** in the weight chart and the
+  class lists.
+
 ## [0.9.0] - 2026-12-27
 
 Starlume gets two new pages, Items and Map, and shows which of your friends

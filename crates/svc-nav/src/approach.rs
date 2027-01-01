@@ -263,7 +263,7 @@ pub(crate) fn approach(
     Some(Approach {
         phase,
         in_s: (phase == Phase::Ahead && drop >= HOVER && f.closing > 5.0)
-            .then(|| (d - start) / f.closing),
+            .then_some((d - start) / f.closing),
         angle: match d {
             _ if !towards => None,
             d if d <= OVER_IT => Some(90.0),
