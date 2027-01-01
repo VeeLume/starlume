@@ -18,10 +18,10 @@
   const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 1 : 0 });
   const pct = (v: number | null | undefined, none: number) => `${Math.round((v ?? none) * 100)}%`;
   const defence = $derived([
-    { label: "Shields cancel", hint: "Of every hit while the shields are up", of: (k: Kind) => pct(t.figures.shieldResistance?.[k], 0) },
-    { label: "Goes past the shields", hint: "Of every hit, while they are up", of: (k: Kind) => pct(1 - (t.figures.shieldAbsorption?.[k] ?? 1), 0) },
-    { label: "Armour", hint: "A shot has to do more than this, or it does nothing", of: (k: Kind) => n(armourOf(t.figures, k)) },
-    { label: "Hull takes", hint: "Of a hit that gets past the armour", of: (k: Kind) => pct(t.figures.hullDamage?.[k], 1) },
+    { label: "Shield resistance", hint: "Damage the shields cancel", of: (k: Kind) => pct(t.figures.shieldResistance?.[k], 0) },
+    { label: "Through the shields", hint: "Damage that hits the hull while shields are up", of: (k: Kind) => pct(1 - (t.figures.shieldAbsorption?.[k] ?? 1), 0) },
+    { label: "Armour", hint: "Weaker shots do no damage", of: (k: Kind) => n(armourOf(t.figures, k)) },
+    { label: "Hull damage", hint: "Damage taken once a shot is through the armour", of: (k: Kind) => pct(t.figures.hullDamage?.[k], 1) },
   ]);
   /** The longest bar holds the larger of shot and armour. */
   const wide = $derived(Math.max(...guns.map((g) => Math.max(g.alpha, g.kind ? armourOf(t.figures, g.kind) : 0)), 1));
@@ -40,7 +40,7 @@
   {back}
   figures={[
     { label: "shields down", value: timeText(t.shields) },
-    { label: "hull gone", value: t.hull === null ? "Never" : timeText(t.hull), bad: t.hull === null },
+    { label: "destroyed", value: t.hull === null ? "Never" : timeText(t.hull), bad: t.hull === null },
     { label: `dps of ${n(dps.all)}`, value: n(dps.does) },
   ]}
 >
@@ -51,7 +51,7 @@
       {@const armour = g.kind ? armourOf(t.figures, g.kind) : 0}
       <div class="gun" class:no={!t.by[i]}>
         {#if t.by[i]}<Check size={16} />{:else}<X size={16} />{/if}
-        <span><b>{g.gun.name}</b><small>{g.gun.turret ? "in turrets" : "for the pilot"}{#if !t.by[i]}<button type="button" class="link" onclick={() => onswap(g.gun)}>Find one that does</button>{/if}</small></span>
+        <span><b>{g.gun.name}</b><small>{g.gun.turret ? "Turrets" : "Pilot"}{#if !t.by[i]}<button type="button" class="link" onclick={() => onswap(g.gun)}>Find one that does</button>{/if}</small></span>
         <span class="v"><b>{g.kind ? n(g.alpha) : "–"}</b><small>{g.kind ? `armour ${n(armour)}` : "distortion"}</small></span>
         <i class="bar"><u style:width={at(g.alpha)}></u>{#if g.kind}<s style:left={at(armour)}></s>{/if}</i>
       </div>
@@ -62,9 +62,9 @@
     <div class="def head"><span></span>{#each KINDS as k (k)}<span>{KIND_NAME[k]}</span>{/each}</div>
     {#each defence as d (d.label)}<div class="def" data-tip={d.hint}><span>{d.label}</span>{#each KINDS as k (k)}<b>{d.of(k)}</b>{/each}</div>{/each}
     <div class="def"><span>Shield HP</span><b class="both">{n(t.figures.shieldHealth)}</b></div>
-    <div class="def" data-tip="Of the parts it is lost without"><span>Hull HP</span><b class="both">{n(t.figures.vitalHealth)}</b></div>
+    <div class="def" data-tip="Vital parts only"><span>Hull HP</span><b class="both">{n(t.figures.vitalHealth)}</b></div>
   </section>
-  <p class="note">With every shot a hit, and the shields not coming back in between.</p>
+  <p class="note">Assumes every shot hits and shields don't recharge.</p>
 </DetailPane>
 
 <style>

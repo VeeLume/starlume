@@ -74,7 +74,7 @@ const JUDGED: Record<KindId, Judged> = {
   pilot: { unit: "dps over 30 s", better: 1, fmt: whole, rating: null },
   turrets: { unit: "dps over 30 s", better: 1, fmt: whole, rating: null },
   shields: { unit: "shield HP", better: 1, fmt: whole, rating: 0 },
-  power: { unit: "pips to give out", better: 1, fmt: whole, rating: 0 },
+  power: { unit: "power pips", better: 1, fmt: whole, rating: 0 },
   coolers: { unit: "cooling in use", better: -1, fmt: (v) => `${Math.round(v * 100)}%`, rating: 0 },
   quantum: { unit: "for 32 Gm", better: -1, fmt: mmss, rating: 0 },
 };

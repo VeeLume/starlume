@@ -27,13 +27,13 @@
   </div>
   {#each strips as { g, bars, by }, i (g.gun.item + g.gun.turret)}
     <div class="strip">
-      <span class="who"><b data-tip={g.gun.name}>{g.gun.count}× {g.gun.name}</b><small>{g.gun.turret ? "in turrets" : "for the pilot"}</small></span>
+      <span class="who"><b data-tip={g.gun.name}>{g.gun.count}× {g.gun.name}</b><small>{g.gun.turret ? "Turrets" : "Pilot"}</small></span>
       <span class="plot" role="img" aria-label="{g.gun.name} damages {g.hurts} of {targets.length} ships">
         {#if g.kind}<i class="reach" style:width="{scale.at(g.alpha) * 100}%"></i>{/if}
         {#each bars as b (`${b.x} ${b.hit}`)}<u class:hit={b.hit} style:left="{b.x * 100}%" style:height="{b.h}%"></u>{/each}
         {#if picked && g.kind}<i class="mark" class:past={picked.by[i]} style:left="{scale.at(armourOf(picked.figures, g.kind)) * 100}%"></i>{/if}
       </span>
-      <span class="fig"><b>{g.kind ? n(g.alpha) : "–"}</b><small>{g.kind ? `${KIND_NAME[g.kind].toLowerCase()} a shot` : "no hull damage"}</small></span>
+      <span class="fig"><b>{g.kind ? n(g.alpha) : "–"}</b><small>{g.kind ? `${KIND_NAME[g.kind].toLowerCase()} per shot` : "no hull damage"}</small></span>
       <span class="fig"><b>{g.hurts}{#if by}<em class:good={by > 0} class:bad={by < 0}>{by > 0 ? "+" : ""}{by}</em>{/if}</b><small>of {targets.length} ships</small></span>
     </div>
   {/each}

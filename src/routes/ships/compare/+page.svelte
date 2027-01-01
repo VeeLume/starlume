@@ -113,7 +113,7 @@
 {/snippet}
 
 <PageBar title="Compare" start={views} {lead}>
-  <Button variant={only ? "primary" : "secondary"} onclick={() => (only = !only)}>{only ? "Show everything" : "Only what differs"}</Button>
+  <Button variant={only ? "primary" : "secondary"} onclick={() => (only = !only)}>{only ? "Show everything" : "Only differences"}</Button>
   {#if loadouts ? hidden.length : true}
     <Select label={loadouts ? "Add a loadout" : "Add a ship"} placeholder={loadouts ? "Add a loadout" : "Add a ship"} options={loadouts ? hidden : more} value="" onchange={add} />
   {/if}
@@ -137,7 +137,7 @@
             value={fromSide ? "side" : "above"}
             onchange={(v) => (fromSide = v === "side")}
           />
-          <small>One line every {scale.step} m</small>
+          <small>Lines every {scale.step} m</small>
         {/if}
       </div>
       {#each entries as e, i (e.ship.guid + e.id)}
@@ -194,8 +194,8 @@
           </div>
         {/each}
       {/each}
-      {#if ready && only && !groups.length && !parts.length}<p class="none">Nothing differs.</p>{/if}
-      {#if !ready}<p class="none">Reading the ships…</p>{/if}
+      {#if ready && only && !groups.length && !parts.length}<p class="none">No differences.</p>{/if}
+      {#if !ready}<p class="none">Loading…</p>{/if}
     </div>
   {/if}
 </div>

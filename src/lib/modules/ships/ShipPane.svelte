@@ -98,7 +98,7 @@
 {#snippet ways()}
   <div class="ways">
     <Button variant="primary" onclick={() => onbuild()}>Outfit it</Button>
-    <Button variant="secondary" onclick={oncompare}>{compared ? "In the comparison" : "Compare"}</Button>
+    <Button variant="secondary" onclick={oncompare}>{compared ? "Comparing" : "Compare"}</Button>
   </div>
 {/snippet}
 
@@ -133,7 +133,7 @@
 
   {#if f?.deflection}
     <section>
-      <h3>Shots its armour stops</h3>
+      <h3>Shots blocked by armour</h3>
       <PaneLine name="Ballistic" value="up to {fmtN(f.deflection.physical)}" />
       <PaneLine name="Energy" value="up to {fmtN(f.deflection.energy)}" />
     </section>

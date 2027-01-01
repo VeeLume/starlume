@@ -200,7 +200,7 @@
     {#if error}
       <p class="none">{error}</p>
     {:else if !list}
-      <p class="none">Reading what fits…</p>
+      <p class="none">Loading parts…</p>
     {:else}
       {#if heads.length}<div class="row heads"><span class="r1">{heads[0]}</span><span class="r2">{heads[1]}</span></div>{/if}
       {#each rows as c (c.item)}

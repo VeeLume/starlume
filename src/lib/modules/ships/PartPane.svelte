@@ -68,7 +68,7 @@
         sold: c.stats.find((s) => s.key === f.key)?.stock,
       }),
     ),
-    ...(hurts && c.itemType === "WeaponGun" ? line("hurts", `Ships it can damage, of ${hurts.of}`, hurts.by(c.stats), old ? hurts.by(old.stats) : null, 1, count, { hint: "Ships whose armour its shot gets past" }) : []),
+    ...(hurts && c.itemType === "WeaponGun" ? line("hurts", `Ships it can damage, of ${hurts.of}`, hurts.by(c.stats), old ? hurts.by(old.stats) : null, 1, count, { hint: "Its shots get through their armour" }) : []),
   ]);
   const ship = $derived(ships.flatMap((f) => line(f.key, f.label, f.get(c), old ? f.get(old) : null, f.better, f.fmt, { hint: f.hint })));
 
@@ -133,7 +133,7 @@
         ><b>{count(m.now || m.week || m.month)}</b>
       </div>
     {/each}
-    {#if !held(c) && !craftable && !c.shops.length && !sells.length}<p class="none">No shop or player is known to sell it.</p>{/if}
+    {#if !held(c) && !craftable && !c.shops.length && !sells.length}<p class="none">No known seller.</p>{/if}
     {#if c.shops.length || sells.length}<p class="none">Prices in aUEC from <UexLink /> player reports</p>{/if}
   </section>
 </DetailPane>

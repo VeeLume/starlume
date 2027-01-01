@@ -73,7 +73,7 @@
       <div class="line" data-tip={m.row.hint}>
         <span>{m.row.label}</span><em>{m.cells[0].text}</em><b class:good={m.cells[1].best} class:bad={m.cells[0].best}>{m.cells[1].text}</b>
       </div>
-    {:else}<p>{now ? "No figure of the ship." : "Working it out…"}</p>{/each}
+    {:else}<p>{now ? "Nothing." : "Loading…"}</p>{/each}
   </section>
   <section>
     <h3>What you need</h3>

@@ -98,7 +98,7 @@
               <span></span><span></span>
               <span class="a1">Ballistic</span><span class="a2">Energy</span>
               {#each all.guns as g (g.gun.item + g.gun.turret)}<span class="g" data-tip={g.gun.name}>{g.short}</span>{/each}
-              <span class="num">Shields down</span><span class="num">Hull gone</span>
+              <span class="num">Shields down</span><span class="num">Destroyed</span>
             </div>
             <Surface.Root {descriptor} {browse} selected={picked?.ship.guid ?? null} class="min-h-0 flex-1">
               <Surface.List status="ready" scroll={scroller} header={none} group={section}>
@@ -156,6 +156,9 @@
     min-width: 0;
     min-height: 0;
   }
+  .col :global([data-rows]) {
+    scrollbar-gutter: stable;
+  }
   .row {
     all: unset;
     box-sizing: border-box;
@@ -183,7 +186,11 @@
   }
   .caps {
     height: auto;
-    padding: 0 20px 2px 0;
+    padding: 0 10px 2px 0;
+    /* As wide as the rows, which their scrollbar makes narrower. */
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
     font-size: 0.75rem;
     color: var(--text-dim);
     cursor: default;

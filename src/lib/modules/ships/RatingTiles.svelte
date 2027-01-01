@@ -19,15 +19,15 @@
     small?: boolean;
   } = $props();
 
-  // "soaks 45k" as its figure and the words around it, which go where the
+  // "265 per shot" as its figure and the words around it, which go where the
   // tile is too narrow for both.
-  const cut = (raw: string) => /^(\D*)(\d[\d.,]*[kM]?)(.*)$/.exec(raw)?.slice(1) ?? ["", raw, ""];
+  const cut = (raw: string) => /^([^\d+]*)(\+?\d[\d.,]*[kM]?)(.*)$/.exec(raw)?.slice(1) ?? ["", raw, ""];
 </script>
 
 <div class="rated" class:small>
   <p>
-    <b>{cls.name}</b><span data-tip="Ships are compared with those that take the same size of shield. 5 is the middle, and two points more is twice as much.">{cls.count} {cls.note}</span>
-    <em><i></i>among all {count}</em>
+    <b>{cls.name}</b><span data-tip="Rated against {cls.count} {cls.name.toLowerCase()}. 5 is typical.">{cls.note}</span>
+    <em><i></i>all ships</em>
   </p>
   <div class="tiles">
     {#each ratings as r, i (r.id)}

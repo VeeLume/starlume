@@ -11,10 +11,10 @@ import { POINT, along, ends, middle, rate, type Ends } from "./rating";
 
 export type ClassId = "vehicles" | "small" | "medium" | "large";
 export const CLASSES: { id: ClassId; name: string; note: string }[] = [
-  { id: "vehicles", name: "Vehicles", note: "on the ground or hovering" },
-  { id: "small", name: "Small ships", note: "with size 1 shields" },
-  { id: "medium", name: "Medium ships", note: "with size 2 shields" },
-  { id: "large", name: "Large ships", note: "with size 3 shields or larger" },
+  { id: "vehicles", name: "Vehicles", note: "ground and hover" },
+  { id: "small", name: "Small ships", note: "size 1 shields" },
+  { id: "medium", name: "Medium ships", note: "size 2 shields" },
+  { id: "large", name: "Large ships", note: "size 3+ shields" },
 ];
 
 export type Measure = "alpha" | "dps" | "armour" | "shields" | "hull" | "speed" | "size";
@@ -31,13 +31,13 @@ const HUES: Record<Measure, string> = {
   size: "var(--muted-foreground)",
 };
 export const MEASURES: { id: Measure; label: string; hue: string; what: string }[] = [
-  { id: "alpha", label: "Alpha", hue: HUES.alpha, what: "The damage of its strongest gun's single shot" },
-  { id: "dps", label: "Dps", hue: HUES.dps, what: "The damage of all its guns a second, over the first 30 seconds" },
-  { id: "armour", label: "Armour", hue: HUES.armour, what: "The extra damage its armour costs an attacker" },
-  { id: "shields", label: "Shields", hue: HUES.shields, what: "The damage it takes to bring its shields down" },
-  { id: "hull", label: "Hull", hue: HUES.hull, what: "The HP of the part it is lost with" },
-  { id: "speed", label: "Speed", hue: HUES.speed, what: "Its top speed" },
-  { id: "size", label: "Size", hue: HUES.size, what: "How large a target it is, against the usual for its class" },
+  { id: "alpha", label: "Alpha", hue: HUES.alpha, what: "Damage of the strongest shot" },
+  { id: "dps", label: "Dps", hue: HUES.dps, what: "All guns, over 30 seconds" },
+  { id: "armour", label: "Armour", hue: HUES.armour, what: "Extra HP from armour" },
+  { id: "shields", label: "Shields", hue: HUES.shields, what: "Shield HP. The rating includes resistances" },
+  { id: "hull", label: "Hull", hue: HUES.hull, what: "HP of the vital parts" },
+  { id: "speed", label: "Speed", hue: HUES.speed, what: "Top speed" },
+  { id: "size", label: "Size", hue: HUES.size, what: "Average of front, side and top" },
 ];
 
 /** One measure of one ship, ready to show. */
@@ -52,11 +52,12 @@ export interface Rating {
   text: string;
   /** How strong its ground is, 0 to 1. */
   strength: number;
-  /** The figure behind it: "265 a shot". */
+  /** The figure behind it: "265 per shot". */
   raw: string;
   /** Where it stands among all ships, 0 to 1. */
   among: number | null;
   value: number | null;
+  /** What is measured, and what is typical for the class. */
   tip: string;
 }
 
@@ -82,32 +83,24 @@ export function short(n: number): string {
   return fmtN(n);
 }
 
-function rawOf(id: Measure, value: number | null, f: Figures): string {
-  if (value === null) return { alpha: "no guns", dps: "no guns", armour: "none", shields: "none", hull: "not known", speed: "not known", size: "not known" }[id];
-  switch (id) {
-    case "alpha":
-      return `${short(value)} a shot`;
-    case "dps":
-      return `${short(value)} dps`;
-    case "armour":
-      return `soaks ${short(value)}`;
-    case "shields":
-      return `${short(f.shieldHealth)} HP`;
-    case "hull":
-      return `${short(value)} HP`;
-    case "speed":
-      return `${fmtN(value)} m/s`;
-    case "size":
-      return `${fmtN(value)} m²`;
-  }
-}
+const FIGURE: Record<Measure, (v: number) => string> = {
+  alpha: (v) => `${short(v)} per shot`,
+  dps: (v) => `${short(v)} dps`,
+  armour: (v) => `+${short(v)} HP`,
+  shields: (v) => `${short(v)} HP`,
+  hull: (v) => `${short(v)} HP`,
+  speed: (v) => `${fmtN(v)} m/s`,
+  size: (v) => `${fmtN(v)} m²`,
+};
+const WITHOUT: Record<Measure, string> = { alpha: "no guns", dps: "no guns", armour: "none", shields: "none", hull: "no data", speed: "no data", size: "no data" };
+const rawOf = (id: Measure, value: number | null, f: Figures) => (value === null ? WITHOUT[id] : FIGURE[id](id === "shields" ? f.shieldHealth : value));
 
 const times = (x: number) => `${x >= 9.95 ? Math.round(x) : x.toFixed(1)}×`;
 
 export interface ShipClass {
   id: ClassId;
   name: string;
-  /** "with size 3 shields or larger". */
+  /** "size 3+ shields". */
   note: string;
   /** How many ships it compares. */
   count: number;
@@ -163,12 +156,14 @@ export function fleetOf(ships: readonly FleetShipView[], rows: readonly ShipRowV
       const value = values[m.id];
       const mid = c.middle[m.id];
       const base = { id: m.id, label: m.label, hue: m.hue, value, raw: rawOf(m.id, value, f), among: along(value, bars[m.id]) };
+      // The shields' middle counts resistances, the figure on the tile does not.
+      const tip = mid && m.id !== "shields" ? `${m.what}. Typical: ${FIGURE[m.id](mid)}` : m.what;
       if (m.id === "size") {
         const x = value && mid ? value / mid : null;
-        return { ...base, points: null, text: x ? times(x) : "–", strength: 0.16, tip: x ? `${base.raw}, ${times(x)} the usual target among ${c.cls.name.toLowerCase()}` : "Its size is not known" };
+        return { ...base, points: null, text: x ? times(x) : "–", strength: 0.16, tip };
       }
       const points = rate(value, mid, POINT[m.id]);
-      return { ...base, points, text: points ? String(points) : "–", strength: points ? 0.08 + points * 0.07 : 0, tip: points ? `${m.label} ${points} of 10 among ${c.cls.name.toLowerCase()}, ${base.raw}` : `${m.label}: ${base.raw}` };
+      return { ...base, points, text: points ? String(points) : "–", strength: points ? 0.08 + points * 0.07 : 0, tip };
     });
   };
 

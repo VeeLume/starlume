@@ -7,7 +7,7 @@
   // fetch here. Ratings: `model/fleet.ts`.
   import { untrack, type Snippet } from "svelte";
   import { Placeholder, Surface, createBrowseState, createScroller, type GroupHeader } from "@veelume/ui";
-  import { History, Rocket, Sparkles } from "lucide-svelte";
+  import { ChevronDown, ChevronUp, History, Rocket, Sparkles } from "lucide-svelte";
   import type { ShipRowView, ShipsHomeView } from "$lib/bindings";
   import { shipLook } from "$lib/catalog/look";
   import { fmtN, plural } from "$lib/catalog/model";
@@ -52,6 +52,8 @@
     crew: { kind: "one", default: "" },
     sel: { kind: "one", default: "", narrows: false },
     sort: { kind: "one", default: "maker", narrows: false },
+    /** "turned": the figure sorted by runs the other way. */
+    dir: { kind: "one", default: "", narrows: false },
   });
   const v = $derived(browse.values);
   type Patch = Partial<Record<keyof typeof browse.values, string>>;
@@ -68,7 +70,9 @@
   const found = $derived(narrow(all, { q: v.q, yours, get: v.get, maker: v.maker, pad: v.pad, crew: v.crew }));
   const shown = $derived(found.filter((s) => inKind(s, v.kind, recent)));
   const sort = $derived(SORTS.some((s) => s.value === v.sort) ? v.sort : "maker");
-  const groups = $derived(groupShips(shown, sort, v.kind, yours, recent, fleet));
+  const groups = $derived(groupShips(shown, sort, v.kind, yours, recent, fleet, v.dir === "turned"));
+  /** A column's head sorts by it, and pressed again the other way round. */
+  const sortBy = (id: string) => browse.setMany({ sort: id, dir: sort === id && !v.dir ? "turned" : "" });
   /** The rating the list is sorted by: the one a narrow list keeps. */
   const lead = $derived(MEASURES.find((m) => m.id === sort)?.id ?? (null as Measure | null));
   const own = (list: ListShip[]) => list.reduce((n, s) => n + s.owned, 0);
@@ -81,7 +85,7 @@
     groupBy: [{ key: (r: Line) => String(r.group), label: (k: string) => groups[Number(k)]?.label || "Ships", compare: (a: string, b: string) => Number(a) - Number(b) }],
   });
   const scroller = createScroller();
-  const listed = $derived(JSON.stringify([v.own, v.kind, v.get, v.maker, v.pad, v.crew, sort]));
+  const listed = $derived(JSON.stringify([v.own, v.kind, v.get, v.maker, v.pad, v.crew, sort, v.dir]));
   $effect(() => {
     void listed;
     scroller.toStart({ move: "jump" });
@@ -128,7 +132,7 @@
     const d = Math.floor((Date.now() / 1000 - t) / 86400);
     return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
   };
-  const note = $derived(home?.ownedAt ? `Yours read ${days(home.ownedAt)}` : home?.owned === null ? "Yours show once My Items has read them" : "");
+  const note = $derived(home?.ownedAt ? `Yours read ${days(home.ownedAt)}` : home?.owned === null ? "Refresh My Items to see yours" : "");
 
   // ── The bar ───────────────────────────────────────────────────────────────
   const makers = $derived([...new Set(ships.filter((s) => !s.base).map(groupOf))].sort(byGroup));
@@ -165,7 +169,7 @@
     {sort}
     sorts={SORTS}
     onq={(q) => show({ q })}
-    onfilter={(id, value) => (id === "sort" ? browse.set("sort", value) : show({ [id]: value }))}
+    onfilter={(id, value) => (id === "sort" ? browse.setMany({ sort: value, dir: "" }) : show({ [id]: value }))}
   />
 {/snippet}
 <PageBar title="All ships" lead={search} />
@@ -189,6 +193,14 @@
 {/snippet}
 
 {#snippet head(menu: Snippet | undefined)}<ListHead {...look} title={menu ?? title} {figures} />{/snippet}
+{#snippet cap(id: string, label: string, tip: string)}
+  {@const on = sort === id}
+  <!-- Prices start with the lowest, the rest with the highest. -->
+  {@const up = (id === "buy") !== (v.dir === "turned")}
+  <button type="button" class="cap" class:on aria-label="Sort by {label}{on ? (up ? ', lowest first' : ', highest first') : ''}" data-tip={tip} onclick={() => sortBy(id)}>
+    {label}{#if on}<span class="way">{#if up}<ChevronUp size={12} strokeWidth={3} />{:else}<ChevronDown size={12} strokeWidth={3} />{/if}</span>{/if}
+  </button>
+{/snippet}
 {#snippet section(h: GroupHeader<Line>)}<GroupHead label={h.label} count={h.rows.length} />{/snippet}
 {#snippet none()}{/snippet}
 
@@ -199,11 +211,11 @@
         <div class="col" class:led={!!lead}>
           <div class="caps">
             <span class="rated">
-              <em>In its class<i></i>among all</em>
-              {#each MEASURES as m (m.id)}<span data-tip={m.what}>{m.label}</span>{/each}
+              <em>Class rating<i></i>all ships</em>
+              {#each MEASURES as m (m.id)}{@render cap(m.id, m.label, m.what)}{/each}
             </span>
-            <span class="cargo">SCU</span>
-            <span>aUEC</span>
+            <span class="cargo">{@render cap("cargo", "SCU", "Cargo")}</span>
+            <span>{@render cap("buy", "aUEC", "Price in game")}</span>
           </div>
           <Surface.Root {descriptor} {browse} selected={opened || null} class="min-h-0 flex-1">
             <Surface.List status="ready" scroll={scroller} header={none} group={section}>
@@ -278,7 +290,11 @@
     grid-template-columns: var(--ship-columns);
     column-gap: 13px;
     align-items: end;
-    padding: 0 10px 2px;
+    padding: 0 10px 11px;
+    /* As wide as the rows, which their scrollbar makes narrower. */
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
     font-size: 0.6875rem;
     color: var(--text-dim);
   }
@@ -291,10 +307,38 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 2px 4px;
   }
-  .rated > span {
+  .col :global([data-rows]) {
+    scrollbar-gutter: stable;
+  }
+  .cap {
+    all: unset;
+    position: relative;
+    box-sizing: border-box;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .rated > .cap {
     display: flex;
     justify-content: center;
-    white-space: nowrap;
+  }
+  .cap:hover {
+    color: var(--text);
+  }
+  .cap.on {
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  .cap:focus-visible {
+    outline: 2px solid var(--primary);
+    border-radius: 3px;
+  }
+  /* Under its word, which stays where it is. */
+  .way {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    display: grid;
+    translate: -50% -1px;
   }
   em {
     grid-column: 1 / -1;

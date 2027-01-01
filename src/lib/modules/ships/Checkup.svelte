@@ -130,7 +130,7 @@
             <span class="icon"><Icon size={20} /></span>
             <span class="what"><b>{a.topic.label}</b><small>{a.topic.ports.length} of size {a.topic.size}</small></span>
             <span class="what part"><b data-tip={a.to.part.name}>{a.topic.ports.length > 1 ? `${a.topic.ports.length}× ` : ""}{a.to.part.name}</b><small data-tip={a.topic.names.join(", ")}>for {a.topic.names[0] || "an empty slot"}{a.topic.names.length > 1 ? ` and ${a.topic.names.length - 1} more` : ""}</small></span>
-            {#if a.hurts}<span class="hurts" data-tip="How many of the {fleet.count} ships their shots can damage"><span><em>{a.hurts.now}</em><b>{a.hurts.to}</b></span><small>ships damaged</small></span>{:else}<span class="rates">{@render chip(a, a.topic.from)}{@render chip(a, a.to.part)}</span>{/if}
+            {#if a.hurts}<span class="hurts" data-tip="Ships these guns can damage, of {fleet.count}"><span><em>{a.hurts.now}</em><b>{a.hurts.to}</b></span><small>ships damaged</small></span>{:else}<span class="rates">{@render chip(a, a.topic.from)}{@render chip(a, a.to.part)}</span>{/if}
             <span class="bars">
               <i><u class="old" style:width={wide(a.now ?? 0, a)}></u></i><em>{a.now === null ? "–" : a.judged.fmt(a.now)}</em>
               <i><u style:width={wide(a.to.value, a)}></u></i><b>{a.judged.fmt(a.to.value)}</b>
@@ -151,8 +151,8 @@
       {/each}
     {/each}
     {#if shipsCheckup.error}<p class="error">{shipsCheckup.error}</p>
-    {:else if !shipsCheckup.advice}<p class="hint">Trying the parts on your ship…</p>
-    {:else if !checkup.from.length}<p class="hint">Pick where parts may come from to see what to change.</p>
+    {:else if !shipsCheckup.advice}<p class="hint">Checking parts…</p>
+    {:else if !checkup.from.length}<p class="hint">Pick at least one source under Parts from.</p>
     {:else if !advice.length}<p class="hint">This ship has no parts to change.</p>{/if}
   </div>
 {/snippet}
@@ -173,7 +173,7 @@
       {onplan}
       back={beside ? undefined : { label: "Check-up", press: () => browse.set("sel", "") }}
     />
-  {:else}<div class="empty">{#if shipsCheckup.advice}Nothing to change for {purpose.label.toLowerCase()} use.{/if}</div>{/if}
+  {:else}<div class="empty">{#if shipsCheckup.advice}Nothing to change.{/if}</div>{/if}
 {/snippet}
 
 <div class="checkup">

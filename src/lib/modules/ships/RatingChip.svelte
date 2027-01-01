@@ -7,7 +7,7 @@
   let { r }: { r: Rating } = $props();
 </script>
 
-<span class="chip" class:size={r.id === "size"} style:--hue={r.hue} style:--on="{r.strength * 100}%" data-tip={r.tip}>
+<span class="chip" class:size={r.id === "size"} style:--hue={r.hue} style:--on="{r.strength * 100}%" data-tip="{r.label}: {r.raw}">
   <b>{r.text}</b><i><u style:width="{(r.among ?? 0) * 100}%"></u></i>
 </span>
 

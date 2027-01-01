@@ -63,10 +63,10 @@ export function rateParts(parts: readonly PartView[]): RatePart {
         points,
         strength: points ? 0.08 + points * 0.07 : 0,
         tip: points
-          ? `${m.label} ${points} of 10 among the ${list.length} of size ${size}${m.less ? ", less is better" : ""}`
+          ? `${m.label} rating for size ${size}${m.less ? ", lower is better" : ""}`
           : mids[i] === null
-            ? `Too few of size ${size} to compare`
-            : `No ${m.label.toLowerCase()} to rate`,
+            ? `Not enough size ${size} parts to rate`
+            : `No ${m.label.toLowerCase()}`,
       };
     });
   };

@@ -456,7 +456,7 @@
       {@render title(s.itemType === "WeaponDefensive" ? `${cmKind(s)} launcher` : (s.name ?? "Empty"))}
       <span class="facts">
         {@render wasHere([s])}
-        {#if s.crafted}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
+        {#if s.crafted}<span class="crafted" data-tip="Crafted, all materials at this quality">crafted Q{s.crafted.quality}</span>{/if}
         {#if sub && labels.get(k)}<span>{labels.get(k)}</span>{/if}
         {#if tier(s)}<span>{tier(s)}</span>{/if}
         {@render figuresOf(s)}
@@ -515,7 +515,7 @@
               {/if}
             {:else if gunPower && sys.id === poolBox}
               {@const g = gunPower}
-              <div class="need" data-tip="The weapons pool feeds every gun, pilot and turret alike">
+              <div class="need" data-tip="Shared by pilot guns and turrets">
                 <span>Power</span>
                 <span class="tr"><i class:short={g.share < 1} style:width="{g.share * 100}%"></i></span>
                 <b>{num(g.given, 1)} of {num(g.need, 1)} pips</b>

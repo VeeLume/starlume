@@ -377,11 +377,11 @@
 {#if view === "targets" && page && page.ship === shipsUi.ship}
   {#if fleet && figures}
     <Targets guns={figures.guns} gunsWas={figuresWas?.guns ?? null} hulls={fleet.hulls} ships={allShips} {browse} onswap={swapGun} />
-  {:else}<p class="hint">Working out every ship…</p>{/if}
+  {:else}<p class="hint">Loading ships…</p>{/if}
 {:else if view === "checkup" && page && page.ship === shipsUi.ship}
   {#if fleet && row && channel}
     <Checkup {channel} ship={row} {fleet} rate={shipsParts.rate} {blueprints} {browse} onfit={fit} onmore={morePartsFor} onplan={plansOn ? planSwaps : null} />
-  {:else}<p class="hint">Working out every ship…</p>{/if}
+  {:else}<p class="hint">Loading ships…</p>{/if}
 {:else}
 {#if page && shipsPicker.open}{@render picker(page, shipsPicker.open.targets)}{/if}
 <div class="body" inert={!!shipsPicker.open}>
@@ -462,7 +462,7 @@
     {/if}
   </div>
 {:else}
-  <p class="hint">Reading the ship…</p>
+  <p class="hint">Loading…</p>
 {/if}
 </div>
 {/if}

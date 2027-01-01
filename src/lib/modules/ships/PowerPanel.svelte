@@ -112,7 +112,7 @@
         <div class="stack">
           {#each blocks(c) as b (b.level)}
             {#if b.kind === "hollow"}
-              <span class="blk hollow" class:dead={c.excluded || c.off} data-tip="{name}: the parts ask for more than the pool holds" role="img" aria-label="{name}: the parts ask for more than the pool holds"></span>
+              <span class="blk hollow" class:dead={c.excluded || c.off} data-tip="{name}: not enough power for all parts" role="img" aria-label="{name}: not enough power for all parts"></span>
             {:else}
             <button
               type="button"
@@ -123,7 +123,7 @@
               class:dead={c.excluded || c.off}
               style:height="{b.size * 11 + (b.size - 1) * 3}px"
               disabled={c.excluded || c.off}
-              data-tip={b.set && !b.powered && !c.excluded && !c.off ? `${name}: set, but powers nothing (a part's minimum does not fit)` : undefined}
+              data-tip={b.set && !b.powered && !c.excluded && !c.off ? `${name}: not enough for another part` : undefined}
               aria-label="{name}: {b.level} pips"
               onclick={() => onlevel(c.id, b.set && c.level === b.level ? b.level - b.size : b.level)}
               >{b.kind === "min" ? b.size : ""}</button
@@ -148,26 +148,26 @@
   <div class="sig">
     <p data-tip="IR signature"><span><Flame size={15} />IR</span><b>{k(power.ir)}</b></p>
     <p data-tip="EM signature"><span><Zap size={15} />EM</span><b>{k(power.em)}</b></p>
-    <div data-tip="Coolant asked for over coolant made">
+    <div data-tip="Coolant used, of what the coolers make">
       <p><span><Fan size={15} />Cooling in use</span><b>{coolPct === null ? "–" : `${coolPct}%`}</b></p>
       <span class="tr"><i class:hot={coolPct === null || coolPct > 85} style:width="{Math.min(coolPct ?? 100, 100)}%"></i></span>
     </div>
     {#if aimAssist}
-      <div data-tip="How far the radar's aim assist reaches at its power. At full power: {Math.round(aimAssist[1]).toLocaleString('en-US')} m">
+      <div data-tip="Up to {Math.round(aimAssist[1]).toLocaleString('en-US')} m at full power">
         <p><span><Rss size={15} />Aim assist</span><b>{Math.round(aimAssist[0]).toLocaleString("en-US")} m</b></p>
         <span class="tr"><i style:width="{Math.min((aimAssist[0] / aimAssist[1]) * 100, 100)}%"></i></span>
       </div>
     {/if}
     {#if crossSection}
-      <p class="wide" data-tip="How big the radar sees it">
+      <p class="wide" data-tip="Radar signature by side">
         <span><Box size={15} />Cross-section</span>
         {#each [["nose", crossSection[1]], ["flank", crossSection[0]], ["top", crossSection[2]]] as const as [side, v] (side)}<em><b>{k(v)}</b>{side}</em>{/each}
       </p>
     {/if}
     {#if resist.length}
       <!-- Follows the shields' pips, set right above. -->
-      <p class="wide" data-tip="What the shields cancel at their power now">
-        <span><Shield size={15} />Shields cancel</span>
+      <p class="wide" data-tip="At the current shield power">
+        <span><Shield size={15} />Shield resistance</span>
         {#each resist as [type, v] (type)}<em><b>{Math.round(v * 100)}%</b>{type.toLowerCase()}</em>{/each}
       </p>
     {/if}

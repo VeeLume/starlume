@@ -39,7 +39,7 @@ export function shipFigures(itemType: string, o: { tour: TourView | null; coolan
         return [ship("shieldHealth", "Shield HP", "ship HP", 1, (c) => c.impact.shieldHealth)];
       case "PowerPlant":
         // Power-on hands out every pip: the supply is what a plant changes.
-        return [ship("supply", "Pips to give out", "ship pips", 1, (c) => c.impact.supply)];
+        return [ship("supply", "Power pips", "ship pips", 1, (c) => c.impact.supply)];
       case "Cooler":
         return [
           ship("cooling", "Cooling in use", "cooling used", -1, (c) => c.impact.cooling, percent),
@@ -56,7 +56,7 @@ export function shipFigures(itemType: string, o: { tour: TourView | null; coolan
                   },
                   percent,
                   percent,
-                  "What the ship asks for now over what this cooler makes at full power. At 100% or less it carries the ship by itself.",
+                  "Cooling in use with only this cooler running. Up to 100% is enough.",
                 ),
               ]
             : []),
@@ -96,7 +96,7 @@ export function inList(itemType: string, figures: readonly Figure[]): Figure[] {
   return keys ? keys.flatMap((k) => figures.find((f) => f.key === k) ?? []) : figures.slice(0, 3);
 }
 /** What stands under a figure in the list. */
-const UNDER: Record<string, string> = { alpha: "a shot", range: "m range", hp: "HP", delay: "s after a hit", regen: "HP/s", output: "pips", emPip: "EM per pip", coolant: "coolant", coolPip: "per pip", power: "pips", aim: "m aim", aimPip: "m per pip", spool: "s spool", cooldown: "s cooldown", damage: "damage", lockRange: "m lock" };
+const UNDER: Record<string, string> = { alpha: "per shot", range: "m range", hp: "HP", delay: "s after a hit", regen: "HP/s", output: "pips", emPip: "EM per pip", coolant: "coolant", coolPip: "per pip", power: "pips", aim: "m aim", aimPip: "m per pip", spool: "s spool", cooldown: "s cooldown", damage: "damage", lockRange: "m lock" };
 export const under = (f: Figure) => UNDER[f.key] ?? (f.unit || f.label.toLowerCase());
 export const bare = (f: Figure, v: number | null) => (v === null ? "–" : f.text ? show(f, v) : v.toLocaleString("en-US", { maximumFractionDigits: f.digits }));
 

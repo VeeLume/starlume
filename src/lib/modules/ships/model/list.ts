@@ -103,6 +103,7 @@ export const SORTS = [
   { value: "shields", label: "Strongest shields" },
   { value: "hull", label: "Strongest hull" },
   { value: "speed", label: "Fastest" },
+  { value: "size", label: "Largest" },
   { value: "cargo", label: "Most cargo" },
   { value: "crew", label: "Most crew" },
   { value: "buy", label: "In-game price" },
@@ -110,16 +111,19 @@ export const SORTS = [
 ];
 
 /** The list in its order and its groups. Yours lead where makers stand in
- *  their order; what was open lately keeps the order it was opened in. */
-export function groupShips(list: readonly ListShip[], sort: string, kind: string, yours: boolean, recent: readonly string[], fleet: Fleet | null): { label: string; ships: ListShip[] }[] {
+ *  their order; what was open lately keeps the order it was opened in.
+ *  `turned`: a figure the other way round. */
+export function groupShips(list: readonly ListShip[], sort: string, kind: string, yours: boolean, recent: readonly string[], fleet: Fleet | null, turned = false): { label: string; ships: ListShip[] }[] {
   const byName = (a: ListShip, b: ListShip) => a.ship.name.localeCompare(b.ship.name);
-  /** The most first; those without the figure last. */
-  const most = (f: (s: ListShip) => number | null | undefined) => (a: ListShip, b: ListShip) => (f(b) ?? -1) - (f(a) ?? -1) || byName(a, b);
-  const least = (f: (s: ListShip) => number | null | undefined) => (a: ListShip, b: ListShip) => {
-    const [x, y] = [f(a) ?? Infinity, f(b) ?? Infinity];
-    return x === y ? byName(a, b) : x - y;
+  /** By a figure; those without it last, whichever way it runs. */
+  const by = (f: (s: ListShip) => number | null | undefined, up: boolean) => (a: ListShip, b: ListShip) => {
+    const [x, y] = [f(a) ?? null, f(b) ?? null];
+    if (x === null || y === null) return Number(x === null) - Number(y === null) || byName(a, b);
+    return (up ? x - y : y - x) || byName(a, b);
   };
-  const one = (by: (a: ListShip, b: ListShip) => number) => (list.length ? [{ label: "", ships: [...list].sort(by) }] : []);
+  const most = (f: (s: ListShip) => number | null | undefined) => by(f, turned);
+  const least = (f: (s: ListShip) => number | null | undefined) => by(f, !turned);
+  const one = (order: (a: ListShip, b: ListShip) => number) => (list.length ? [{ label: "", ships: [...list].sort(order) }] : []);
   switch (sort) {
     case "name":
       return one(byName);
@@ -137,11 +141,12 @@ export function groupShips(list: readonly ListShip[], sort: string, kind: string
     case "shields":
     case "hull":
     case "speed":
+    case "size":
       return one(most((s) => fleet?.of(s.ship.guid)?.values[sort]));
     case "class": {
       const points = (s: ListShip) => fleet?.of(s.ship.guid)?.ratings.reduce((n, r) => n + (r.points ?? 0), 0);
-      const by = Map.groupBy(list, (s) => fleet?.classOf(s.ship.guid).id ?? "large");
-      return CLASSES.flatMap((c) => (by.has(c.id) ? [{ label: `${c.name} ${c.note}`, ships: by.get(c.id)!.sort(most(points)) }] : []));
+      const classes = Map.groupBy(list, (s) => fleet?.classOf(s.ship.guid).id ?? "large");
+      return CLASSES.flatMap((c) => (classes.has(c.id) ? [{ label: `${c.name}, ${c.note}`, ships: classes.get(c.id)!.sort(most(points)) }] : []));
     }
   }
   if (kind === RECENT) return one((a, b) => recent.indexOf(a.ship.guid) - recent.indexOf(b.ship.guid));

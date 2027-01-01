@@ -59,12 +59,12 @@ const power = raw("power", "Power", "pips", -1, { digits: 1, onLine: false });
 const distortion = [
   raw("distortion", "Dist. pool", "", 1, {
     onLine: false,
-    hint: "Distortion damage the part soaks before it shuts down: how long it lasts under distortion fire (a trench run).",
+    hint: "Distortion damage it takes to shut the part down",
   }),
   raw("distRecover", "Dist. recovery", "s", -1, {
     digits: 1,
     onLine: false,
-    hint: "Seconds from a full distortion pool until the part runs again: the wait before the decay starts, then the drain.",
+    hint: "Seconds until the part restarts after a distortion shutdown",
   }),
 ];
 
@@ -110,8 +110,8 @@ export const FIGURES: Record<string, Figure[]> = {
   LifeSupportGenerator: [power, ...distortion],
   Missile: [
     raw("tracking", "Tracking", "", 0, { line: "", text: (v) => SIGNALS[v] ?? "—" }),
-    raw("damage", "Damage", "", 1, { hint: "For a cluster missile: the warhead plus every submunition, all hitting" }),
-    raw("cluster", "Cluster", "", 0, { onLine: false, hint: "Submunitions a cluster missile releases" }),
+    raw("damage", "Damage", "", 1, { hint: "Warhead and all submunitions" }),
+    raw("cluster", "Cluster", "", 0, { onLine: false, hint: "Submunitions per missile" }),
     raw("lockRange", "Lock range", "m", 1, { line: "lock" }),
     raw("speed", "Speed", "m/s", 1, { line: "" }),
     raw("lockTime", "Lock time", "s", -1, { digits: 2, onLine: false }),
