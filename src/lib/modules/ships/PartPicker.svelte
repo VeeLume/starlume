@@ -31,6 +31,7 @@
     blueprints = null,
     coolantAsked = null,
     tour = null,
+    sortBy = "",
     craft = null,
     channel = null,
     plans = null,
@@ -58,6 +59,9 @@
     coolantAsked?: number | null;
     /** The ship's moon tour (which planet, how many hops). */
     tour?: TourView | null;
+    /** What the list is sorted by at first, when not by what the type is
+     *  chosen by. */
+    sortBy?: string;
     /** The fitted part, when a blueprint makes it: its blueprint and its
      *  crafted mark (`quality` null while it is as sold; `slots` a quality
      *  per recipe slot, empty when all are at `quality`). */
@@ -114,7 +118,8 @@
 
   // ── Order ─────────────────────────────────────────────────────────────────
   const orders = $derived(ordersOf(all, figures, ships));
-  let sort = $state("");
+  // svelte-ignore state_referenced_locally
+  let sort = $state(sortBy);
   let down = $state(true);
   const order = $derived(orders.find((o) => o.key === sort) ?? firstOrder(kind, orders));
   const rows = $derived(sorted(left(), order, down));

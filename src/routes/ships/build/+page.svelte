@@ -12,10 +12,12 @@
   import type { SystemView } from "$lib/bindings";
   import PowerPanel from "$lib/modules/ships/PowerPanel.svelte";
   import SlotCards, { SYSTEMS, change, type Entry, type Fig } from "$lib/modules/ships/SlotCards.svelte";
+  import Targets from "$lib/modules/ships/Targets.svelte";
+  import { createBuildBrowse } from "$lib/modules/ships/browse";
   import ChangesMenu from "$lib/modules/ships/ChangesMenu.svelte";
   import RatingTiles from "$lib/modules/ships/RatingTiles.svelte";
   import { changesBetween } from "$lib/modules/ships/model/changes";
-  import { damages, figuresOfPage } from "$lib/modules/ships/model/fight";
+  import { damages, figuresOfPage, portsOf, type Gun } from "$lib/modules/ships/model/fight";
   import { getBlueprints } from "$lib/state/catalog.svelte";
   import { craftingStore, loadMarks } from "$lib/state/crafting.svelte";
   import { copyHeadings, FITTED, SAVED } from "$lib/ownedShips";
@@ -204,8 +206,35 @@
 
   // ── Ratings ───────────────────────────────────────────────────────────────
   const fleet = $derived(shipsFleet.view);
-  const ratings = $derived(page && fleet ? fleet.rate(page.ship, figuresOfPage(page)) : null);
-  const ratingsWas = $derived(beside && fleet ? fleet.rate(beside.ship, figuresOfPage(beside)) : undefined);
+  const figures = $derived(page ? figuresOfPage(page) : null);
+  const figuresWas = $derived(beside ? figuresOfPage(beside) : null);
+  const ratings = $derived(page && fleet && figures ? fleet.rate(page.ship, figures) : null);
+  const ratingsWas = $derived(beside && fleet && figuresWas ? fleet.rate(beside.ship, figuresWas) : undefined);
+
+  // ── Views ─────────────────────────────────────────────────────────────────
+  const browse = createBuildBrowse();
+  const VIEWS = [
+    ["", "Parts"],
+    ["targets", "Targets"],
+  ] as const;
+  const view = $derived(VIEWS.some(([id]) => id === browse.values.view) ? browse.values.view : "");
+  function show(id: string) {
+    closePicker();
+    browse.setMany({ view: id, q: "", kind: "", sel: "" });
+  }
+  /** What the picker's list is sorted by, when a view sent one there. */
+  let sortBy = $state("");
+  /** Look for a gun whose shot does more in this one's place. */
+  function swapGun(g: Gun) {
+    const ports = page ? portsOf(page, g) : [];
+    if (!channel || !ports.length) return;
+    show("");
+    sortBy = "alpha";
+    void openPicker(channel, ports);
+  }
+  $effect(() => {
+    if (!shipsPicker.open) sortBy = "";
+  });
 
   /** How many ships a gun's shot gets past the armour of. */
   const hurts = $derived(
@@ -287,6 +316,7 @@
         count={targets.length}
         rate={shipsParts.rate}
         {hurts}
+        {sortBy}
         {blueprints}
         coolantAsked={page.power?.coolantAsked ?? null}
         tour={page.summary.quantum?.tour ?? null}
@@ -321,13 +351,26 @@
   </div>
 {/snippet}
 
-<PageBar title="Build" lead={loadout}>
+{#snippet views()}
+  {#if shipsUi.ship}
+    <div class="tabs" role="tablist" aria-label="Build">
+      {#each VIEWS as [id, label] (id)}<button type="button" role="tab" class="tab" class:active={view === id} aria-selected={view === id} onclick={() => show(id)}>{label}</button>{/each}
+    </div>
+  {/if}
+{/snippet}
+
+<PageBar title="Build" start={views} lead={loadout}>
   {#if shipsUi.ship}
     <ChangesMenu {changes} name={againstOptions.find((o) => o.value === against)?.label ?? "Stock"} rate={shipsParts.rate} onundo={putBack} />
   {/if}
 </PageBar>
 
 <div class="frame">
+{#if view === "targets" && page && page.ship === shipsUi.ship}
+  {#if fleet && figures}
+    <Targets guns={figures.guns} gunsWas={figuresWas?.guns ?? null} hulls={fleet.hulls} ships={allShips} {browse} onswap={swapGun} />
+  {:else}<p class="hint">Working out every ship…</p>{/if}
+{:else}
 {#if page && shipsPicker.open}{@render picker(page, shipsPicker.open.targets)}{/if}
 <div class="body" inert={!!shipsPicker.open}>
 {#if !shipsUi.ship}
@@ -410,6 +453,7 @@
   <p class="hint">Reading the ship…</p>
 {/if}
 </div>
+{/if}
 </div>
 
 <style>

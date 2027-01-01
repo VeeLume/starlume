@@ -95,6 +95,12 @@ function* withTurret(slots: readonly SlotView[], turret = false): Generator<[Slo
   }
 }
 
+/** The ports that hold this gun, at the pilot's or in the turrets. */
+export function portsOf(page: ShipPageView, gun: Pick<Gun, "item" | "turret">): string[][] {
+  const guns = new Set(page.guns.map((g) => g.path));
+  return [...withTurret(page.slots)].filter(([s, t]) => s.item === gun.item && t === gun.turret && s.editable && guns.has(s.path.join("/"))).map(([s]) => s.path);
+}
+
 /** The same figures of a ship as it is fitted on the Build page. */
 export function figuresOfPage(page: ShipPageView): Figures {
   const by = new Map([...withTurret(page.slots)].map(([s, t]) => [s.path.join("/"), { s, t }]));
