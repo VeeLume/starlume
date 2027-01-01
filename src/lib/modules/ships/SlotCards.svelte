@@ -69,10 +69,14 @@
   // A locked part's size badge is dimmed; a part on the power network has
   // a power button (the power panel's icon does the same). A part tried as
   // crafted (the picker's "Crafted") says its quality and the figures its
-  // recipe changes, under its own.
+  // recipe changes, under its own. Beside a loadout it is compared with, a
+  // part that differs says what was there and is tinted. Its two ratings are
+  // among the parts of its type and size (./model/partRating).
   import { ChevronDown, ChevronRight, Power } from "lucide-svelte";
   import type { ColumnView, GainView, GunView, SlotView } from "$lib/bindings";
   import { damageType, lineFigures } from "./figures";
+  import { byPort } from "./model/changes";
+  import { ratingHeads, type PartRating, type RatePart } from "./model/partRating";
 
   let {
     slots,
@@ -87,6 +91,7 @@
     columns = GRID_COLUMNS,
     lines = null,
     stock = null,
+    rate,
   }: {
     slots: SlotView[];
     /** Port paths (`/`-joined) switched off. */
@@ -111,9 +116,11 @@
      *  line under its header, the guns' power share among them; absent,
      *  the guns' power is the bar it was. */
     lines?: Partial<Record<SystemView, Fig[]>> | null;
-    /** The same ship as it comes from the factory (same power): headers
-     *  show their change against it. Null: nothing changed. */
+    /** The same ship with the loadout it is compared with (same power):
+     *  headers and parts show their change against it. Null: the same. */
     stock?: { slots: SlotView[]; guns: Map<string, GunView> } | null;
+    /** A part's ratings among its type and size. */
+    rate: RatePart;
   } = $props();
 
   const sysOf = (id: SystemView) => SYSTEMS.find((s) => s.id === id)!;
@@ -180,9 +187,29 @@
   const stockCards = (ids: SystemView[]) => (stock ? stock.slots.filter((c) => ids.includes(c.system)) : []);
   function headChange(sys: SystemView, ids: SystemView[], cards: SlotView[]): Change | null {
     if (!stock) return null;
-    const digits = sys === "weapons" || sys === "turrets" || sys === "coolers" ? 1 : 0;
+    const digits = sys === "coolers" ? 1 : 0;
     return change(headNum(sys, cards, guns), headNum(sys, stockCards(ids), stock.guns), 1, digits);
   }
+
+  /** What was on a port in the loadout compared with. */
+  const before = $derived(stock ? byPort(stock.slots) : null);
+  /** The part that was there when it differs, "" for an empty port. */
+  function wasOn(ss: SlotView[]): string | null {
+    if (!before) return null;
+    const moved = ss.filter((s) => before.get(key(s))?.item !== s.item);
+    return moved.length ? (before.get(key(moved[0]))?.name ?? "") : null;
+  }
+  /** The change of these parts' figure against it. */
+  function figChange(ss: SlotView[]): Change | null {
+    if (!before || !stock || wasOn(ss) === null) return null;
+    const old = ss.map((s) => before.get(key(s))).filter((s): s is SlotView => !!s);
+    if (ss[0].itemType === "WeaponGun") return change(gunDps(ss), gunDps(old, stock.guns));
+    const k = LEAD[ss[0].itemType ?? ""];
+    return k && old[0]?.itemType === ss[0].itemType ? change(stat(ss[0], k), stat(old[0], k), 1, 0) : null;
+  }
+  const ratings = (s: SlotView | undefined) => (s?.item ? rate(s.itemType, s.size, s.stats) : []);
+  /** The heads over a panel's ratings. */
+  const heads = (cards: SlotView[]) => ratingHeads(cards.flatMap((c) => (mount(c) ? leaves(c) : [c])).find((p) => p.item)?.itemType);
 
   /** The stat a part's lead figure is (a gun leads with its DPS, no stat). */
   const LEAD: Record<string, string> = {
@@ -208,15 +235,15 @@
   function figure(s: SlotView): string {
     switch (s.itemType) {
       case "WeaponGun":
-        return guns.has(key(s)) ? `${num(gunDps([s]), 1)} dps` : "";
+        return guns.has(key(s)) ? num(gunDps([s])) : "";
       case "PowerPlant":
-        return stat(s, "output") !== null ? `${num(stat(s, "output")!)} pips` : "";
+        return stat(s, "output") !== null ? num(stat(s, "output")!) : "";
       case "Cooler":
-        return stat(s, "coolant") !== null ? `${num(stat(s, "coolant")!, 1)} /s` : "";
+        return stat(s, "coolant") !== null ? num(stat(s, "coolant")!, 1) : "";
       case "Shield":
-        return stat(s, "hp") !== null ? `${num(stat(s, "hp")!)} HP` : "";
+        return stat(s, "hp") !== null ? num(stat(s, "hp")!) : "";
       case "QuantumDrive":
-        return stat(s, "qspeed") !== null ? `${num(stat(s, "qspeed")!)} km/s` : "";
+        return stat(s, "qspeed") !== null ? `${num(stat(s, "qspeed")! / 1000)} Mm/s` : "";
       case "Radar":
         return stat(s, "aim") !== null ? `${num(stat(s, "aim")!)} m` : "";
       case "WeaponDefensive":
@@ -255,7 +282,7 @@
     switch (sys) {
       case "weapons":
       case "turrets":
-        return { fig: `${num(gunDps(parts), 1)} dps`, sub: sizes(parts.filter((p) => p.itemType === "WeaponGun")) };
+        return { fig: `${num(gunDps(parts))} dps`, sub: sizes(parts.filter((p) => p.itemType === "WeaponGun")) };
       case "missiles":
         return { fig: `${parts.filter((p) => p.itemType === "Missile").length}`, sub: sizes(parts) };
       case "countermeasures":
@@ -265,7 +292,7 @@
       case "powerPlants":
         return { fig: `${num(sum("output"))} pips`, sub: sizes(parts) };
       case "coolers":
-        return { fig: `${num(sum("coolant"), 1)} /s`, sub: sizes(parts) };
+        return { fig: `${num(sum("coolant"), 1)} coolant`, sub: sizes(parts) };
       case "fuel": {
         const h = parts.filter((p) => p.itemType === "FuelTank").reduce((n, p) => n + (stat(p, "capacity") ?? 0), 0);
         const q = parts.filter((p) => p.itemType === "QuantumFuelTank").reduce((n, p) => n + (stat(p, "capacity") ?? 0), 0);
@@ -352,7 +379,7 @@
   /** Siblings sometimes share a label in the game data (the Mk V's
    *  `hardpoint_gun_s5_body_left` and `_body_right` both read "Weapon -
    *  Bottom Left"); the port name is the real key, so a shared label gets
-   *  the port's own words after it ("· body right"). */
+   *  the port's own words after it (", body right"). */
   const portHint = (s: SlotView) =>
     (s.path.at(-1) ?? "")
       .replace(/^hardpoint_/, "")
@@ -366,7 +393,7 @@
       for (const s of ss) if (s.label && s.label !== "Slot") seen.set(s.label, (seen.get(s.label) ?? 0) + 1);
       for (const s of ss) {
         const shared = !!s.label && (seen.get(s.label) ?? 0) > 1;
-        const own = s.label && s.label !== "Slot" ? (shared ? `${s.label} · ${portHint(s)}` : s.label) : above;
+        const own = s.label && s.label !== "Slot" ? (shared ? `${s.label}, ${portHint(s)}` : s.label) : above;
         if (own) out.set(key(s), own);
         walk(s.children, mount(s) ? own : null);
       }
@@ -382,6 +409,29 @@
   <span class="sz" class:locked={s && !s.editable} data-tip={s && !s.editable ? "Can't be changed" : undefined}>{s?.size ? `S${s.size}` : ""}</span>
 {/snippet}
 
+{#snippet title(name: string)}<b data-tip={name}>{name}</b>{/snippet}
+
+{#snippet figuresOf(s: SlotView)}
+  {#if s.itemType === "WeaponGun" && damageType(s.stats)}<span>{damageType(s.stats)}</span>{/if}
+  {#each facts(s) as f (f.label + f.text)}<span>{f.label} {f.text}</span>{/each}
+{/snippet}
+
+{#snippet rated(list: PartRating[])}
+  <span class="rated">
+    {#each list as r (r.key)}<span class="rt" style:--on="{r.strength * 100}%" data-tip={r.tip}>{r.points ?? "–"}</span>{/each}
+  </span>
+{/snippet}
+
+{#snippet changed(ss: SlotView[])}
+  {@const ch = figChange(ss)}
+  {#if ch}<small class="chg" class:good={ch.good} class:bad={!ch.good}>{ch.text}</small>{/if}
+{/snippet}
+
+{#snippet wasHere(ss: SlotView[])}
+  {@const was = wasOn(ss)}
+  {#if was !== null}<span class="was">{was ? `was ${was}` : "was empty"}</span>{/if}
+{/snippet}
+
 {#snippet power(on: boolean, paths: string[], label: string)}
   <button type="button" class="pw" class:offb={!on} data-tip={on ? "Switch off" : "Switch on"} aria-label="{on ? 'Switch off' : 'Switch on'} {label}" onclick={() => ontoggle(paths)}
     ><Power size={13} /></button
@@ -390,8 +440,8 @@
 
 {#snippet gains(gs: GainView[])}
   <span class="facts">
-    {#each gs as g (g.label)}<span class="kv"
-        ><i>{g.label}</i>{gainValue(g)}<small class="chg" class:good={g.improved === true} class:bad={g.improved === false}>{gainPct(g)}</small></span
+    {#each gs as g (g.label)}<span
+        >{g.label} {gainValue(g)}<small class="chg" class:good={g.improved === true} class:bad={g.improved === false}>{gainPct(g)}</small></span
       >{/each}
   </span>
 {/snippet}
@@ -399,23 +449,24 @@
 {#snippet part(s: SlotView, sub: boolean)}
   {@const k = key(s)}
   {@const offNow = isOff(s)}
-  <div class="ln" class:sel={selected === k} class:off={offNow} class:sub data-ports={k}>
+  <div class="ln" class:sel={selected === k} class:off={offNow} class:sub class:new={wasOn([s]) !== null} data-ports={k}>
     <span class="chev"></span>
     {@render lead(s)}
     <button type="button" class="nm" disabled={!s.editable} data-part onclick={() => onpick([s])}>
-      <b>{s.itemType === "WeaponDefensive" ? `${cmKind(s)} launcher` : (s.name ?? "Empty")}</b>
-      {#if tier(s)}<span class="tier">{tier(s)}</span>{/if}
-      {#if s.itemType === "WeaponGun" && damageType(s.stats)}<span class="tier">{damageType(s.stats)}</span>{/if}
-      {#if s.crafted}<span class="crafted" data-tip="Tried as crafted, every material at this quality">crafted Q{s.crafted.quality}</span>{/if}
-      {#if sub && labels.get(k)}<span class="place">{labels.get(k)}</span>{/if}
-      {#if facts(s).length}
-        <span class="facts">{#each facts(s) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>
-      {/if}
+      {@render title(s.itemType === "WeaponDefensive" ? `${cmKind(s)} launcher` : (s.name ?? "Empty"))}
+      <span class="facts">
+        {@render wasHere([s])}
+        {#if s.crafted}<span class="crafted" data-tip="Crafted, all materials at this quality">crafted Q{s.crafted.quality}</span>{/if}
+        {#if sub && labels.get(k)}<span>{labels.get(k)}</span>{/if}
+        {#if tier(s)}<span>{tier(s)}</span>{/if}
+        {@render figuresOf(s)}
+      </span>
       {#if s.crafted?.gains.length}
         {@render gains(s.crafted.gains)}
       {/if}
     </button>
-    <span class="fig">{figure(s)}</span>
+    {@render rated(ratings(s))}
+    <span class="fig">{figure(s)}{@render changed([s])}</span>
     {#if powered.has(k)}{@render power(!offNow, [k], s.name ?? "")}{:else}<span></span>{/if}
   </div>
   {#each s.children.filter((c) => !mount(c) && c.system !== "other" && c.item) as c (key(c))}
@@ -432,15 +483,18 @@
         {#if cards.length}
           {@const sum = summary(sys.id, cards)}
           {@const Icon = sys.icon}
+          {@const hs = heads(cards)}
           <section
             class="sys"
+            class:plain={!hs.length}
+            class:flat={!members.some((m) => rows(bySystem.get(m.id) ?? []).some((r) => r.fold || (r.mount && !gimbal(r))))}
             style:--hue={sys.hue}
             onmousemove={(e) => hovering(e, sys.id, cards)}
             onmouseleave={() => hovering(null, null, [])}
             aria-label={sys.label}
           >
             <header>
-              <Icon size={14} />
+              <Icon size={17} />
               <b>{sys.label}</b>
               <span class="sfig">{sum.fig}</span>
               {#if lines}
@@ -461,13 +515,14 @@
               {/if}
             {:else if gunPower && sys.id === poolBox}
               {@const g = gunPower}
-              <div class="need" data-tip="The weapons pool feeds every gun, pilot and turret alike">
+              <div class="need" data-tip="Shared by pilot guns and turrets">
                 <span>Power</span>
                 <span class="tr"><i class:short={g.share < 1} style:width="{g.share * 100}%"></i></span>
                 <b>{num(g.given, 1)} of {num(g.need, 1)} pips</b>
                 <small class:short={g.share < 1}>{Math.round(g.share * 100)} %</small>
               </div>
             {/if}
+            {#if hs.length}<div class="heads">{#each hs as h (h)}<span>{h}</span>{/each}</div>{/if}
             {#if members.length > 1}
               {#each members as m (m.id)}
                 {@const own = bySystem.get(m.id) ?? []}
@@ -476,7 +531,7 @@
                   <div class="grp">
                     <b>{GROUP[m.id] ?? m.label}</b>
                     {#if gs.length}<span>{gs.length} guns</span>{/if}
-                    <span class="fig">{gs.length ? `${num(gunDps(gs), 1)} dps` : ""}</span>
+                    <span class="fig">{gs.length ? `${num(gunDps(gs))} dps` : ""}</span>
                   </div>
                   {#each rows(own) as r (key(r.head))}{@render row(r)}{/each}
                 {/if}
@@ -498,24 +553,25 @@
     {@const lead0 = r.parts[0]}
     {@const offN = r.parts.filter(isOff).length}
     {@const paths = r.parts.filter((p) => powered.has(key(p))).map(key)}
-    <div class="ln" class:off={offN === r.parts.length} class:sub data-ports={r.parts.map(key).join("|")}>
+    <div class="ln" class:off={offN === r.parts.length} class:sub class:new={wasOn(r.parts) !== null} data-ports={r.parts.map(key).join("|")}>
       <button type="button" class="chev" onclick={() => (open[k] = !open[k])} aria-expanded={!fold} aria-label={fold ? "Show each" : "Fold"}>
         {#if fold}<ChevronRight size={13} />{:else}<ChevronDown size={13} />{/if}
       </button>
       {@render lead(lead0)}
       <button type="button" class="nm" onclick={() => (open[k] = !open[k])}>
-        <b>{r.parts.length}× {lead0.name}</b>
-        {#if damageType(lead0.stats)}<span class="tier">{damageType(lead0.stats)}</span>{/if}
-        {#if r.parts.some((p) => p.crafted)}
-          {@const n = r.parts.filter((p) => p.crafted).length}
-          <span class="crafted">{n < r.parts.length ? `${n} crafted` : "crafted"}{alike(r.parts) && r.parts.every((p) => p.crafted?.quality === lead0.crafted?.quality) ? ` Q${lead0.crafted?.quality}` : ""}</span>
-        {/if}
-        {#if offN && offN < r.parts.length}<span class="place">{offN} off</span>{/if}
-        {#if facts(lead0).length}
-          <span class="facts">{#each facts(lead0) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>
-        {/if}
+        {@render title(`${r.parts.length}× ${lead0.name}`)}
+        <span class="facts">
+          {@render wasHere(r.parts)}
+          {#if r.parts.some((p) => p.crafted)}
+            {@const n = r.parts.filter((p) => p.crafted).length}
+            <span class="crafted">{n < r.parts.length ? `${n} crafted` : "crafted"}{alike(r.parts) && r.parts.every((p) => p.crafted?.quality === lead0.crafted?.quality) ? ` Q${lead0.crafted?.quality}` : ""}</span>
+          {/if}
+          {#if offN && offN < r.parts.length}<span>{offN} off</span>{/if}
+          {@render figuresOf(lead0)}
+        </span>
       </button>
-      <span class="fig">{num(gunDps(r.parts), 1)} dps</span>
+      {@render rated(ratings(lead0))}
+      <span class="fig">{num(gunDps(r.parts))}{@render changed(r.parts)}</span>
       {#if paths.length}{@render power(offN < r.parts.length, paths, lead0.name ?? "")}{:else}<span></span>{/if}
     </div>
     {#if !fold}
@@ -531,20 +587,21 @@
     {@const fold = !open[k]}
     {@const mOff = isOff(r.head)}
     {@const dps = gunDps(r.parts)}
-    <div class="ln" class:off={mOff} class:sub data-ports={k}>
+    {@const one = !!r.parts[0]?.item && (r.parts.length === 1 || alike(r.parts))}
+    <div class="ln" class:off={mOff} class:sub class:new={wasOn(r.parts) !== null} data-ports={k}>
       <button type="button" class="chev" onclick={() => (open[k] = !open[k])} aria-expanded={!fold} aria-label={fold ? "Show each" : "Fold"}>
         {#if fold}<ChevronRight size={13} />{:else}<ChevronDown size={13} />{/if}
       </button>
       {@render lead(r.parts[0] ?? null)}
       <button type="button" class="nm" onclick={() => (open[k] = !open[k])}>
-        <b>{r.head.label ?? r.head.name}</b>
-        <span class="place">{#if r.parts.length}{r.parts.length}× {alike(r.parts) || r.parts.length === 1 ? r.parts[0]?.name : "mixed parts"}{/if}</span>
-        {#if r.parts[0]?.itemType === "WeaponGun" && (alike(r.parts) || r.parts.length === 1) && damageType(r.parts[0].stats)}<span class="tier">{damageType(r.parts[0].stats)}</span>{/if}
-        {#if (alike(r.parts) || r.parts.length === 1) && r.parts[0] && facts(r.parts[0]).length}
-          <span class="facts">{#each facts(r.parts[0]) as f (f.label + f.text)}<span class="kv">{#if f.label}<i>{f.label}</i>{/if}{f.text}</span>{/each}</span>
-        {/if}
+        {@render title(one ? (r.parts.length > 1 ? `${r.parts.length}× ${r.parts[0].name}` : (r.parts[0].name ?? "Empty")) : (r.head.label ?? r.head.name ?? ""))}
+        <span class="facts">
+          {@render wasHere(r.parts)}
+          {#if one}<span>{r.head.label ?? ""}</span>{@render figuresOf(r.parts[0])}{:else if r.parts.length}<span>{r.parts.length} mixed parts</span>{/if}
+        </span>
       </button>
-      <span class="fig">{dps > 0 ? `${num(dps, 1)} dps` : ""}</span>
+      {@render rated(one ? ratings(r.parts[0]) : [])}
+      <span class="fig">{dps > 0 ? num(dps) : ""}{#if r.parts.length}{@render changed(r.parts)}{/if}</span>
       {#if powered.has(k) || r.parts.some((p) => powered.has(key(p)))}{@render power(!mOff, [k], r.head.label ?? r.head.name ?? "")}{:else}<span></span>{/if}
     </div>
     {#if !fold}
@@ -572,77 +629,77 @@
   .systems {
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-    gap: 12px;
+    gap: 10px;
     align-items: start;
   }
   .col {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
   }
   .sys {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    padding: 8px 10px 6px;
-    border: 1px solid color-mix(in srgb, var(--hue) 22%, var(--border));
-    border-radius: var(--radius-lg);
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--hue) 9%, var(--bg-raised)) 0%,
-      color-mix(in srgb, var(--bg-raised) 60%, transparent) 55%
-    );
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--hue) 9%, var(--background));
   }
   /* One line: glyph, system, its figure. */
   header {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 2px 6px;
-    color: color-mix(in srgb, var(--hue) 85%, var(--text-strong));
+    align-items: baseline;
+    gap: 9px;
+    padding-bottom: 4px;
+    color: color-mix(in oklab, var(--hue) 62%, var(--foreground));
+  }
+  header > :global(svg) {
+    flex: none;
+    align-self: center;
   }
   header b {
-    font: var(--font-title);
     flex: 1;
-    color: color-mix(in srgb, var(--hue) 35%, var(--text-dim));
+    min-width: 0;
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.3;
   }
-  /* Brightness ladder: a panel's one bright thing is its header figure;
-   * names and the figure a row is compared by are plain text; the line
-   * figures under a name are dim, their labels and the chips faint. */
   .sfig {
-    font: 700 0.95rem var(--font-mono);
-    color: color-mix(in srgb, var(--hue) 55%, var(--text-strong));
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--foreground);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  /* The header line: the system's other figures, quieter than its lead
-   * one, separated by a dot. */
+  header .chg {
+    order: 1;
+  }
+  /* The system's other figures, each on its own. */
   .sline {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 0;
-    margin: -4px 0 0;
-    padding: 0 2px 6px 24px;
-    font-size: 0.78rem;
+    gap: 2px 18px;
+    margin: 0;
+    padding-bottom: 4px;
+    font-size: 0.8125rem;
     color: var(--text-dim);
-  }
-  .sline span + span::before {
-    content: "·";
-    margin: 0 8px;
-    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
   }
   .sline b {
-    margin-right: 4px;
-    font: 500 0.8rem var(--font-mono);
+    margin-right: 5px;
+    font-weight: var(--weight-semibold);
     color: var(--text);
   }
   .sline .warn,
   .sline .warn b {
     color: var(--warning-text);
   }
-  /* A figure's change against stock, after it: small, toned. */
   .chg {
-    margin-left: 5px;
-    font: 500 0.72rem var(--font-mono);
+    margin-left: 6px;
+    font-size: 0.75rem;
+    font-weight: var(--weight-semibold);
     white-space: nowrap;
   }
   .chg.good {
@@ -651,26 +708,65 @@
   .chg.bad {
     color: var(--destructive-text);
   }
-  /* A group inside a shared panel (Pilot, Turrets): who controls the
-   * parts under it, and what they deal. */
-  .grp {
+  /* The columns of every line: what opens it, its size, the part, its two
+   * ratings, its figure, its switch. */
+  .sys {
+    --line: 14px 26px minmax(0, 1fr) 76px 4rem 26px;
+    --rated: 4;
+  }
+  .flat {
+    --line: 26px minmax(0, 1fr) 76px 4rem 26px;
+    --rated: 3;
+  }
+  .plain {
+    --line: 14px 26px minmax(0, 1fr) auto 26px;
+  }
+  .plain.flat {
+    --line: 26px minmax(0, 1fr) auto 26px;
+  }
+  .flat .chev,
+  .plain .rated {
+    display: none;
+  }
+  .heads,
+  .ln {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto 24px;
-    gap: 6px;
-    align-items: baseline;
-    padding: 8px 2px 4px 20px;
-    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    grid-template-columns: var(--line);
+    column-gap: 9px;
   }
-  .grp b {
-    font: var(--font-caption);
-    color: color-mix(in srgb, var(--hue) 45%, var(--text-dim));
-  }
-  .grp span {
-    font-size: 0.78rem;
+  /* Over the two ratings. */
+  .heads {
+    font-size: 0.6875rem;
     color: var(--text-dim);
   }
+  .heads span {
+    grid-row: 1;
+    grid-column: var(--rated);
+    display: flex;
+    justify-content: center;
+    width: 36px;
+    white-space: nowrap;
+  }
+  .heads span + span {
+    justify-self: end;
+  }
+  /* A group inside a shared panel (Pilot, Turrets): who controls the parts
+   * under it, and what they deal. */
+  .grp {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 34px 2px 0;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+  }
+  .grp b {
+    font-weight: var(--weight-semibold);
+    color: var(--text);
+  }
   .grp .fig {
-    font-weight: 500;
+    margin-left: auto;
+    font-weight: 400;
     color: var(--text-dim);
   }
   /* The guns' power: what the pool gives against what they ask for. */
@@ -679,158 +775,164 @@
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     gap: 8px;
     align-items: center;
-    padding: 2px 2px 8px;
-    font-size: 0.8rem;
+    padding: 2px 0 8px;
+    font-size: 0.8125rem;
     color: var(--text-dim);
   }
   .need .tr {
-    height: 6px;
+    height: 5px;
     border-radius: 3px;
-    background: var(--bg-sunk);
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
     overflow: hidden;
   }
   .need .tr i {
     display: block;
     height: 100%;
-    border-radius: 3px;
-    background: var(--primary);
+    background: var(--hue);
   }
   .need .tr i.short {
     background: var(--warning);
   }
   .need b {
-    font: 600 0.8rem var(--font-mono);
-    color: var(--text-strong);
-  }
-  .need small {
-    font: 600 0.8rem var(--font-mono);
-    color: var(--success-text);
+    color: var(--text);
   }
   .need small.short {
     color: var(--warning-text);
   }
-  /* A part line: chevron, size, name (and grade), figure, power. Every
-   * line shares the columns, so sizes, names and figures align down a
-   * panel; names wrap, never cut. */
   .ln {
-    display: grid;
-    grid-template-columns: 14px 26px minmax(0, 1fr) auto 24px;
-    gap: 6px;
     align-items: center;
-    min-height: 30px;
-    padding: 2px 0;
-    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    min-height: 42px;
+    margin-inline: -8px;
+    padding: 2px 8px;
+    border-radius: var(--radius);
   }
-  .ln.sub {
-    padding-left: 12px;
+  .ln:hover {
+    background: color-mix(in oklab, var(--hue) 14%, var(--background));
+  }
+  .ln.new {
+    background: color-mix(in oklab, var(--hue) 20%, var(--background));
   }
   .ln.sel {
-    background: var(--accent-fill-weak);
-    box-shadow: inset 2px 0 0 var(--primary);
+    box-shadow: inset 0 0 0 1.5px var(--hue);
   }
   .ln.off .nm,
   .ln.off .fig,
+  .ln.off .rated,
   .ln.off .sz {
     opacity: 0.42;
   }
   .chev {
     all: unset;
     display: flex;
-    color: var(--text-faint);
+    color: var(--text-dim);
     cursor: pointer;
   }
   .sz {
-    font: 700 0.64rem var(--font-mono);
-    text-align: center;
-    padding: 1px 0;
-    border-radius: var(--radius-chip);
-    color: color-mix(in srgb, var(--hue) 80%, var(--text));
-    background: color-mix(in srgb, var(--hue) 14%, transparent);
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: color-mix(in oklab, var(--hue) 70%, var(--foreground));
+    background: color-mix(in oklab, var(--hue) 22%, var(--background));
   }
   .sz:empty {
     background: none;
   }
   .sz.locked {
-    color: var(--text-faint);
-    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: var(--text-dim);
+    background: color-mix(in oklab, var(--foreground) 8%, transparent);
   }
   .nm {
     all: unset;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
     min-width: 0;
-    padding: 3px 0;
+    line-height: 1.3;
   }
   .nm:not(:disabled) {
     cursor: pointer;
   }
   .nm:not(:disabled):hover b {
-    color: color-mix(in srgb, var(--hue) 70%, var(--text-strong));
+    color: var(--text-strong);
   }
   .nm b {
-    font-size: 0.86rem;
-    font-weight: var(--weight-medium);
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    font-weight: var(--weight-semibold);
     color: var(--text);
-    text-wrap: pretty;
   }
-  /* Second-line text is read at a glance: body-sized, dimmed but not
-   * faint. */
-  .place {
-    font-size: 0.8rem;
-    color: var(--text-dim);
+  /* What was there in the loadout it is compared with. */
+  .was {
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
   }
-  /* The part's key figures, on their own line under the name. */
+  /* One line under the name; a fact that has no room drops whole. */
   .facts {
-    flex-basis: 100%;
     display: flex;
     flex-wrap: wrap;
-    gap: 0 14px;
-  }
-  .kv {
-    font: 0.78rem var(--font-mono);
+    gap: 0 12px;
+    height: 1rem;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1rem;
     color: var(--text-dim);
-    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .kv i {
-    margin-right: 5px;
-    font: normal 0.76rem var(--font-sans);
-    color: var(--text-faint);
-  }
-  /* Grade and damage type: a quiet tag, no box. */
-  .tier {
-    font: 500 0.66rem var(--font-mono);
-    letter-spacing: 0.04em;
-    color: color-mix(in srgb, var(--hue) 40%, var(--text-faint));
+  .facts > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   /* A part tried as crafted: the one accent mark on its line. */
   .crafted {
-    font: 600 0.66rem var(--font-mono);
-    letter-spacing: 0.04em;
+    font-size: 0.75rem;
+    font-weight: var(--weight-semibold);
     color: var(--primary-text);
     white-space: nowrap;
   }
+  .rated {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .rt {
+    display: grid;
+    place-items: center;
+    height: 26px;
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--hue) var(--on), var(--sunk));
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--foreground);
+  }
   .fig {
-    font: 500 0.82rem var(--font-mono);
+    font-size: 0.875rem;
+    font-weight: var(--weight-semibold);
     color: var(--text);
     text-align: right;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ln .fig .chg {
+    display: block;
+    margin: 0;
   }
   .pw {
     all: unset;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
     border-radius: var(--radius);
-    color: var(--success-text);
+    color: color-mix(in oklab, var(--hue) 70%, var(--foreground));
     cursor: pointer;
   }
   .pw:hover {
-    background: var(--accent-fill-faint);
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
   }
   .pw.offb {
     color: var(--text-faint);
@@ -839,7 +941,7 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    padding: 4px 0 4px 12px;
+    padding: 4px 0 6px;
   }
   .slotchip {
     all: unset;
@@ -847,25 +949,24 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 3px 6px;
-    border: 1px solid var(--border);
+    padding: 4px 8px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    background: color-mix(in oklab, var(--hue) 16%, var(--background));
     cursor: pointer;
   }
   .slotchip:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--hue) 50%, var(--border));
+    background: color-mix(in oklab, var(--hue) 26%, var(--background));
   }
   .slotchip.sel {
-    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1.5px var(--hue);
   }
   .slotchip small {
-    font: 0.6rem var(--font-mono);
-    color: var(--text-faint);
+    font-size: 0.6875rem;
+    color: var(--text-dim);
   }
   .slotchip b {
-    font-size: 0.72rem;
-    font-weight: var(--weight-medium);
+    font-size: 0.75rem;
+    font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -874,11 +975,28 @@
     all: unset;
     align-self: flex-end;
     padding: 2px 0 4px;
-    font-size: var(--text-small);
+    font-size: 0.8125rem;
     color: var(--primary-text);
     cursor: pointer;
   }
   .all:hover {
     text-decoration: underline;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  /* The ratings go before the names do. */
+  @container (max-width: 379px) {
+    .heads,
+    .rated {
+      display: none;
+    }
+    .ln {
+      grid-template-columns: 14px 26px minmax(0, 1fr) auto 26px;
+    }
+    .flat .ln {
+      grid-template-columns: 26px minmax(0, 1fr) auto 26px;
+    }
   }
 </style>

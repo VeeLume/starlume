@@ -22,8 +22,10 @@
     sub,
     icon,
     mark = undefined,
+    picture = undefined,
     hue,
     actions,
+    lead = undefined,
     top = undefined,
     note = "",
     figures,
@@ -37,8 +39,13 @@
     icon: unknown;
     /** In place of the icon's tile: what it looks like. */
     mark?: Snippet;
+    /** What it looks like, over its name across the pane; it scrolls with the
+     *  rest, and there is no tile. */
+    picture?: Snippet;
     hue: string;
     actions?: Snippet;
+    /** What matters most, before the figures. */
+    lead?: Snippet;
     /** What is picked of it, under the figures: a piece, a colour, how many. */
     top?: Snippet;
     note?: string;
@@ -59,19 +66,30 @@
   });
 </script>
 
-<article class="pane" aria-label={label} style:--hue={hue}>
-  {#if back}
-    <div class="back"><Button variant="ghost" onclick={back.press}><ArrowLeft size={15} />{back.label}</Button></div>
-  {/if}
-  <header>
-    {#if mark}<span class="mark">{@render mark()}</span>{:else}<span class="tile"><Icon size={23} strokeWidth={1.7} /></span>{/if}
+{#snippet head()}
+  <header class:plain={!!picture}>
+    {#if !picture}
+      {#if mark}<span class="mark">{@render mark()}</span>{:else}<span class="tile"><Icon size={23} strokeWidth={1.7} /></span>{/if}
+    {/if}
     <div>
       <h2>{#if typeof title === "string"}{title}{:else}{@render title()}{/if}</h2>
       <p>{#if typeof sub === "string"}{sub}{:else}{@render sub()}{/if}</p>
     </div>
     {@render actions?.()}
   </header>
+{/snippet}
+
+<article class="pane" aria-label={label} style:--hue={hue}>
+  {#if back}
+    <div class="back"><Button variant="ghost" onclick={back.press}><ArrowLeft size={15} />{back.label}</Button></div>
+  {/if}
+  {#if !picture}{@render head()}{/if}
   <div class="scroll" bind:this={box}>
+    {#if picture}
+      <div class="picture">{@render picture()}</div>
+      {@render head()}
+    {/if}
+    {@render lead?.()}
     {#if figures.length}
       <dl class="figures" class:few={figures.length < 4}>
         {#each figures as f (f.label)}<div><dd class:good={f.good} class:bad={f.bad}>{f.value}</dd><dt>{f.label}</dt></div>{/each}
@@ -116,6 +134,15 @@
     grid-template-columns: 46px minmax(0, 1fr) auto;
     gap: 14px;
     padding: 18px 22px 14px;
+  }
+  .plain {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 16px 0 14px;
+  }
+  .picture {
+    aspect-ratio: 21 / 10;
+    margin-top: 18px;
+    border-radius: 10px;
   }
   .tile {
     display: grid;

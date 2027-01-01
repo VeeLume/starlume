@@ -12,17 +12,30 @@
   import type { SystemView } from "$lib/bindings";
   import PowerPanel from "$lib/modules/ships/PowerPanel.svelte";
   import SlotCards, { SYSTEMS, change, type Entry, type Fig } from "$lib/modules/ships/SlotCards.svelte";
+  import Checkup from "$lib/modules/ships/Checkup.svelte";
+  import type { Advice } from "$lib/modules/ships/model/checkup";
+  import Targets from "$lib/modules/ships/Targets.svelte";
+  import { createBuildBrowse } from "$lib/modules/ships/browse";
+  import ChangesMenu from "$lib/modules/ships/ChangesMenu.svelte";
+  import RatingTiles from "$lib/modules/ships/RatingTiles.svelte";
+  import { changesBetween } from "$lib/modules/ships/model/changes";
+  import { damages, figuresOfPage, portsOf, type Gun } from "$lib/modules/ships/model/fight";
+  import { getBlueprints } from "$lib/state/catalog.svelte";
+  import { craftingStore, loadMarks } from "$lib/state/crafting.svelte";
+  import { loadoutOptions } from "$lib/modules/ships/loadouts";
   import { shieldResist } from "$lib/modules/ships/figures";
   import { dataStore } from "$lib/state/data.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
-  import { loadPlans, planCraft, plansStore } from "$lib/state/plans.svelte";
+  import { loadPlans, planCraft, planItems, plansStore } from "$lib/state/plans.svelte";
   import LoadoutBar from "$lib/modules/ships/LoadoutBar.svelte";
   import PartPicker from "$lib/modules/ships/PartPicker.svelte";
   import ShipDetails from "$lib/modules/ships/ShipDetails.svelte";
   import ShipHolo from "$lib/modules/ships/ShipHolo.svelte";
   import ShipMenu from "$lib/modules/ships/ShipMenu.svelte";
-  import type { SlotView } from "$lib/bindings";
+  import type { BlueprintRowView, ShipPageView, SlotView, StatView } from "$lib/bindings";
   import {
+    againstEdits,
+    againstOf,
     closePicker,
     loadHome,
     loadOwned,
@@ -35,10 +48,13 @@
     openShip,
     openPicker,
     pick,
+    putBack,
     resetPower,
     setCrafted,
     setLevel,
     shipsCandidates,
+    shipsFleet,
+    shipsParts,
     shipsPicker,
     shipsScene,
     shipsStore,
@@ -57,6 +73,13 @@
 
   /** Where a port is, as the game labels it: the deepest port label along
    *  the path that says more than "Slot" (a gun goes by its gimbal). */
+  /** What the ports the picker is open on are called: by their place when it
+   *  is one place, else by what they are. */
+  function titleOf(slots: SlotView[], targets: string[][], kind: string): string {
+    const places = new Set(targets.map((t) => placeOf(slots, t)));
+    const [place] = places;
+    return (places.size === 1 && place ? place : targets.length > 1 ? kind : findSlot(slots, targets[0])?.name) ?? kind;
+  }
   function placeOf(slots: SlotView[], path: string[]): string | null {
     let found: string | null = null;
     let level = slots;
@@ -124,7 +147,7 @@
   // Recompute when the ship, its edits or the power settings change.
   $effect(() => {
     const c = channel;
-    const key = JSON.stringify([shipsUi.ship, shipsUi.edits[shipsUi.ship], shipsUi.mode, shipsUi.off[shipsUi.ship], shipsUi.levels[shipsUi.ship]]);
+    const key = JSON.stringify([shipsUi.ship, shipsUi.edits[shipsUi.ship], shipsUi.mode, shipsUi.off[shipsUi.ship], shipsUi.levels[shipsUi.ship], againstEdits(shipsUi.ship)]);
     if (!c || !shipsUi.ship || !key) return;
     untrack(() => void loadPage(c));
   });
@@ -166,8 +189,85 @@
   );
 
 
+  // ── Compared with ─────────────────────────────────────────────────────────
+  const against = $derived(againstOf(shipsUi.ship));
+  const againstOptions = $derived(loadoutOptions(shipsUi.ship));
+  const beside = $derived(shipsStore.beside && page && shipsStore.beside.ship === page.ship ? shipsStore.beside : null);
+  const changes = $derived(page && beside ? changesBetween(page.slots, beside.slots) : []);
+
+  // ── Ratings ───────────────────────────────────────────────────────────────
+  const fleet = $derived(shipsFleet.view);
+  const figures = $derived(page ? figuresOfPage(page) : null);
+  const figuresWas = $derived(beside ? figuresOfPage(beside) : null);
+  const ratings = $derived(page && fleet && figures ? fleet.rate(page.ship, figures) : null);
+  const ratingsWas = $derived(beside && fleet && figuresWas ? fleet.rate(beside.ship, figuresWas) : undefined);
+
+  // ── Views ─────────────────────────────────────────────────────────────────
+  const browse = createBuildBrowse();
+  const VIEWS = [
+    ["", "Parts"],
+    ["targets", "Targets"],
+    ["checkup", "Check-up"],
+  ] as const;
+  const view = $derived(VIEWS.some(([id]) => id === browse.values.view) ? browse.values.view : "");
+  function show(id: string) {
+    closePicker();
+    browse.setMany({ view: id, q: "", kind: "", sel: "" });
+  }
+  /** What the picker's list is sorted by, when a view sent one there. */
+  let sortBy = $state("");
+  /** Look for a gun whose shot does more in this one's place. */
+  function swapGun(g: Gun) {
+    const ports = page ? portsOf(page, g) : [];
+    if (!channel || !ports.length) return;
+    show("");
+    sortBy = "alpha";
+    void openPicker(channel, ports);
+  }
+  $effect(() => {
+    if (!shipsPicker.open) sortBy = "";
+  });
+
+  /** The check-up's swaps, on the ship. */
+  function fit(swaps: Advice[]) {
+    for (const s of swaps) if (s.to) pick(s.topic.ports, s.to.part.item);
+    browse.set("sel", "");
+  }
+  function morePartsFor(ports: string[][]) {
+    if (!channel) return;
+    show("");
+    void openPicker(channel, ports);
+  }
+  async function planSwaps(swaps: Advice[]): Promise<boolean> {
+    if (!channel) return false;
+    for (const s of swaps) if (s.to && !(await planItems(channel, s.to.part.item, s.to.part.name, s.topic.ports.length - s.to.got.have))) return false;
+    return true;
+  }
+
+  /** How many ships a gun's shot gets past the armour of. */
+  const hurts = $derived(
+    fleet
+      ? {
+          of: fleet.count,
+          by: (stats: StatView[]) => {
+            const v = (k: string) => stats.find((x) => x.key === k)?.value ?? 0;
+            const shot = { physical: v("dmgPhysical"), energy: v("dmgEnergy"), distortion: v("dmgDistortion") };
+            return fleet.hulls.filter((h) => damages(shot, h)).length;
+          },
+        }
+      : null,
+  );
+  /** What your blueprints make, as the picker names a part. */
+  let made = $state.raw<BlueprintRowView[]>([]);
+  const blueprints = $derived(new Set(made.filter((b) => craftingStore.owns(b.guid)).map((b) => `${b.itemType} ${b.name}`)));
+  $effect(() => {
+    if (!(shipsPicker.open || view === "checkup") || !channel || made.length) return;
+    void loadMarks();
+    void getBlueprints(channel).then((r) => (made = Array.isArray(r) ? r : []));
+  });
+
   const fmt = (n: number | null | undefined, d = 0) =>
-    n === null || n === undefined ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: d });
+    n === null || n === undefined ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: d });
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
   /** A trip time's change in whole seconds; shorter is better. */
   const secs = (now: number, before: number) => {
@@ -177,15 +277,13 @@
 
   /** Holo layout: the ship-level figures each system's header line adds
    *  (the old figures panel, handed out to the panels they belong to). */
-  /** The factory loadout under the same power, while the ship has edits. */
-  const stockPage = $derived(shipsStore.stock && page && shipsStore.stock.ship === page.ship ? shipsStore.stock : null);
-  const stock = $derived(stockPage ? { slots: stockPage.slots, guns: new Map(stockPage.guns.map((g) => [g.path, g])) } : null);
+  const stock = $derived(beside ? { slots: beside.slots, guns: new Map(beside.guns.map((g) => [g.path, g])) } : null);
 
   const lines = $derived.by(() => {
     const out: Partial<Record<SystemView, Fig[]>> = {};
     if (!page) return out;
     const s = page.summary;
-    const was = stockPage?.summary ?? null;
+    const was = beside?.summary ?? null;
     if (s.missiles) {
       const m = s.missiles;
       out.missiles = [
@@ -194,7 +292,7 @@
       ];
     }
     const regen = page.power?.shieldRegen ?? s.shieldRegenMax;
-    const regenWas = stockPage ? (stockPage.power?.shieldRegen ?? stockPage.summary.shieldRegenMax) : null;
+    const regenWas = beside ? (beside.power?.shieldRegen ?? beside.summary.shieldRegenMax) : null;
     out.shields = [
       ...(regen !== null ? [{ v: fmt(regen), u: "HP/s", change: change(regen, regenWas) }] : []),
       ...(s.shield?.face ? [{ v: "", u: s.shield.face.toLowerCase() }] : []),
@@ -210,23 +308,83 @@
   });
 </script>
 
-{#snippet loadout()}
-  {#if shipsUi.ship && channel}
-    <div class="loadout">
-      <LoadoutBar {channel} {shipName} />
-    </div>
-  {/if}
+{#snippet picker(page: ShipPageView, targets: string[][])}
+  {@const at = findSlot(page.slots, targets[0])}
+  {@const sys = SYSTEMS.find((x) => x.id === at?.system) ?? SYSTEMS[0]}
+  {@const made = craftable(page.slots, targets)}
+  <div class="over">
+    {#key targets}
+      <PartPicker
+        title={titleOf(page.slots, targets, sys.label)}
+        slots="{targets.length === 1 ? 'One slot' : `${targets.length} slots`}{at?.size ? ` of size ${at.size}` : ''}"
+        hue={sys.hue}
+        icon={sys.icon}
+        list={shipsCandidates.list}
+        error={shipsCandidates.error}
+        count={targets.length}
+        rate={shipsParts.rate}
+        {hurts}
+        {sortBy}
+        {blueprints}
+        coolantAsked={page.power?.coolantAsked ?? null}
+        tour={page.summary.quantum?.tour ?? null}
+        craft={made ? { blueprint: made.blueprint!, quality: at?.crafted?.quality ?? null, slots: at?.crafted?.slots ?? [] } : null}
+        {channel}
+        plans={plansOn ? { plan: plansStore.craftOf(made?.blueprint ?? "") } : null}
+        oncraft={(slots) => setCrafted(targets, slots)}
+        oncompare={(byStat) => {
+          // The fitted part's qualities per stat: every option is compared
+          // crafted at them, and the list follows (the old rows stay up).
+          shipsPicker.craft = byStat;
+          if (channel) void openPicker(channel, targets);
+        }}
+        onplan={(slots, parked) => (made?.blueprint ? planCraft(null, made.blueprint, targets.length, slots, parked) : Promise.resolve(false))}
+        onpick={(item, craft, one) => pick(one ? targets.slice(0, 1) : targets, item, craft)}
+        onclose={closePicker}
+      />
+    {/key}
+  </div>
 {/snippet}
 
-<PageBar title="Build" lead={loadout}>
+{#snippet loadout()}
   <div class="open">
     <ShipMenu ships={allShips.filter((s) => !s.base)} value={baseOf} onpick={openShip} />
     {#if shipsUi.ship && editions.length > 1}
       <Select label="Edition" options={editionOptions} value={shipsUi.ship} onchange={openShip} />
     {/if}
+    {#if shipsUi.ship && channel}
+      <LoadoutBar {channel} {shipName} />
+      <span class="against">Compared with<Select label="Compared with" options={againstOptions} value={against} onchange={(id) => (shipsUi.against[shipsUi.ship] = id)} /></span>
+    {/if}
   </div>
+{/snippet}
+
+{#snippet views()}
+  {#if shipsUi.ship}
+    <div class="tabs" role="tablist" aria-label="Build">
+      {#each VIEWS as [id, label] (id)}<button type="button" role="tab" class="tab" class:active={view === id} aria-selected={view === id} onclick={() => show(id)}>{label}</button>{/each}
+    </div>
+  {/if}
+{/snippet}
+
+<PageBar title="Build" start={views} lead={loadout}>
+  {#if shipsUi.ship}
+    <ChangesMenu {changes} name={againstOptions.find((o) => o.value === against)?.label ?? "Stock"} rate={shipsParts.rate} onundo={putBack} />
+  {/if}
 </PageBar>
 
+<div class="frame">
+{#if view === "targets" && page && page.ship === shipsUi.ship}
+  {#if fleet && figures}
+    <Targets guns={figures.guns} gunsWas={figuresWas?.guns ?? null} hulls={fleet.hulls} ships={allShips} {browse} onswap={swapGun} />
+  {:else}<p class="hint">Loading ships…</p>{/if}
+{:else if view === "checkup" && page && page.ship === shipsUi.ship}
+  {#if fleet && row && channel}
+    <Checkup {channel} ship={row} {fleet} rate={shipsParts.rate} {blueprints} {browse} onfit={fit} onmore={morePartsFor} onplan={plansOn ? planSwaps : null} />
+  {:else}<p class="hint">Loading ships…</p>{/if}
+{:else}
+{#if page && shipsPicker.open}{@render picker(page, shipsPicker.open.targets)}{/if}
+<div class="body" inert={!!shipsPicker.open}>
 {#if !shipsUi.ship}
   <p class="hint">No ship is open. Pick one above, or from <a href="/ships">all ships</a>.</p>
 {:else if shipsStore.pageError}
@@ -258,6 +416,7 @@
       {columns}
       {lines}
       {stock}
+      rate={shipsParts.rate}
       selected={shipsPicker.open?.targets[0].join("/") ?? null}
       onpick={(ss) => channel && void openPicker(channel, ss.map((s) => s.path))}
       ontoggle={toggleOff}
@@ -269,39 +428,6 @@
       weaponPool={page.power?.columns.find((c) => c.itemType === "WeaponGun") ?? null}
     />
   {/snippet}
-  {#if shipsPicker.open}
-    {@const targets = shipsPicker.open.targets}
-    {@const at = findSlot(page.slots, targets[0])}
-    <div class="over">
-      <PartPicker
-        title={placeOf(page.slots, targets[0]) ?? at?.name ?? "Part"}
-        sub={at?.name ? `fitted: ${at.name}` : "empty"}
-        list={shipsCandidates.list}
-        error={shipsCandidates.error}
-        count={targets.length}
-        coolantAsked={page.power?.coolantAsked ?? null}
-        tour={page.summary.quantum?.tour ?? null}
-        craft={craftable(page.slots, targets)
-          ? { blueprint: craftable(page.slots, targets)!.blueprint!, quality: at?.crafted?.quality ?? null, slots: at?.crafted?.slots ?? [] }
-          : null}
-        {channel}
-        plans={plansOn ? { plan: plansStore.craftOf(craftable(page.slots, targets)?.blueprint ?? "") } : null}
-        oncraft={(slots) => setCrafted(targets, slots)}
-        oncompare={(byStat) => {
-          // The fitted part's qualities per stat: every option is compared
-          // crafted at them, and the list follows (the old rows stay up).
-          shipsPicker.craft = byStat;
-          if (channel) void openPicker(channel, targets);
-        }}
-        onplan={(slots, parked) => {
-          const bp = craftable(page.slots, targets)?.blueprint;
-          return bp ? planCraft(null, bp, targets.length, slots, parked) : Promise.resolve(false);
-        }}
-        onpick={(item, craft) => pick(targets, item, craft ?? null)}
-        onclose={closePicker}
-      />
-    </div>
-  {/if}
   <!-- The ship in the middle over its power screen; the parts that
        fight on its left, the parts that run it on its right. The holo
        opens the ship's own stats over all of it. -->
@@ -313,7 +439,7 @@
           <ShipHolo
             {picture}
             name={shipName}
-            detail={[row?.career, row?.role].filter(Boolean).join(" · ")}
+            details={[...new Set([row?.career, row?.role].filter((x): x is string => !!x))]}
             live={holo}
             scene={shipsScene.of(shipsUi.ship)}
             open={details}
@@ -324,6 +450,9 @@
             onclick={() => (details = !details)}
           />
         </div>
+        <div class="tiles fades" inert={details}>
+          {#if ratings && fleet}<RatingTiles {ratings} was={ratingsWas} cls={fleet.classOf(page.ship)} count={fleet.count} small />{/if}
+        </div>
         <div class="fades" inert={details}>{@render power()}</div>
       </div>
       <div class="side right fades" inert={details}>{@render cards(RUN)}</div>
@@ -333,17 +462,48 @@
     {/if}
   </div>
 {:else}
-  <p class="hint">Reading the ship…</p>
+  <p class="hint">Loading…</p>
 {/if}
+</div>
+{/if}
+</div>
 
 <style>
-  /* One row: the open loadout, and the ship at its end. */
+  /* The ship, its loadout, and what that is compared with. */
   .open {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 8px 10px;
+    gap: 8px;
+  }
+  .against {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 6px;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
+  }
+  .frame {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* Everything under the bar scrolls as one. */
+  .body {
+    container-type: inline-size;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  /* Its place is kept while the ratings are worked out. */
+  .tiles {
+    min-height: 106px;
   }
   /* What the ship sheet lies over. */
   .stage {
@@ -353,15 +513,15 @@
   /* The holo card, at a fixed height so the power screen starts in view
    * under it. It keeps its place while the holo is expanded. */
   .holo-slot {
-    height: clamp(220px, 32vh, 380px);
+    height: clamp(240px, 36vh, 480px);
   }
   /* Build: the ship and its power screen in the middle, the parts around
    * it. The middle column is capped so the parts keep their room. */
   .around {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(400px, 520px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(560px, 620px) minmax(0, 1fr);
     grid-template-areas: "left core right";
-    gap: 16px;
+    gap: 14px;
     align-items: start;
   }
   /* The sheet can be shorter than the cards; they go, it doesn't stretch.
@@ -391,7 +551,7 @@
     grid-area: core;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     min-width: 0;
   }
   /* Too narrow for three columns: the ship and power side by side on
@@ -405,7 +565,15 @@
     }
     .core {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 380px;
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 46%);
+    }
+    .tiles {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    .core > :last-child {
+      grid-row: 1 / 3;
+      grid-column: 2;
     }
   }
   .hint {
@@ -415,23 +583,10 @@
   .error {
     color: var(--destructive-text);
   }
-  /* Over the window, not the page: wherever the card sits, the picker
-   * opens in view, its list scrolling inside it; a light veil keeps the
-   * cards readable behind it. */
+  /* Over the cards, under the bar: the ship and its loadout stay named. */
   .over {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 30;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 72px 24px 24px;
-    background: color-mix(in srgb, var(--bg-sunk) 35%, transparent);
-    animation: veil 140ms var(--easing);
-  }
-  @keyframes veil {
-    from {
-      background: transparent;
-    }
   }
 </style>

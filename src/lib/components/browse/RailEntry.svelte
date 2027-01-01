@@ -8,7 +8,7 @@
     hue,
     name,
     detail = "",
-    n,
+    n = undefined,
     on,
     onclick,
   }: {
@@ -17,7 +17,8 @@
     name: string;
     /** Beside the name: a size. */
     detail?: string;
-    n: number;
+    /** None for a choice that counts nothing. */
+    n?: number;
     on: boolean;
     onclick: () => void;
   } = $props();
@@ -25,10 +26,10 @@
   const Icon = $derived(icon as Component<{ size?: number }>);
 </script>
 
-<button type="button" class:on class:nil={!n} aria-pressed={on} style:--hue={hue} {onclick}>
+<button type="button" class:on class:nil={n === 0} aria-pressed={on} style:--hue={hue} {onclick}>
   <span class="icon"><Icon size={16} /></span>
   <span class="what"><span class="name" data-tip={name}>{name}</span>{#if detail}<small>{detail}</small>{/if}</span>
-  <small>{n.toLocaleString("en-US")}</small>
+  {#if n !== undefined}<small>{n.toLocaleString("en-US")}</small>{/if}
 </button>
 
 <style>

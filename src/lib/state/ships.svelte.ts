@@ -26,7 +26,11 @@ import {
   type ShipsHomeView,
   type SlotView,
   type CraftMarkView,
+  type FleetShipView,
+  type PartView,
 } from "$lib/bindings";
+import { fleetOf } from "$lib/modules/ships/model/fleet";
+import { rateParts } from "$lib/modules/ships/model/partRating";
 
 let _ships = $state.raw<ShipRowView[] | null>(null);
 let _shipsChannel: string | null = null;
@@ -53,6 +57,9 @@ export const shipsUi = $state({
   /** Per ship: the saved loadout the edits are a try-out against; null:
    *  stock. */
   basedOn: {} as Record<string, string | null>,
+  /** Per ship: the loadout its figures are compared with, when it is not
+   *  the one the edits are a try-out against; "stock", or a loadout's id. */
+  against: {} as Record<string, string>,
   /** A loadout asked for from another page (My Items' "Open in Ships"):
    *  the loadout bar opens it, asking first over unsaved changes. */
   wanted: null as { ship: string; id: string } | null,
@@ -80,16 +87,16 @@ export const shipsStore = {
   get pageError() {
     return _pageError;
   },
-  /** The open ship as it comes from the factory, under the same power
-   *  settings, for the changes the edits make; null while it has none. */
-  get stock() {
-    return _stock;
+  /** The open ship with the loadout it is compared with, under the same
+   *  power settings; null while the parts are the same. */
+  get beside() {
+    return _beside;
   },
 };
 
-let _stock = $state.raw<ShipPageView | null>(null);
-let _stockKey = "";
-let _stockSeq = 0;
+let _beside = $state.raw<ShipPageView | null>(null);
+let _besideKey = "";
+let _besideSeq = 0;
 
 let _home = $state.raw<ShipsHomeView | null>(null);
 
@@ -104,6 +111,116 @@ export const shipsHome = {
 export async function loadHome(channel: string): Promise<void> {
   const result = await commands.shipsHome(channel);
   if (result.status === "ok") _home = result.data;
+}
+
+let _figures = $state.raw<FleetShipView[] | null>(null);
+let _figuresChannel: string | null = null;
+let _figuresAsked: string | null = null;
+const _fleet = $derived(_figures && _ships ? fleetOf(_figures, _ships) : null);
+
+/** Every ship's figures with its stock loadout, rated in its class. */
+export const shipsFleet = {
+  get view() {
+    return _fleet;
+  },
+  /** The plain figures, the list's order. */
+  get figures() {
+    return _figures ?? [];
+  },
+};
+
+/** Work out every ship's figures (a second or two, Rust-side), once per
+ *  channel and build. */
+export async function loadFleet(channel: string, force = false): Promise<void> {
+  if (!force && (channel === _figuresChannel || channel === _figuresAsked)) return;
+  if (channel !== _figuresChannel) _figures = null;
+  _figuresAsked = channel;
+  const result = await commands.shipsFleet(channel);
+  if (_figuresAsked !== channel) return;
+  _figuresAsked = null;
+  if (result.status !== "ok") return;
+  _figures = result.data;
+  _figuresChannel = channel;
+}
+
+/** How many ships the Compare page has room for. */
+export const COMPARE_MOST = 4;
+/** The ships picked to compare, in the order they were picked. */
+export const shipsCompare = $state({
+  ships: [] as string[],
+  /** Per ship: the loadout it is compared with; stock unless one is picked. */
+  loadout: {} as Record<string, string>,
+  /** Loadouts of one ship beside each other: the ship and the ones left out. */
+  one: "",
+  without: {} as Record<string, string[]>,
+});
+/** As it stands on Build, saved or not. */
+export const DRAFT = "draft";
+
+let _compared = $state.raw<Record<string, { page: ShipPageView; scene: ShipScene | null }>>({});
+const _comparing = new Set<string>();
+const comparedEdits = (ship: string, id: string): EditView[] => (id === DRAFT ? (shipsUi.edits[ship] ?? []) : (baseOf(ship, id)?.edits ?? []));
+const comparedKey = (ship: string, id: string) => JSON.stringify([ship, comparedEdits(ship, id)]);
+/** A ship with one of its loadouts, its power as the game hands it out. */
+export const shipsCompared = { of: (ship: string, id: string) => _compared[comparedKey(ship, id)] ?? null };
+export async function loadCompared(channel: string, ship: string, id: string): Promise<void> {
+  const key = comparedKey(ship, id);
+  if (_compared[key] || _comparing.has(key)) return;
+  _comparing.add(key);
+  const loadout = { ship, edits: $state.snapshot(comparedEdits(ship, id)) };
+  const [page, scene] = await Promise.all([commands.shipsView(channel, loadout, { mode: "scm", off: [], levels: [] }), commands.shipsScene(channel, loadout)]);
+  _comparing.delete(key);
+  if (page.status === "ok") _compared = { ..._compared, [key]: { page: page.data, scene: scene.status === "ok" ? scene.data : null } };
+}
+/** The page is left: what it held goes ("Cooked data is evictable"). */
+export function dropCompared(): void {
+  _compared = {};
+}
+/** Add a ship to the comparison or take it out; with no room left the first
+ *  one goes. */
+export function toggleCompare(ship: string): void {
+  const now = shipsCompare.ships;
+  shipsCompare.ships = now.includes(ship) ? now.filter((s) => s !== ship) : [...now, ship].slice(-COMPARE_MOST);
+}
+
+let _parts = $state.raw<PartView[] | null>(null);
+let _partsChannel: string | null = null;
+let _partsAsked: string | null = null;
+const _partRatings = $derived(rateParts(_parts ?? []));
+
+/** Every rated part of the build as it is sold, and what rates one of them
+ *  among those of its type and size. */
+export const shipsParts = {
+  get list() {
+    return _parts ?? [];
+  },
+  get rate() {
+    return _partRatings;
+  },
+};
+export async function loadParts(channel: string, force = false): Promise<void> {
+  if (!force && (channel === _partsChannel || channel === _partsAsked)) return;
+  if (channel !== _partsChannel) _parts = null;
+  _partsAsked = channel;
+  const result = await commands.shipsParts(channel);
+  if (_partsAsked !== channel) return;
+  _partsAsked = null;
+  if (result.status !== "ok") return;
+  _parts = result.data;
+  _partsChannel = channel;
+}
+
+let _stockSlots = $state.raw<Record<string, SlotView[]>>({});
+/** What a ship comes with, as slots. */
+export const shipsStock = {
+  of(ship: string): SlotView[] | null {
+    return _stockSlots[ship] ?? null;
+  },
+};
+export async function loadStockSlots(channel: string, ship: string): Promise<void> {
+  if (_stockSlots[ship]) return;
+  const result = await commands.shipsStock(channel, ship);
+  if (result.status === "ok") _stockSlots = { ..._stockSlots, [ship]: result.data };
 }
 
 let _places = $state.raw<QtPlacesView | null>(null);
@@ -225,7 +342,8 @@ export function openShip(ship: string): void {
  *  the draft in it. */
 const _hydrated = new Set<string>();
 
-async function loadLoadouts(ship: string): Promise<void> {
+/** `ship`'s saved loadouts, and on the first open this session its draft. */
+export async function loadLoadouts(ship: string): Promise<void> {
   const result = await commands.shipsLoadouts(ship);
   if (result.status !== "ok") return;
   _saved = { ..._saved, [ship]: result.data.saved };
@@ -298,17 +416,21 @@ export async function loadOwned(channel: string, ship: string): Promise<void> {
   if (result.status === "ok") _owned = { ..._owned, [ship]: result.data };
 }
 
-/** Open `ship` on the saved loadout of your copy `urn` (My Items' "Open in
- *  Ships"). The draft the ship was left with and your copies are read
+/** Open `ship` on one of its loadouts: a saved one's id, one of a copy of
+ *  yours (`insured:<urn>`, `live:<urn>`) or "stock". The draft the ship was left with and your copies are read
  *  first, so the loadout bar, which does the opening, knows the copy and
  *  can ask before unsaved changes go. */
-export async function openCopy(channel: string, ship: string, urn: string): Promise<void> {
+export async function openOn(channel: string, ship: string, id: string): Promise<void> {
   shipsUi.ship = ship;
   closePicker();
   void commands.shipsOpened(ship);
   await Promise.all([loadLoadouts(ship), loadOwned(channel, ship)]);
-  if (shipsUi.ship === ship) shipsUi.wanted = { ship, id: `insured:${urn}` };
+  if (shipsUi.ship === ship) shipsUi.wanted = { ship, id };
 }
+
+/** Open `ship` on the saved loadout of your copy `urn` (My Items' "Open in
+ *  Ships"). */
+export const openCopy = (channel: string, ship: string, urn: string) => openOn(channel, ship, `insured:${urn}`);
 
 /** A loadout in the game as a draft's base: a copy's saved loadout
  *  (`insured:<urn>`) or what is fitted on it now (`live:<urn>`). The ids
@@ -318,9 +440,8 @@ export const inGame = (id: string | null | undefined) => !!id && (id.startsWith(
 
 /** What a draft of `ship` is measured against: the saved loadout it came
  *  from, or one in the game (no power settings: the game has none). */
-function baseOf(ship: string): { edits: EditView[]; off: string[]; levels: LevelView[] } | null {
-  const id = shipsUi.basedOn[ship];
-  if (!id) return null;
+function baseOf(ship: string, id = shipsUi.basedOn[ship]): { edits: EditView[]; off: string[]; levels: LevelView[] } | null {
+  if (!id || id === "stock") return null;
   if (inGame(id)) {
     const [kind, urn] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
     const o = shipsOwned.of(ship)?.ships.find((s) => s.urn === urn);
@@ -329,6 +450,17 @@ function baseOf(ship: string): { edits: EditView[]; off: string[]; levels: Level
   }
   return shipsLoadouts.of(ship).find((s) => s.id === id) ?? null;
 }
+
+/** The loadout `ship` is compared with: the one picked while it is still
+ *  there, else the one its draft is a try-out against, else stock. */
+export function againstOf(ship: string): string {
+  const id = shipsUi.against[ship];
+  if (id && (id === "stock" || baseOf(ship, id))) return id;
+  const based = shipsUi.basedOn[ship];
+  return based && baseOf(ship, based) ? based : "stock";
+}
+/** Its swaps on top of stock. */
+export const againstEdits = (ship: string): EditView[] => baseOf(ship, againstOf(ship))?.edits ?? [];
 
 /** How many ports and power settings `ship`'s draft changes against its
  *  base (a saved loadout, one in the game, or stock). */
@@ -416,6 +548,7 @@ export function closeShip(): void {
 export async function loadShips(channel: string): Promise<void> {
   if (channel !== _shipsChannel) {
     _ships = null;
+    _stockSlots = {};
     _page = null;
     _pageKey = "";
     _shipsChannel = channel;
@@ -437,7 +570,7 @@ export async function loadPage(channel: string): Promise<void> {
   if (!ship) return;
   const loadout = { ship, edits: shipsUi.edits[ship] ?? [] };
   const power = { mode: shipsUi.mode, off: shipsUi.off[ship] ?? [], levels: shipsUi.levels[ship] ?? [] };
-  void loadStock(channel, ship, loadout.edits.length > 0, power);
+  void loadBeside(channel, ship, power);
   const key = JSON.stringify([channel, loadout, power]);
   if (key === _pageKey && _page) return;
   const seq = ++_pageSeq;
@@ -477,28 +610,24 @@ export async function loadScene(channel: string): Promise<void> {
   else console.warn("no ship holo:", result.error.message);
 }
 
-/** The stock page beside the edited one (spviewer's "+2,938 DPS"): only
- *  while there are edits, newest request wins. */
-async function loadStock(
-  channel: string,
-  ship: string,
-  edited: boolean,
-  power: { mode: ModeView; off: string[]; levels: LevelView[] },
-): Promise<void> {
-  const seq = ++_stockSeq;
-  if (!edited) {
-    _stock = null;
-    _stockKey = "";
+/** The page of the loadout compared with (spviewer's "+2,938 DPS"): only
+ *  while the parts differ, newest request wins. */
+async function loadBeside(channel: string, ship: string, power: { mode: ModeView; off: string[]; levels: LevelView[] }): Promise<void> {
+  const seq = ++_besideSeq;
+  const loadout = { ship, edits: $state.snapshot(againstEdits(ship)) };
+  const [a, b] = [finalSwaps(loadout.edits), finalSwaps(shipsUi.edits[ship] ?? [])];
+  if (a.size === b.size && [...a].every(([k, v]) => b.get(k) === v)) {
+    _beside = null;
+    _besideKey = "";
     return;
   }
-  const loadout = { ship, edits: [] };
   const key = JSON.stringify([channel, loadout, power]);
-  if (key === _stockKey && _stock) return;
+  if (key === _besideKey && _beside) return;
   const result = await commands.shipsView(channel, loadout, power);
-  if (seq !== _stockSeq) return;
+  if (seq !== _besideSeq) return;
   if (result.status === "ok") {
-    _stock = result.data;
-    _stockKey = key;
+    _beside = result.data;
+    _besideKey = key;
   }
 }
 
@@ -577,6 +706,16 @@ export function pick(targets: string[][], item: string | null, craft: CraftMarkV
   if (!craft) closePicker();
 }
 
+/** Put ports back to what the loadout compared with has there. */
+export function putBack(paths: string[][]): void {
+  const ship = shipsUi.ship;
+  const own = new Map(againstEdits(ship).map((e) => [e.path.join("/"), e]));
+  const inside = (e: EditView) => paths.some((p) => e.path.length >= p.length && p.every((x, i) => e.path[i] === x));
+  const kept = (shipsUi.edits[ship] ?? []).filter((e) => !inside(e));
+  shipsUi.edits[ship] = [...kept, ...[...own.values()].filter(inside)];
+  persist(ship);
+}
+
 /** The slot at `path` on the open page, or null. */
 function slotAt(slots: SlotView[], path: string[]): SlotView | null {
   const k = path.join("/");
@@ -653,7 +792,11 @@ export async function listenForShipChanges(channel: () => string | null): Promis
     const c = channel();
     if (c) {
       _pageKey = "";
+      _stockSlots = {};
+      _compared = {};
       void loadShips(c);
+      void loadFleet(c, true);
+      void loadParts(c, true);
       void loadPage(c);
       void loadImages(c);
       void loadPlaces(c, true);

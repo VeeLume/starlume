@@ -26,6 +26,7 @@ export const shipsModule: ModuleDescriptor = {
       pages: [
         { path: "/ships", label: "All ships" },
         { path: "/ships/build", label: "Build" },
+        { path: "/ships/compare", label: "Compare" },
       ],
     },
   ],

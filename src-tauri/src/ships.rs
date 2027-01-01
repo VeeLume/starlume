@@ -1786,6 +1786,157 @@ pub(crate) fn ship_rows(cooked: &Arc<svc_data::CookedData>) -> Arc<Vec<ShipRow>>
     rows
 }
 
+// ── Every ship's figures ────────────────────────────────────────────────────
+
+/// Guns of one kind on a ship.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetGunView {
+    pub item: String,
+    pub name: String,
+    pub size: i32,
+    pub count: u32,
+    /// In a turret: not the pilot's.
+    pub turret: bool,
+    /// One shot's damage.
+    pub shot: TypedView,
+    /// All of them together, damage per second: firing, over a long fight,
+    /// and over the first 30 seconds of one.
+    pub burst: f32,
+    pub sustained: f32,
+    pub window: f32,
+}
+
+/// One ship's figures with its stock loadout, in SCM.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetShipView {
+    pub guid: String,
+    pub guns: Vec<FleetGunView>,
+    pub missiles: u32,
+    /// The largest shield generator its ports take; null without one.
+    pub shield_size: Option<i32>,
+    pub shield_health: f32,
+    pub shield_regen: f32,
+    /// The share of a hit the shields cancel, and the share of the rest a
+    /// full face takes.
+    pub shield_resistance: Option<TypedView>,
+    pub shield_absorption: Option<TypedView>,
+    pub armor_health: f32,
+    /// A hit at or below it does nothing while the armour is whole.
+    pub deflection: Option<TypedView>,
+    /// Damage the hull, and the armour itself, take per point.
+    pub hull_damage: Option<TypedView>,
+    pub durability: Option<TypedView>,
+    /// Every part's HP together, and what must go to destroy the ship.
+    pub hull_health: f32,
+    pub vital_health: f32,
+    /// m/s: in combat, with boost, and the most it does.
+    pub scm_speed: Option<f32>,
+    pub boost_speed: Option<f32>,
+    pub nav_speed: Option<f32>,
+    /// Seconds for a jump of 32 Gm, and how far a full quantum tank goes.
+    pub quantum32gm: Option<f64>,
+    pub quantum_range: Option<f64>,
+    /// Width, length, height, m.
+    pub dimensions: Option<(f32, f32, f32)>,
+    pub em: f64,
+    pub ir: f64,
+}
+
+impl From<mod_ships::FleetShip> for FleetShipView {
+    fn from(f: mod_ships::FleetShip) -> Self {
+        Self {
+            guid: f.guid,
+            guns: f
+                .guns
+                .into_iter()
+                .map(|g| FleetGunView {
+                    item: g.item,
+                    name: g.name,
+                    size: g.size,
+                    count: g.count,
+                    turret: g.turret,
+                    shot: g.shot.into(),
+                    burst: g.burst,
+                    sustained: g.sustained,
+                    window: g.window,
+                })
+                .collect(),
+            missiles: f.missiles,
+            shield_size: f.shield_size,
+            shield_health: f.shield_health,
+            shield_regen: f.shield_regen,
+            shield_resistance: f.shield_resistance.map(Into::into),
+            shield_absorption: f.shield_absorption.map(Into::into),
+            armor_health: f.armor_health,
+            deflection: f.deflection.map(Into::into),
+            hull_damage: f.hull_damage.map(Into::into),
+            durability: f.durability.map(Into::into),
+            hull_health: f.hull_health,
+            vital_health: f.vital_health,
+            scm_speed: f.scm_speed,
+            boost_speed: f.boost_speed,
+            nav_speed: f.nav_speed,
+            quantum32gm: f.jump_32gm,
+            quantum_range: f.quantum_range,
+            dimensions: f.dimensions.map(|d| (d[0], d[1], d[2])),
+            em: f.em,
+            ir: f.ir,
+        }
+    }
+}
+
+/// Every ship's figures with its stock loadout: what ships are rated and
+/// compared by. The page keeps the answer until the game data changes, so
+/// nothing of it is held here.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ships_fleet(
+    app: AppHandle,
+    channel: String,
+) -> Result<Vec<FleetShipView>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        mod_ships::fleet(&cooked)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+/// A part as it is sold: what parts of its type and size are rated against.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PartView {
+    pub item: String,
+    pub item_type: String,
+    pub size: i32,
+    pub stats: Vec<StatView>,
+}
+
+/// Every gun, shield, power plant, cooler, quantum drive and radar of the
+/// build. The page keeps the answer until the game data changes.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ships_parts(
+    app: AppHandle,
+    channel: String,
+) -> Result<Vec<PartView>, AppError> {
+    let cooked = cooked_for(&app, &channel).await?;
+    Ok(mod_ships::parts(&cooked)
+        .into_iter()
+        .map(|p| PartView {
+            item: p.item,
+            item_type: p.item_type,
+            size: p.size,
+            stats: p.stats.into_iter().map(Into::into).collect(),
+        })
+        .collect())
+}
+
 // ── Home and module state ───────────────────────────────────────────────────
 
 /// Serializes state read-modify-writes across commands.

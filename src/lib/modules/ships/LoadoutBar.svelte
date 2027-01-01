@@ -206,7 +206,7 @@
       aria-label="Loadout: {based?.name ?? 'Stock'}"
       onclick={() => (open ? close() : (open = true))}
     >
-      <span class="cur">{based?.name ?? "Stock"}</span>
+      <small>Loadout</small><span class="cur">{based?.name ?? "Stock"}</span>
       {#if changes > 0}<Pill label="{changes} unsaved" />{/if}
       <ChevronDown size={15} />
     </button>
@@ -318,11 +318,10 @@
 <style>
   .lo {
     display: flex;
-    justify-content: center;
   }
   .menu {
     position: relative;
-    width: 300px;
+    width: 270px;
   }
   /* Fixed width with the name giving way: the unsaved count appears
    * without moving anything on the row. */
@@ -335,15 +334,18 @@
     width: 100%;
     height: var(--control);
     padding: 0 12px;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--bg-raised);
+    background: var(--secondary);
+    font-size: 0.875rem;
     color: var(--text-dim);
     cursor: pointer;
   }
+  .trigger > small {
+    font-size: 0.75rem;
+  }
   .trigger:hover,
   .trigger.on {
-    border-color: var(--accent-border);
+    background: color-mix(in oklab, var(--foreground) 14%, var(--background));
   }
   .trigger:focus-visible {
     outline: 2px solid var(--primary);
@@ -364,8 +366,8 @@
     top: calc(100% + 6px);
     /* A little wider than the button: a copy's heading and the reason
      * beside a Fitted now line need the room. */
-    left: -20px;
-    right: -20px;
+    left: 0;
+    width: 340px;
     display: flex;
     flex-direction: column;
     gap: 8px;

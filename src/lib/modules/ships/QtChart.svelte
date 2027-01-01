@@ -1,89 +1,85 @@
 <script lang="ts">
-  // Quantum travel time against distance, from the drive's own travel
-  // model (sc-vehicles: the game's spool and acceleration envelope), up to
-  // 60 Gm; shaded where a jump is too short to reach cruise speed. Hover
-  // anywhere for the time and fuel at that distance. `compare` draws a
-  // second drive dashed (a picker's hovered option).
+  // Quantum travel time against distance, from the drive's own travel model
+  // (sc-vehicles: the game's spool and acceleration envelope), up to 60 Gm.
+  // The figures are those of the marked distance: 32 Gm, or the one under the
+  // pointer.
   import type { QuantumView } from "$lib/bindings";
 
-  let { drive, compare = null }: { drive: QuantumView; compare?: QuantumView | null } = $props();
+  let { drive }: { drive: QuantumView } = $props();
 
-  const W = 720;
-  const H = 230;
-  const X = (gm: number) => 50 + (gm / 60) * 650;
-  const top = $derived(Math.max(...drive.times.map(([, s]) => s), ...(compare?.times.map(([, s]) => s) ?? [0])));
-  const yMax = $derived(Math.ceil(top / 60) * 60);
-  const Y = (s: number) => 200 - (s / yMax) * 186;
-  const line = (q: QuantumView) => q.times.map(([gm, s]) => `${X(gm).toFixed(1)},${Y(s).toFixed(1)}`).join(" ");
-  /** Where the drive reaches cruise speed: the first distance after which
-   *  time grows linearly. */
-  const cruise = $derived.by(() => {
-    const t = drive.times;
-    const step = (i: number) => t[i + 1][1] - t[i][1];
-    const last = step(t.length - 2);
-    const i = t.findIndex((_, i) => i < t.length - 1 && Math.abs(step(i) - last) < 0.05);
-    return i < 0 ? 0 : t[i][0];
-  });
-  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-  const ticks = $derived(Array.from({ length: Math.floor(yMax / 60) }, (_, i) => (i + 1) * 60));
+  const MOST = 60;
+  const USUAL = 32;
+  // Drawn at the size it has, so the writing is never scaled.
+  let W = $state(400);
+  const H = 176;
+  const LEFT = 34;
+  const TOP = 8;
+  const BASE = H - 22;
+  const X = (gm: number) => LEFT + (gm / MOST) * (W - LEFT - 8);
+  const last = $derived(Math.max(...drive.times.map(([, s]) => s)));
+  const every = $derived([30, 60, 120, 300, 600].find((s) => last / s <= 4) ?? 1200);
+  const yMax = $derived(Math.ceil(last / every) * every);
+  const Y = (s: number) => BASE - (s / yMax) * (BASE - TOP);
+  const line = $derived(drive.times.map(([gm, s]) => `${X(gm).toFixed(1)},${Y(s).toFixed(1)}`).join(" "));
+  const mmss = (s: number) => {
+    const t = Math.round(s);
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  };
+  const ticks = $derived(Array.from({ length: Math.round(yMax / every) }, (_, i) => (i + 1) * every));
 
-  let at = $state<number | null>(null);
-  const hit = $derived(at === null ? null : drive.times[Math.min(drive.times.length - 1, Math.round(at * 2))]);
+  let over = $state<number | null>(null);
+  const at = $derived(drive.times[Math.min(drive.times.length - 1, Math.round((over ?? USUAL) * 2))]);
 
   function move(e: MouseEvent) {
-    const box = (e.currentTarget as SVGElement).getBoundingClientRect();
-    const x = ((e.clientX - box.left) / box.width) * W;
-    at = x < 50 || x > 700 ? null : ((x - 50) / 650) * 60;
+    const x = e.clientX - (e.currentTarget as SVGElement).getBoundingClientRect().left;
+    over = Math.min(MOST, Math.max(0, ((x - LEFT) / (W - LEFT - 8)) * MOST));
   }
 </script>
 
-<div class="qt">
-  <svg viewBox="0 0 {W} {H}" role="img" aria-label="Quantum travel time against distance" onmousemove={move} onmouseleave={() => (at = null)}>
-    <rect class="sh" x="50" y="14" width={X(cruise) - 50} height="186"></rect>
-    <line class="ax" x1="50" y1="200" x2="700" y2="200"></line>
-    <line class="ax" x1="50" y1="14" x2="50" y2="200"></line>
+<div class="qt" bind:clientWidth={W}>
+  <svg width={W} height={H} role="img" aria-label="Quantum travel time against distance" onmousemove={move} onmouseleave={() => (over = null)}>
     {#each ticks as s (s)}
-      <line class="grid" x1="50" y1={Y(s)} x2="700" y2={Y(s)}></line>
-      <text x="44" y={Y(s) + 3} text-anchor="end">{mmss(s)}</text>
+      <line class="grid" x1={LEFT} y1={Y(s)} x2={W - 8} y2={Y(s)}></line>
+      <text x={LEFT - 6} y={Y(s) + 4} text-anchor="end">{mmss(s)}</text>
     {/each}
-    {#each [0, 10, 20, 30, 40, 50, 60] as gm (gm)}
-      <text x={X(gm)} y="218" text-anchor="middle">{gm}{gm === 60 ? " Gm" : ""}</text>
+    <line class="ax" x1={LEFT} y1={BASE} x2={W - 8} y2={BASE}></line>
+    {#each [0, 20, 40, 60] as gm (gm)}
+      <text x={X(gm)} y={H - 5} text-anchor={gm === MOST ? "end" : "middle"}>{gm}{gm === MOST ? " Gm" : ""}</text>
     {/each}
-    {#if compare}<polyline class="cmp" points={line(compare)}></polyline>{/if}
-    <polyline class="ln" points={line(drive)}></polyline>
-    {#if hit}
-      <line class="cross" x1={X(hit[0])} y1="14" x2={X(hit[0])} y2="200"></line>
-      <circle class="pt" cx={X(hit[0])} cy={Y(hit[1])} r="5"></circle>
-    {/if}
+    <polygon class="under" points="{X(0)},{BASE} {line} {X(MOST)},{BASE}"></polygon>
+    <polyline class="ln" points={line}></polyline>
+    <line class="cross" x1={X(at[0])} y1={Y(at[1])} x2={X(at[0])} y2={BASE}></line>
+    <circle class="pt" cx={X(at[0])} cy={Y(at[1])} r="4.5"></circle>
   </svg>
-  <p class="read">
-    {#if hit}
-      {hit[0]} Gm in {mmss(hit[1])}, burning {(hit[0] * drive.fuelPerGm).toFixed(2)} SCU{hit[0] < cruise ? ", short of cruise speed" : ""}
-    {:else}
-      Shaded: jumps too short to reach cruise speed ({cruise} Gm). Hover for any distance.
-    {/if}
-  </p>
 </div>
+<dl>
+  <div><dd>{at[0]}</dd><dt>Gm</dt></div>
+  <div><dd>{mmss(at[1])}</dd><dt>minutes</dt></div>
+  <div><dd>{(at[0] * drive.fuelPerGm).toFixed(2)}</dd><dt>SCU fuel</dt></div>
+  <div><dd>{drive.rangeGm ? Math.round(drive.rangeGm).toLocaleString("en-US") : "–"}</dd><dt>Gm range</dt></div>
+</dl>
 
 <style>
+  .qt {
+    min-width: 0;
+    overflow: hidden;
+  }
   svg {
     display: block;
-    width: 100%;
-    height: auto;
   }
   text {
-    font: 10px var(--font-mono);
-    fill: var(--text-faint);
+    font-size: 0.75rem;
+    fill: var(--text-dim);
   }
-  .sh {
-    fill: color-mix(in srgb, var(--text-faint) 10%, transparent);
-  }
-  .ax {
-    stroke: var(--border);
+  .ax,
+  .grid {
+    stroke: color-mix(in oklab, var(--foreground) 16%, transparent);
   }
   .grid {
-    stroke: var(--border);
     stroke-dasharray: 2 4;
+  }
+  .under {
+    fill: color-mix(in oklab, var(--primary) 14%, transparent);
   }
   .ln {
     fill: none;
@@ -91,25 +87,28 @@
     stroke-width: 2;
     stroke-linejoin: round;
   }
-  .cmp {
-    fill: none;
-    stroke: var(--hue-apricot);
-    stroke-width: 2;
-    stroke-dasharray: 5 4;
-  }
   .cross {
-    stroke: var(--text-dim);
+    stroke: color-mix(in oklab, var(--foreground) 55%, transparent);
     stroke-dasharray: 3 3;
   }
   .pt {
-    fill: var(--primary);
-    stroke: var(--bg-raised);
-    stroke-width: 2;
+    fill: var(--foreground);
   }
-  .read {
-    margin: 4px 0 0;
-    min-height: 18px;
-    font: 0.8rem var(--font-mono);
+  dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 8px 0 0;
+  }
+  dd {
+    margin: 0;
+    font-size: 1.1875rem;
+    line-height: 1.25;
+    font-weight: var(--weight-semibold);
+    color: var(--text-strong);
+  }
+  dt {
+    font-size: 0.75rem;
     color: var(--text-dim);
   }
 </style>
