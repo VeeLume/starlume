@@ -9,12 +9,13 @@
   // blueprints you own and your plans are laid over it while their modules are
   // on. Links from outside: `?sel=` names an item by its GUID, `?q=` a search.
   import { onMount, untrack, type Snippet } from "svelte";
-  import { PackageSearch, X } from "lucide-svelte";
-  import type { UnlistenFn } from "@tauri-apps/api/event";
+  import { PackageSearch } from "lucide-svelte";
   import { Placeholder, Surface, createBrowseState, createExpansion, createScroller, sampleRows, type GroupHeader, type Status } from "@veelume/ui";
   import BarLead from "$lib/components/BarLead.svelte";
   import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
   import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import Chip from "$lib/components/browse/Chip.svelte";
+  import GroupHead from "$lib/components/browse/GroupHead.svelte";
   import ListHead from "$lib/components/browse/ListHead.svelte";
   import PartBar from "$lib/components/browse/PartBar.svelte";
   import CatalogRail, { type Tab } from "$lib/components/catalog/CatalogRail.svelte";
@@ -45,10 +46,10 @@
   import { SOURCE_LOOK, lookOf } from "$lib/catalog/look";
   import { UNKNOWN, fmtN, hasSource, plural, shelve, wordsOf } from "$lib/catalog/model";
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
-  import { craftingStore, loadMarks } from "$lib/state/crafting.svelte";
-  import { dataStore, ensureChannel } from "$lib/state/data.svelte";
+  import { craftingStore } from "$lib/state/crafting.svelte";
+  import { dataStore } from "$lib/state/data.svelte";
   import { itemCatalog, loadItemDetail } from "$lib/state/itemCatalog.svelte";
-  import { itemsStore, listenForItemsChanges, loadFinder } from "$lib/state/items.svelte";
+  import { itemsStore } from "$lib/state/items.svelte";
   import { loadPlans, plansStore } from "$lib/state/plans.svelte";
   import { settingsStore } from "$lib/state/settings.svelte";
 
@@ -73,35 +74,12 @@
   const myItems = $derived(on("items"));
   const plans = $derived(on("plans"));
 
-  $effect(() => {
-    if (channel && myItems && !itemsStore.finder) void loadFinder(channel);
-  });
   onMount(() => {
-    let gone = false;
-    let unlisten: UnlistenFn | undefined;
     if (plans) void loadPlans();
-    void (async () => {
-      await Promise.all([ensureChannel(), loadMarks()]);
-      if (myItems) unlisten = await listenForItemsChanges(() => dataStore.channel);
-      if (gone) unlisten?.();
-    })();
-    return () => {
-      gone = true;
-      unlisten?.();
-    };
   });
 
   // ── What is yours ─────────────────────────────────────────────────────────
-  /** What you hold, by item GUID; a replaced ship's old parts are gone. */
-  const holdings = $derived.by(() => {
-    const out = new Map<string, number>();
-    if (!myItems) return out;
-    for (const i of itemsStore.finder?.items ?? []) {
-      if (i.ownership !== "bricked") out.set(i.kind.guid, (out.get(i.kind.guid) ?? 0) + i.stack);
-    }
-    return out;
-  });
-  const heldOf = (guids: string[]) => guids.reduce((n, g) => n + (holdings.get(g) ?? 0), 0);
+  const heldOf = (guids: string[]) => (myItems ? guids.reduce((n, g) => n + (itemsStore.held.get(g) ?? 0), 0) : 0);
   const heldIn = (members: Member[]) => members.reduce((n, m) => n + heldOf(m.item.guids), 0);
   const showHeld = $derived(myItems && !!itemsStore.finder);
   const inPlans = (e: Entry) => e.members.some((m) => plansStore.itemOf(m.item.guids));
@@ -310,10 +288,7 @@
 
 {#snippet chip()}
   {#if place}
-    {@const { icon: Icon, hue } = SOURCE_LOOK[place.source]}
-    <button type="button" class="place" style:--hue={hue} aria-label="Leave {placeName(place.name)}" data-tip={placeText(place).join(", ")} onclick={() => show({ from: "", place: "" })}>
-      <Icon size={15} />{placeName(place.name)}<X size={13} />
-    </button>
+    <Chip {...SOURCE_LOOK[place.source]} name={placeName(place.name)} tip={placeText(place).join(", ")} onclick={() => show({ from: "", place: "" })} />
   {/if}
 {/snippet}
 
@@ -337,7 +312,7 @@
 {/snippet}
 
 {#snippet section(h: GroupHeader<Line>)}
-  <div class="section"><b>{h.label}</b><span>{fmtN(h.rows.filter((r) => !r.sub).length)}</span></div>
+  <GroupHead label={h.label} count={h.rows.filter((r) => !r.sub).length} />
 {/snippet}
 
 {#snippet none()}{/snippet}
@@ -384,46 +359,9 @@
   .error {
     margin: 0;
   }
-  .place {
-    all: unset;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 10px;
-    border-radius: 7px;
-    background: color-mix(in oklab, var(--hue) 24%, var(--background));
-    font-size: 0.875rem;
-    font-weight: var(--weight-semibold);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .place:hover {
-    background: color-mix(in oklab, var(--hue) 34%, var(--background));
-  }
-  .place > :global(svg:first-child) {
-    color: color-mix(in oklab, var(--hue) 75%, var(--foreground));
-  }
-  .place:focus-visible,
   .link:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
-  }
-  .section {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 14px 0 6px;
-    font-size: 0.875rem;
-    font-variant-numeric: tabular-nums;
-  }
-  .section b {
-    font-weight: var(--weight-semibold);
-    color: var(--text-strong);
-  }
-  .section span {
-    font-size: 0.75rem;
-    color: var(--text-dim);
   }
   .link {
     all: unset;
