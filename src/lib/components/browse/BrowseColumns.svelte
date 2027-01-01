@@ -91,7 +91,7 @@
     grid-template-columns: minmax(0, 1fr) var(--pane);
   }
   .cols.wide {
-    grid-template-columns: 256px minmax(0, 1fr) var(--pane);
+    grid-template-columns: var(--browse-rail-width, 256px) minmax(0, 1fr) var(--pane);
   }
   aside {
     min-height: 0;

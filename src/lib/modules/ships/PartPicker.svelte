@@ -1,28 +1,34 @@
 <script lang="ts">
-  // The part picker, laid over the cards (the mining picker's pattern; the
-  // erkul / spviewer dialogs as references): every part that fits the port,
-  // its own figures in sortable columns (the best of each column marked),
-  // and what the ship looks like with it fitted — the impact column follows
-  // the part's kind (free pips for a plant, cooling for a cooler, shield HP
-  // for a shield, the 32 Gm jump for a quantum drive). The columns are the
-  // figures parts are chosen by, per type (./figures, shared with the part
-  // lines). Search filters; Esc, a click outside or Cancel closes; a row
-  // fits the part. A fitted part a blueprint makes can be tried as crafted
-  // at a minimum quality per stat its recipe moves (./CraftBar): the page
-  // and this list then read it crafted, and Plans takes it from here.
-  import { X } from "lucide-svelte";
-  import { Button, Segmented } from "@veelume/ui";
-  import type { CandidateView, CraftMarkView, OfferView, Plan, TourView } from "$lib/bindings";
+  // The part picker, laid over the page: every part that fits the port with its
+  // two ratings, the figures it is chosen by, what it does to the ship and where
+  // to get it. Left what tells the options apart; right the picked one next to
+  // the part in the slot (./PartPane), where it is fitted. A double click or
+  // Enter in the search fits too; Escape closes. A fitted part a blueprint makes
+  // can be tried as crafted at a minimum quality per stat its recipe moves
+  // (./CraftBar): the page and this list then read it crafted, and Plans takes
+  // it from here.
+  import { ArrowDownWideNarrow, ArrowUpNarrowWide, Coins, Hammer, LayoutList, PackageCheck, Store, X } from "lucide-svelte";
+  import { Button, SearchField, Select } from "@veelume/ui";
+  import type { CandidateView, CraftMarkView, Plan, StatView, TourView } from "$lib/bindings";
+  import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import RailEntry from "$lib/components/browse/RailEntry.svelte";
   import CraftBar from "./CraftBar.svelte";
-  import { damageType, figuresFor, SIGNALS } from "./figures";
-  import UexLink from "./UexLink.svelte";
+  import PartPane from "./PartPane.svelte";
+  import type { RatePart } from "./model/partRating";
+  import { ratingHeads } from "./model/partRating";
+  import { asked, bare, facetsOf, figuresOf, firstOrder, held, inList, ordersOf, shipFigures, sorted, sourceOf, under, whatIs } from "./model/offer";
 
   let {
     title,
-    sub,
+    slots,
+    hue,
+    icon,
     list,
     error,
     count,
+    rate,
+    hurts = null,
+    blueprints = null,
     coolantAsked = null,
     tour = null,
     craft = null,
@@ -35,16 +41,22 @@
     onclose,
   }: {
     title: string;
-    sub: string;
+    /** What the port takes: "4 slots of size 3". */
+    slots: string;
+    hue: string;
+    icon: unknown;
     list: CandidateView[] | null;
     error: string;
     /** How many ports the pick goes to. */
     count: number;
-    /** The coolant the ship asks for now, /s: what a cooler has to carry
-     *  on its own. */
+    rate: RatePart;
+    /** How many ships a gun's shot can damage, of how many. */
+    hurts?: { of: number; by: (stats: StatView[]) => number } | null;
+    /** The blueprints you have, by what they make (`Type Name`). */
+    blueprints?: ReadonlySet<string> | null;
+    /** The coolant the ship asks for now, /s. */
     coolantAsked?: number | null;
-    /** The ship's moon tour (which planet, how many hops): names the
-     *  quantum drive's tour column. */
+    /** The ship's moon tour (which planet, how many hops). */
     tour?: TourView | null;
     /** The fitted part, when a blueprint makes it: its blueprint and its
      *  crafted mark (`quality` null while it is as sold; `slots` a quality
@@ -61,667 +73,388 @@
     oncompare?: (byStat: Record<string, number[]> | null) => void;
     /** Plan it crafted at these minimums: a plan, or `parked` a bookmark. */
     onplan?: (slots: number[], parked: boolean) => Promise<boolean>;
-    /** Fit `item` (null: leave the port empty); `craft` fits it crafted
-     *  at the mark its row was compared at. */
-    onpick: (item: string | null, craft?: CraftMarkView | null) => void;
+    /** Fit `item` (null: leave the port empty), crafted at the mark its row was
+     *  compared at; `one`: only in the first of the ports. */
+    onpick: (item: string | null, craft: CraftMarkView | null, one: boolean) => void;
     onclose: () => void;
   } = $props();
 
-  let q = $state("");
-  let sort = $state<{ key: string; dir: number } | null>(null);
-  let el = $state<HTMLElement>();
+  const all = $derived(list ?? []);
+  const kind = $derived(all[0]?.itemType ?? "");
+  const figures = $derived(figuresOf(all));
+  const columns = $derived(inList(kind, figures));
+  const ships = $derived(shipFigures(kind, { tour, coolantAsked }).filter((f) => all.some((c) => f.get(c) !== null)));
+  /** The ship's figure the list shows the change of: never the signatures. */
+  const impact = $derived(ships.find((f) => f.key !== "em" && f.key !== "ir") ?? null);
+  const heads = $derived(ratingHeads(kind));
+  const fitted = $derived(all.find((c) => c.fitted) ?? null);
 
-  const query = $derived(q.trim().toLowerCase());
-  const kind = $derived(list?.[0]?.itemType ?? "");
-  /** The type's figures that at least one option has. */
-  const columns = $derived(figuresFor(kind).filter((f) => (list ?? []).some((c) => f.get(c.stats) !== null)));
-  const impact = $derived.by(() => {
-    switch (kind) {
-      case "PowerPlant":
-        // Power-on hands out every pip, so free pips stay 0: the supply
-        // is what a plant changes.
-        return { label: "Ship supply", get: (c: CandidateView) => c.impact.supply, fmt: (v: number) => `${v} pips`, better: 1 };
-      case "Cooler":
-        return { label: "Cooling", get: (c: CandidateView) => c.impact.cooling, fmt: (v: number) => `${Math.round(v * 100)} %`, better: -1 };
-      case "Shield":
-        return { label: "Ship shield", get: (c: CandidateView) => c.impact.shieldHealth, fmt: (v: number) => v.toLocaleString("en-US"), better: 1 };
-      case "WeaponGun":
-        // The weapons panel's figure: every gun's sustained DPS together,
-        // under the power the pool gives them with this gun fitted.
-        return {
-          label: "Ship DPS",
-          get: (c: CandidateView) => c.impact.gunDps,
-          fmt: (v: number) => Math.round(v).toLocaleString("en-US"),
-          better: 1,
-        };
-      case "QuantumDrive":
-        return {
-          label: "32 Gm jump",
-          get: (c: CandidateView) => c.impact.quantum32Gm,
-          fmt: (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`,
-          better: -1,
-        };
-      default:
-        return null;
-    }
-  });
-  /** More of the ship with the part fitted: a quantum drive's moon tour
-   *  (short hops, each waiting out the last one's cooldown) and long jump
-   *  (spool-up and acceleration make speed a poor guide to either), and
-   *  how far the ship's fuel takes it. */
-  const mmss = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
-  const stat = (c: CandidateView, k: string) => c.stats.find((s) => s.key === k)?.value ?? null;
-  type Extra = {
-    key: string;
-    label: string;
-    hint?: string;
-    get: (c: CandidateView) => number | null | undefined;
-    fmt: (v: number) => string;
-    better: number;
-    /** A cell's tooltip. */
-    title?: (c: CandidateView) => string | undefined;
-  };
-  /** Where to buy it (UEX's community prices): the cheapest shop, every
-   *  shop on hover with how old its report is. A column only when some
-   *  option has a known shop. */
-  const ago = (t: number) => {
-    const d = (Date.now() / 1000 - t) / 86400;
-    return d < 1 ? "today" : d < 2 ? "yesterday" : `${Math.floor(d)} d ago`;
-  };
-  const aUEC = (v: number) =>
-    v >= 1e6 ? `${(v / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })}M` : v >= 1e4 ? `${Math.round(v / 1000)}k` : Math.round(v).toLocaleString("en-US");
-  const BUY: Extra = {
-    key: "_buy",
-    label: "Buy aUEC",
-    hint: "The cheapest shop, from UEX's player-reported prices; hover a price for every shop",
-    get: (c) => c.shops[0]?.price ?? null,
-    fmt: aUEC,
-    better: -1,
-    title: (c) => (c.shops.length ? shopsText(c.shops) : undefined),
-  };
-  /** The shops as a tooltip: per price (cheapest first), per system, the
-   *  places by their short name; how old the reports are, once. Most parts
-   *  cost the same everywhere, so this stays a few lines. */
-  function shopsText(shops: OfferView[]): string {
-    const byPrice = new Map<number, OfferView[]>();
-    for (const s of shops) byPrice.set(Math.round(s.price), [...(byPrice.get(Math.round(s.price)) ?? []), s]);
-    const lines: string[] = [];
-    for (const [price, at] of byPrice) {
-      lines.push(`${price.toLocaleString("en-US")} aUEC, ${at.length} shop${at.length === 1 ? "" : "s"}`);
-      const bySystem = new Map<string, string[]>();
-      for (const s of at) {
-        const parts = s.place ? s.place.split(" · ") : [];
-        const system = parts.length > 1 ? parts[parts.length - 1] : "Elsewhere";
-        bySystem.set(system, [...(bySystem.get(system) ?? []), parts[0] ?? s.terminal]);
-      }
-      for (const [system, sites] of bySystem) lines.push(`  ${system}: ${[...new Set(sites)].join(", ")}`);
-    }
-    const ages = shops.map((s) => s.updated);
-    const newest = ago(Math.max(...ages));
-    const oldest = ago(Math.min(...ages));
-    lines.push(`Reported ${newest === oldest ? newest : `${newest} to ${oldest}`}`);
-    return lines.join("\n");
-  }
-  /** What players ask for it on UEX's marketplace: the plain item's
-   *  average (not a crafted quality tier's: those are single listings, a
-   *  quality-7 M7A asked 50M on 2026-10-23), now when anything is listed,
-   *  else this week's or month's. Every tier and side on hover. */
-  const asked = (c: CandidateView) => {
-    const sell = c.market.find((m) => m.side === "sell" && m.tier === 0);
-    return sell ? sell.now || sell.week || sell.month || null : null;
-  };
-  const MARKET: Extra = {
-    key: "_market",
-    label: "Market aUEC",
-    hint: "What players ask on UEX's marketplace (average); hover for every quality tier and what players offer",
-    get: asked,
-    fmt: aUEC,
-    better: -1,
-    title: (c) =>
-      c.market.length
-        ? c.market
-            .map(
-              (m) =>
-                `${m.side === "sell" ? "Players sell" : "Players buy"}${m.tier ? `, quality ${m.tier}` : ""}: ${aUEC(m.now || m.week || m.month)}` +
-                `${m.listings ? ` (${m.listings} listed)` : m.now ? "" : m.week ? " (this week)" : " (this month)"}`,
-            )
-            .join("\n")
-        : undefined,
-  };
-  const extras = $derived([
-    ...kindExtras(),
-    ...((list ?? []).some((c) => c.shops.length) ? [BUY] : []),
-    ...((list ?? []).some((c) => asked(c) !== null) ? [MARKET] : []),
-  ]);
-  function kindExtras(): Extra[] {
-    if (kind === "QuantumDrive")
-      return [
-        ...(tour
-          ? [
-              {
-                key: "_tour",
-                label: `${tour.planet} moons`,
-                hint: `${tour.legs} hops, ${tour.gm.toFixed(1)} Gm in all: spool-up and travel each, and the cooldown before every next hop`,
-                get: (c: CandidateView) => c.impact.quantumTour,
-                fmt: mmss,
-                better: -1,
-              },
-            ]
-          : []),
-        { key: "_q60", label: "60 Gm jump", get: (c) => c.impact.quantum60Gm, fmt: mmss, better: -1 },
-        { key: "_range", label: "Range Gm", get: (c) => c.impact.quantumRangeGm, fmt: (v) => Math.round(v).toLocaleString("en-US"), better: 1 },
-      ];
-    // What the guns get of what they ask with this one fitted: a hungrier
-    // gun starves them all (the pool feeds every gun alike).
-    if (kind === "WeaponGun")
-      return [{ key: "_gpow", label: "Gun power", get: (c) => c.impact.gunPower, fmt: (v) => `${Math.round(v * 100)} %`, better: 1 }];
-    // Whether one cooler carries the ship by itself: what the ship asks
-    // for now over what this cooler makes at full power (100 % or less:
-    // it does).
-    if (kind === "Cooler" && coolantAsked)
-      return [
-        {
-          key: "_alone",
-          label: "Alone",
-          get: (c) => {
-            const made = stat(c, "coolant");
-            return made ? coolantAsked / made : null;
-          },
-          fmt: (v) => `${Math.round(v * 100)} %`,
-          better: -1,
-        },
-      ];
-    return [];
-  }
-  const fitted = $derived(list?.find((c) => c.fitted) ?? null);
-  /** Size and class earn a column only when they tell options apart (a
-   *  gun's grade never does). */
-  const showSize = $derived(new Set((list ?? []).map((c) => c.size)).size > 1);
-  const showGrade = $derived(
-    kind !== "WeaponGun" && new Set((list ?? []).map((c) => `${c.class ?? ""}${c.grade}`)).size > 1,
-  );
-  const gradeOf = (g: number) => (g >= 1 && g <= 4 ? "ABCD"[g - 1] : "—");
-  const classOf = (c: { class: string | null; grade: number }) =>
-    [c.class ?? "", c.grade >= 1 && c.grade <= 4 ? gradeOf(c.grade) : ""].filter(Boolean).join(" ") || "—";
-
-  const value = (c: CandidateView, key: string) => columns.find((f) => f.key === key)?.get(c.stats) ?? null;
-
-  /** The way the game's shops shelve parts: by class, then grade
-   *  (Military A first). It orders the list until a column is sorted, and
-   *  breaks ties after. */
-  const CLASSES = ["Military", "Stealth", "Competition", "Civilian", "Industrial"];
-  const shelf = (c: CandidateView) => {
-    const ci = c.class ? CLASSES.indexOf(c.class) : -1;
-    return (ci < 0 ? CLASSES.length : ci) * 10 + c.grade;
-  };
-
-  /** Narrowing by what tells the options apart, as the shops' and
-   *  spviewer's filters do: class, grade, a missile's tracking, a gun's
-   *  damage type. A facet shows only when the list has two values of it. */
-  const FACETS: { id: string; of: (c: CandidateView) => string; order: string[] }[] = [
-    { id: "class", of: (c) => c.class ?? "", order: CLASSES },
-    { id: "grade", of: (c) => (c.grade >= 1 && c.grade <= 4 ? "ABCD"[c.grade - 1] : ""), order: ["A", "B", "C", "D"] },
-    { id: "tracking", of: (c) => SIGNALS[stat(c, "tracking") ?? -1] ?? "", order: ["IR", "EM", "CS"] },
-    { id: "damage", of: (c) => (c.itemType === "WeaponGun" ? damageType(c.stats) : ""), order: ["Ballistic", "Energy", "Distortion"] },
+  // ── Narrowing ─────────────────────────────────────────────────────────────
+  const canCraft = (c: CandidateView) => !!blueprints?.has(`${c.itemType} ${c.name}`);
+  const FROM = [
+    { id: "held", name: "You hold", icon: PackageCheck, has: (c: CandidateView) => held(c) > 0 },
+    { id: "shops", name: "In shops", icon: Store, has: (c: CandidateView) => c.shops.length > 0 },
+    { id: "craft", name: "You can craft", icon: Hammer, has: canCraft },
+    { id: "players", name: "Players sell", icon: Coins, has: (c: CandidateView) => asked(c) !== null },
   ];
+  let q = $state("");
+  let from = $state("");
   let picked = $state<Record<string, string>>({});
-  /** Copies lying loose in your own storage, free to fit (My Items'
-   *  snapshot), and the narrowing to them; shown only when the snapshot has
-   *  any of these parts. */
-  const ownedOf = (c: CandidateView) => (c.owned ?? []).reduce((n, o) => n + o.count, 0);
-  /** Where they are, in the row: the place holding most (the list comes
-   *  most first), and how many more places; the hover lists every one. */
-  const ownedAt = (c: CandidateView) => {
-    const at = c.owned ?? [];
-    return at.length === 0 ? "" : at.length === 1 ? at[0].place : `${at[0].place} +${at.length - 1}`;
+  const facets = $derived(facetsOf(all));
+  /** Left after every narrowing but the one named. */
+  const left = (except = "") => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter(
+      (c) =>
+        words.every((w) => `${c.name} ${c.recordName}`.toLowerCase().includes(w)) &&
+        (except === "from" || !from || FROM.find((f) => f.id === from)!.has(c)) &&
+        facets.every((f) => f.id === except || !picked[f.id] || f.of(c) === picked[f.id]),
+    );
   };
-  const ownedList = (c: CandidateView) => (c.owned ?? []).map((o) => `${o.count} at ${o.place}`).join("\n");
-  const anyOwned = $derived((list ?? []).some((c) => ownedOf(c) > 0));
-  let mine = $state("");
-  const facets = $derived(
-    FACETS.map((f) => {
-      const have = new Set((list ?? []).map(f.of).filter(Boolean));
-      return { ...f, values: f.order.filter((v) => have.has(v)) };
-    }).filter((f) => f.values.length > 1),
-  );
 
-  /** Where a part type's list starts: the figure it is chosen by first
-   *  (a plant's output, a gun's DPS, a drive's jump time while the jumps
-   *  are known, else its speed). */
-  const FIRST: Record<string, string> = {
-    WeaponGun: "dps",
-    Shield: "hp",
-    PowerPlant: "output",
-    Cooler: "coolant",
-    Radar: "aimPip",
-    QuantumDrive: "_impact",
-    Missile: "damage",
-    WeaponDefensive: "ammo",
-    FuelTank: "capacity",
-    QuantumFuelTank: "capacity",
-  };
-  const first = $derived.by(() => {
-    let key = FIRST[kind];
-    if (key === "_impact" && !(list ?? []).some((c) => impact?.get(c) != null)) key = "qspeed";
-    if (!key) return null;
-    const better = key === "_impact" ? (impact?.better ?? 1) : columns.find((f) => f.key === key)?.better;
-    return better === undefined ? null : { key, dir: better < 0 ? -1 : 1 };
-  });
-  const order = $derived(sort ?? first);
+  // ── Order ─────────────────────────────────────────────────────────────────
+  const orders = $derived(ordersOf(all, figures, ships));
+  let sort = $state("");
+  let down = $state(true);
+  const order = $derived(orders.find((o) => o.key === sort) ?? firstOrder(kind, orders));
+  const rows = $derived(sorted(left(), order, down));
 
-  /** A column's figure for one option, whichever kind of column it is. */
-  function getter(key: string): (c: CandidateView) => number | null {
-    const extra = extras.find((x) => x.key === key);
-    if (key === "_impact") return (c) => impact?.get(c) ?? null;
-    if (extra) return (c) => extra.get(c) ?? null;
-    return (c) => value(c, key);
+  // ── The picked one ────────────────────────────────────────────────────────
+  let chosen = $state<string | null>(null);
+  const shown = $derived(rows.find((c) => c.item === chosen) ?? rows[0] ?? null);
+  let beside = $state(true);
+  let box = $state<HTMLElement>();
+
+  function fit(c: CandidateView | null) {
+    if (c && !c.fitted) onpick(c.item, c.craft, false);
   }
-
-  const rows = $derived.by(() => {
-    const shown = (list ?? [])
-      .filter((c) => !query || `${c.name} ${c.recordName}`.toLowerCase().includes(query))
-      .filter((c) => facets.every((f) => !picked[f.id] || f.of(c) === picked[f.id]))
-      .filter((c) => !mine || ownedOf(c) > 0);
-    if (!order) return [...shown].sort((a, b) => shelf(a) - shelf(b));
-    const { key, dir } = order;
-    const get = getter(key);
-    // An option without the figure goes last whichever way the sort runs
-    // (a part nobody sells is not the cheapest).
-    return [...shown].sort((a, b) => {
-      const va = get(a);
-      const vb = get(b);
-      if (va === null || vb === null) return (va === null ? 1 : 0) - (vb === null ? 1 : 0) || shelf(a) - shelf(b);
-      return (vb - va) * dir || shelf(a) - shelf(b);
-    });
-  });
-  /** One list, no group headings (the Class column says it). */
-  const groups = $derived([{ label: "", rows }]);
-  /** A value as the column shows it: the data's float noise (17.999998 s
-   *  next to 18.000004 s) must not make a best of one "18" and not the
-   *  next. */
-  const shown = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits;
-  const best = $derived(
-    Object.fromEntries(
-      columns.map((col) => {
-        const vs = (list ?? [])
-          .map((c) => value(c, col.key))
-          .filter((v): v is number => v !== null)
-          .map((v) => shown(v, col.digits));
-        // All alike: nothing is best, so nothing is marked (a column of
-        // green says nothing).
-        if (new Set(vs).size < 2) return [col.key, null];
-        return [col.key, col.better > 0 ? Math.max(...vs) : col.better < 0 ? Math.min(...vs) : null];
-      }),
-    ),
-  );
-
-  function sortBy(key: string, better: number) {
-    sort = order?.key === key ? { key, dir: -order.dir } : { key, dir: better < 0 ? -1 : 1 };
+  function onkeydown(e: KeyboardEvent) {
+    const at = e.target as HTMLElement | null;
+    if (at?.closest("[role=listbox], [role=menu], [role=dialog] [role=dialog]")) return;
+    if (e.key === "Escape") {
+      if (e.defaultPrevented || (!beside && chosen)) return;
+      onclose();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !at?.closest("input[type=range], [role=combobox], [role=radiogroup]")) {
+      const i = rows.findIndex((c) => c.item === shown?.item);
+      const next = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      chosen = next.item;
+      box?.querySelector(`[data-item="${CSS.escape(next.item)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   }
-
-  function delta(c: CandidateView): { text: string; tone: "good" | "bad" | "" } {
-    if (!impact) return { text: "", tone: "" };
-    const a = impact.get(c);
-    const b = fitted ? impact.get(fitted) : null;
-    if (a === null || a === undefined || b === null || b === undefined || c.fitted) return { text: "", tone: "" };
-    const d = a - b;
-    if (Math.abs(d) < 1e-6) return { text: "±0", tone: "" };
-    const mag = kind === "Cooler" ? `${Math.round(Math.abs(d) * 100)} %` : kind === "QuantumDrive" ? `${Math.round(Math.abs(d))} s` : Math.round(Math.abs(d)).toLocaleString("en-US");
-    return { text: `${d > 0 ? "+" : "−"}${mag}`, tone: (d > 0) === (impact.better > 0) ? "good" : "bad" };
+  /** The change of the ship's figure with this part in. */
+  function change(c: CandidateView): { text: string; under: string; tone: string } {
+    if (c.fitted) return { text: "Fitted", under: "now", tone: "" };
+    const now = impact?.get(c) ?? null;
+    const was = impact && fitted ? impact.get(fitted) : null;
+    if (!impact || now === null) return { text: "–", under: impact?.unit ?? "", tone: "" };
+    if (was === null) return { text: impact.fmt(now), under: impact.unit, tone: "" };
+    const text = impact.by(Math.abs(now - was));
+    if (text === impact.by(0)) return { text: "±0", under: impact.unit, tone: "" };
+    return { text: `${now > was ? "+" : "-"}${text}`, under: impact.unit, tone: now > was === impact.better > 0 ? "good" : "bad" };
   }
-
-  const num = (v: number | null, digits = 0) => (v === null ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: digits }));
-
-  function outside(e: MouseEvent) {
-    const t = e.target as HTMLElement;
-    if (el && t.isConnected && !el.contains(t) && !t.closest("[data-part]")) onclose();
-  }
+  const first = (node: HTMLElement) => node.querySelector("input")?.focus();
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && onclose()} onclick={outside} />
+<svelte:window {onkeydown} />
 
-<div class="pick" bind:this={el} role="dialog" aria-label="Pick a part">
-  <div class="ph">
-    <span class="ttl">{title}<small>{sub}</small>{#if count > 1}<small class="many">to {count} ports</small>{/if}</span>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input class="input" bind:value={q} placeholder="Find a part" aria-label="Find" autofocus />
-    {#if anyOwned}
-      <Segmented
-        options={[
-          { value: "", label: "All" },
-          { value: "mine", label: "Owned" },
-        ]}
-        value={mine}
-        onchange={(v) => (mine = v)}
-      />
-    {/if}
-    {#each facets as f (f.id)}
-      <Segmented
-        options={[{ value: "", label: "All" }, ...f.values.map((v) => ({ value: v, label: v }))]}
-        value={picked[f.id] ?? ""}
-        onchange={(v) => (picked[f.id] = v)}
-      />
+{#snippet railOf(close: () => void)}
+  <nav class="rail" aria-label="Narrow the parts">
+    <RailEntry icon={LayoutList} {hue} name="All" n={left("from").length} on={!from} onclick={() => ((from = ""), close())} />
+    {#each FROM as f (f.id)}
+      <RailEntry icon={f.icon} {hue} name={f.name} n={left("from").filter(f.has).length} on={from === f.id} onclick={() => ((from = from === f.id ? "" : f.id), close())} />
     {/each}
-    <span class="grow"></span>
-    <button type="button" class="x" onclick={onclose} aria-label="Close"><X size={15} /></button>
-  </div>
-
-  {#if craft}
-    <CraftBar {craft} {channel} {count} {plans} {oncraft} {oncompare} {onplan} />
-  {/if}
-
-  {#if error}
-    <p class="err">{error}</p>
-  {:else if !list}
-    <p class="faint">Reading what fits…</p>
-  {:else}
-    {@const grid = `grid-template-columns: minmax(180px, 260px)${showSize ? " 40px" : ""}${showGrade ? " 112px" : ""} repeat(${columns.length + extras.length}, 78px)${impact ? " 104px" : ""}`}
-    <div class="body">
-    <div class="row h" style={grid}>
-      <span>Part</span>{#if showSize}<span>Size</span>{/if}{#if showGrade}<span>Class</span>{/if}
-      {#each columns as col (col.key)}
-        <button type="button" class="hc" class:on={order?.key === col.key} data-tip={col.hint} onclick={() => sortBy(col.key, col.better)}
-          >{col.label}{col.unit ? ` ${col.unit}` : ""}{order?.key === col.key ? (order.dir > 0 ? " ↓" : " ↑") : ""}</button
-        >
+    {#each facets as f (f.id)}
+      <h3>{f.label}</h3>
+      {#each f.values as v (v)}
+        <RailEntry {icon} {hue} name={v} n={left(f.id).filter((c) => f.of(c) === v).length} on={picked[f.id] === v} onclick={() => ((picked[f.id] = picked[f.id] === v ? "" : v), close())} />
       {/each}
-      {#each extras as x (x.key)}
-        <button type="button" class="hc" class:on={order?.key === x.key} data-tip={x.hint} onclick={() => sortBy(x.key, x.better)}
-          >{x.label}{order?.key === x.key ? (order.dir > 0 ? " ↓" : " ↑") : ""}</button
-        >
-      {/each}
-      {#if impact}
-        <button type="button" class="hc" class:on={order?.key === "_impact"} onclick={() => sortBy("_impact", impact.better)}
-          >{impact.label}{order?.key === "_impact" ? (order.dir > 0 ? " ↓" : " ↑") : ""}</button
-        >
-      {/if}
+    {/each}
+  </nav>
+{/snippet}
+
+{#snippet head(menu: import("svelte").Snippet | undefined)}
+  {@const Icon = icon as import("svelte").Component<{ size?: number; strokeWidth?: number }>}
+  <div class="top">
+    <span class="tile"><Icon size={23} strokeWidth={1.7} /></span>
+    <div class="name"><h2>{title}</h2><p>{slots}</p></div>
+    {#if menu}{@render menu()}{/if}
+    <div class="find" {@attach first}>
+      <SearchField placeholder="Find a part" value={q} onsearch={(t) => (q = t)} onkeydown={(e) => e.key === "Enter" && fit(shown)} />
     </div>
-    {#each groups as g (g.label)}
-      {#if g.label}<div class="grp"><span>{g.label}</span><small>{g.rows.length}</small></div>{/if}
-      {#each g.rows as c (c.item)}
-        {@const d = delta(c)}
-        {@const imp = impact?.get(c) ?? null}
-        {@const own = ownedOf(c)}
-        <button type="button" class="row" class:cur={c.fitted} style={grid} onclick={() => !c.fitted && onpick(c.item, c.craft)}>
-          <span class="nm"
-            ><b>{c.name}</b>{#if kind === "WeaponGun" && damageType(c.stats)}<small class="dt">{damageType(c.stats)}</small>{/if}{#if c.fitted}<small
-                class="fit">fitted</small
-              >{/if}{#if own}<small class="own" data-tip={ownedList(c)}>{own} owned</small><small class="at" data-tip={ownedList(c)}
-                >{ownedAt(c)}</small
-              >{/if}</span
-          >
-          {#if showSize}<span class="v">S{c.size}</span>{/if}
-          {#if showGrade}<span class="v cls">{classOf(c)}</span>{/if}
-          {#each columns as col (col.key)}
-            {@const v = value(c, col.key)}
-            {@const stock = c.stats.find((s) => s.key === col.key)?.stock ?? null}
-            <!-- A crafted figure: tinted, its change beside it, as sold in the tooltip. -->
-            <span
-              class="v"
-              class:best={v !== null && col.better !== 0 && shown(v, col.digits) === best[col.key] && (list?.length ?? 0) > 1}
-              class:made={stock !== null}
-              data-tip={stock !== null ? `As sold: ${col.text ? col.text(stock) : num(stock, col.digits)}` : undefined}
-              >{v !== null && col.text ? col.text(v) : num(v, col.digits)}{#if stock !== null && v !== null && stock !== 0}<small class="chg"
-                  >{v >= stock ? "+" : "−"}{Math.abs(((v - stock) / stock) * 100).toFixed(1)}%</small
-                >{/if}</span
-            >
-          {/each}
-          {#each extras as x (x.key)}
-            {@const xv = x.get(c)}
-            <span class="v" data-tip={x.title?.(c)}>{xv === null || xv === undefined ? "—" : x.fmt(xv)}</span>
-          {/each}
-          {#if impact}
-            <span class="imp">{imp === null ? "—" : impact.fmt(imp)}<small class={d.tone}>{c.fitted ? "now" : d.text}</small></span>
+    <Select label="Sort by" options={orders.map((o) => ({ value: o.key, label: o.label }))} value={order?.key ?? ""} onchange={(k) => ((sort = k), (down = true))} />
+    <Button variant="secondary" title={down ? "Best first" : "Worst first"} onclick={() => (down = !down)}
+      >{#if down}<ArrowDownWideNarrow size={16} />{:else}<ArrowUpNarrowWide size={16} />{/if}</Button
+    >
+  </div>
+{/snippet}
+
+{#snippet body()}
+  <div class="rows" class:unrated={!heads.length} style:--figs={columns.length} bind:this={box}>
+    {#if error}
+      <p class="none">{error}</p>
+    {:else if !list}
+      <p class="none">Reading what fits…</p>
+    {:else}
+      {#if heads.length}<div class="row heads"><span class="r1">{heads[0]}</span><span class="r2">{heads[1]}</span></div>{/if}
+      {#each rows as c (c.item)}
+        {@const d = change(c)}
+        {@const s = sourceOf(c)}
+        <button type="button" class="row" class:on={beside && c === shown} data-item={c.item} aria-pressed={c === shown} onclick={() => (chosen = c.item)} ondblclick={() => fit(c)}>
+          <span class="sz">S{c.size}</span>
+          <span class="what"><b data-tip={c.name}>{c.name}</b><small>{#each whatIs(c) as w (w)}<span>{w}</span>{/each}{#if c.craft}<span class="made">crafted Q{c.craft.quality}</span>{/if}</small></span>
+          {#if heads.length}
+            {#each rate(c.itemType, c.size, c.stats) as r (r.key)}<span class="rt" style:--on="{r.strength * 100}%" data-tip={r.tip}>{r.points ?? "–"}</span>{/each}
           {/if}
+          {#each columns as f (f.key)}
+            {@const sold = c.stats.find((x) => x.key === f.key)?.stock ?? null}
+            <span class="fig"><b class:made={sold !== null} data-tip={sold !== null ? `As sold: ${bare(f, sold)}` : undefined}>{bare(f, f.get(c.stats))}</b><small>{under(f)}</small></span>
+          {/each}
+          {#if impact}<span class="fig by"><b class={d.tone}>{d.text}</b><small>{d.under}</small></span>{/if}
+          <span class="fig src" data-tip="{s.value} {s.from}"><b class:good={s.have} class:dim={s.none}>{s.value}</b><small>{s.from}</small></span>
         </button>
       {/each}
-    {/each}
-    {#if rows.length === 0}<p class="faint">Nothing matches.</p>{/if}
-    </div>
-  {/if}
-
-  <div class="pf">
-    <span class="faint">{list?.length ?? 0} parts fit</span>
-    {#if extras.some((x) => x.key === "_buy" || x.key === "_market")}<span class="faint">Prices: <UexLink /> player reports</span>{/if}
-    <span class="faint">Click a column to sort</span>
-    <span class="grow"></span>
-    <Button variant="secondary" onclick={() => onpick(null)}>Leave empty</Button>
-    <Button variant="secondary" onclick={onclose}>Cancel</Button>
+      {#if !rows.length}<p class="none">Nothing matches.</p>{/if}
+    {/if}
   </div>
+{/snippet}
+
+{#snippet pane()}
+  {#if shown}
+    <PartPane
+      c={shown}
+      {fitted}
+      {figures}
+      {ships}
+      ports={count}
+      {rate}
+      {hurts}
+      craftable={canCraft(shown)}
+      {hue}
+      {icon}
+      back={beside ? undefined : { label: "All parts", press: () => (chosen = null) }}
+      {onpick}
+    />
+  {:else}<div></div>{/if}
+{/snippet}
+
+<div class="sheet" role="dialog" aria-label="Pick a part for {title}" style:--hue={hue}>
+  <BrowseColumns bind:beside rail={railOf} railLabel="Narrow the parts" heading="Narrow" listLabel="Parts that fit" {head} list={body} {pane} picked={chosen !== null} onback={() => (chosen = null)} />
+  {#if craft}<CraftBar {craft} {channel} {count} {plans} {oncraft} {oncompare} {onplan} />{/if}
+  <footer>
+    <span>{all.length} parts fit</span>
+    <Button variant="secondary" onclick={() => onpick(null, null, false)}>Leave empty</Button>
+    <Button variant="secondary" onclick={onclose}><X size={15} />Close</Button>
+  </footer>
 </div>
 
 <style>
-  /* A panel at its table's own width, its list scrolling inside it: it
-   * never pushes the page, and it eases in instead of jumping. */
-  .pick {
+  .sheet {
+    --content-pad: 0px;
+    --browse-rail-width: 200px;
+    --browse-pane: clamp(340px, 32%, 560px);
     display: flex;
     flex-direction: column;
-    width: fit-content;
-    max-width: 100%;
-    min-width: 560px;
-    max-height: min(720px, calc(100vh - var(--window-bar) - 80px));
-    padding: 12px 16px 12px;
-    border-radius: var(--radius-lg);
-    background: var(--bg-raised);
-    border: 1px solid var(--accent-border);
+    height: 100%;
+    box-sizing: border-box;
+    padding: 14px 14px 10px;
+    border-radius: 12px;
+    background: var(--popover);
     box-shadow: var(--shadow-panel);
-    animation: ease-in 140ms var(--easing);
+    animation: in 140ms var(--easing);
   }
-  @keyframes ease-in {
+  @keyframes in {
     from {
       opacity: 0;
       transform: translateY(-6px);
     }
   }
-  .body {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    margin-inline: -8px;
-    padding-inline: 8px;
+  .rail {
+    height: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
-  .grp {
-    font: var(--font-caption);
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 10px 0 2px;
-    padding-bottom: 3px;
-    border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  h3 {
+    margin: 16px 0 4px;
+    padding-left: 10px;
+    font-size: 0.8125rem;
+    font-weight: 500;
     color: var(--text-dim);
   }
-  .grp small {
-    font-family: var(--font-mono);
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding-bottom: 10px;
   }
-  .body .row.h {
+  .tile {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 11px;
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
+    background: color-mix(in oklab, var(--hue) 18%, var(--background));
+  }
+  .name {
+    flex: 1;
+    min-width: 9rem;
+    margin-left: 4px;
+  }
+  h2 {
+    margin: 0;
+    font: 700 1.625rem / 1.12 var(--font-display);
+    color: color-mix(in oklab, var(--hue) 62%, var(--foreground));
+  }
+  .top p {
+    margin: 3px 0 0;
+    font-size: 0.8125rem;
+    color: var(--text-dim);
+  }
+  .find {
+    width: 13rem;
+  }
+  .rows {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    font-variant-numeric: tabular-nums;
+  }
+  .row {
+    all: unset;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) 44px 44px repeat(var(--figs), 4.25rem) 5.5rem 7.5rem;
+    column-gap: 8px;
+    align-items: center;
+    width: 100%;
+    height: 46px;
+    padding: 0 10px;
+    border-radius: var(--radius);
+    font-size: 0.875rem;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+  .unrated .row {
+    grid-template-columns: 30px minmax(0, 1fr) repeat(var(--figs), 5rem) 7.5rem;
+  }
+  button.row:hover {
+    background: var(--secondary);
+  }
+  button.row.on {
+    background: color-mix(in oklab, var(--hue) 15%, var(--background));
+  }
+  button.row:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  .heads {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: var(--bg-raised);
+    height: 22px;
+    background: var(--popover);
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    cursor: default;
   }
-  .ph {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
+  .r1,
+  .r2 {
+    grid-row: 1;
+    grid-column: 3;
+    text-align: center;
+    white-space: nowrap;
   }
-  .ttl {
-    font-weight: var(--weight-semibold);
+  .r2 {
+    grid-column: 4;
   }
-  .ttl small {
-    margin-left: 8px;
-    font-weight: var(--weight-normal);
-    color: var(--text-faint);
-  }
-  .ttl small.many {
-    padding: 0 6px;
-    border-radius: var(--radius-chip);
-    border: 1px solid var(--accent-border);
-    color: var(--primary-text);
-  }
-  /* The fitted part as crafted: a quiet strip under the header. */
-  .ph .input {
-    flex: 0 1 220px;
-    font-size: var(--text-small);
-    padding-block: 4px;
-  }
-  .grow {
-    flex: 1;
-  }
-  .x {
-    display: inline-flex;
-    padding: 2px;
-    border: 0;
-    background: none;
-    color: var(--text-faint);
-    cursor: pointer;
-  }
-  .row {
+  .sz {
     display: grid;
-    gap: 0 10px;
-    align-items: center;
-    width: calc(100% + 16px);
-    padding: 5px 8px;
-    margin-inline: -8px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    font: inherit;
-    font-size: 0.84rem;
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: color-mix(in oklab, var(--hue) 70%, var(--foreground));
+    background: color-mix(in oklab, var(--hue) 18%, var(--background));
   }
-  .row:hover {
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-  }
-  .row.cur {
-    background: var(--accent-fill-weak);
-    box-shadow: inset 0 0 0 1px var(--accent-border);
-    cursor: default;
-  }
-  .row.h {
-    font: var(--font-caption);
-    cursor: default;
-    padding-block: 0 6px;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    color: var(--text-dim);
-  }
-  .row.h:hover {
-    background: none;
-  }
-  /* A long head ("Back up after hit s") wraps inside its column instead
-   * of running into the next; the heads sit on the bottom line. */
-  .row.h {
-    align-items: end;
-  }
-  .hc {
-    all: unset;
-    cursor: pointer;
-    text-align: right;
-    line-height: 1.25;
-    overflow-wrap: break-word;
-  }
-  .hc.on {
-    color: var(--primary-text);
-  }
-  .nm {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
+  .what,
+  .fig {
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
   }
-  .nm b {
+  .what > *,
+  .fig > * {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row b {
     font-weight: var(--weight-semibold);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .fit {
-    font: var(--font-caption);
-    color: var(--primary-text);
-  }
-  /* Free copies in your storage (My Items): one you can fit right away. */
-  .own {
-    font: var(--font-caption);
-    color: var(--success-text);
-  }
-  /* Where those copies are. In a narrow name column the place gives way
-   * first, then the name; the marks never do. */
-  .fit,
-  .own {
-    flex: none;
-  }
-  .at {
-    flex: 0 100 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 0.72rem;
+  .row small {
+    font-size: 0.75rem;
     color: var(--text-dim);
   }
-  /* A gun's damage type, beside its name. */
-  .dt {
-    font-size: 0.72rem;
-    color: var(--text-dim);
+  .what small span + span {
+    margin-left: 12px;
   }
-  .v,
-  .imp {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+  .fig {
     text-align: right;
-    white-space: nowrap;
   }
-  .v.best {
-    color: var(--success-text);
+  .rt {
+    display: grid;
+    place-items: center;
+    height: 28px;
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--hue) var(--on), var(--sunk));
+    font-weight: 700;
+    color: var(--foreground);
   }
-  /* Crafted at the bar's qualities: the figure in the quality hue, its
-   * change from as sold beside it. */
-  .v.made {
+  .made,
+  .row small .made {
     color: color-mix(in srgb, var(--hue-quality) 70%, var(--text-strong));
   }
-  .v .chg {
-    margin-left: 5px;
-    font-size: 0.68rem;
-    color: color-mix(in srgb, var(--hue-quality) 60%, var(--text-dim));
-  }
-  .v.cls {
-    font-family: var(--font-sans);
-    font-size: 0.74rem;
-    text-align: left;
-    color: var(--text);
-  }
-  .imp {
-    color: var(--text-strong);
-  }
-  .imp small {
-    margin-left: 6px;
-    font-size: 0.72rem;
-    color: var(--text-faint);
-  }
-  .imp small.good {
+  .good {
     color: var(--success-text);
   }
-  .imp small.bad {
+  .bad {
     color: var(--destructive-text);
   }
-  .faint {
-    font-size: 0.78rem;
-    color: var(--text-faint);
+  .dim {
+    color: var(--text-dim);
   }
-  .err {
-    color: var(--destructive-text);
+  .none {
+    margin: 18px 10px;
+    font-size: 0.875rem;
+    color: var(--text-dim);
   }
-  .pf {
+  footer {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 12px;
+    gap: 8px;
     padding-top: 10px;
-    border-top: 1px solid var(--border);
+    font-size: 0.8125rem;
+    color: var(--text-dim);
+  }
+  footer span {
+    flex: 1;
+    padding-left: 10px;
+  }
+  /* The figures go before the names do; the picked one shows them all. */
+  @container rows (max-width: 760px) {
+    .fig:not(.by, .src) {
+      display: none;
+    }
+    .row {
+      grid-template-columns: 30px minmax(0, 1fr) 40px 40px 5.5rem 7rem;
+    }
+    .unrated .row {
+      grid-template-columns: 30px minmax(0, 1fr) 7rem;
+    }
   }
 </style>

@@ -123,6 +123,8 @@ export interface RatedShip {
 export interface Fleet {
   /** How many ships are compared. */
   count: number;
+  /** Their figures, every hull once. */
+  hulls: readonly FleetShipView[];
   of(guid: string): RatedShip | null;
   /** The class a ship is in. */
   classOf(guid: string): ShipClass;
@@ -174,6 +176,7 @@ export function fleetOf(ships: readonly FleetShipView[], rows: readonly ShipRowV
   const rated = new Map<string, RatedShip>();
   return {
     count: hulls.length,
+    hulls: hulls.map((s) => s.figures),
     classOf: (guid) => classes.get(by.get(guid)?.cls ?? "large")!.cls,
     rate: (guid, f) => ratingsOf(by.get(guid)?.cls ?? "large", f),
     of(guid) {

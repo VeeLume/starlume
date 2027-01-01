@@ -72,7 +72,7 @@ export const SIGNALS = ["IR", "EM", "CS"];
 
 export const FIGURES: Record<string, Figure[]> = {
   WeaponGun: [
-    raw("dps", "DPS", "", 1, { onLine: false }),
+    raw("dps", "Dps", "", 1, { onLine: false }),
     raw("alpha", "Alpha", "", 1, { digits: 1 }),
     raw("speed", "Speed", "m/s", 1, { line: "" }),
     raw("burst", "Fires for", "s", 1, { line: "fires", digits: 1 }),

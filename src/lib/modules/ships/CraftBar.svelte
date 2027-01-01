@@ -208,8 +208,8 @@
     align-items: center;
     gap: 14px;
     min-height: 58px;
-    margin: -2px 0 10px;
-    padding: 8px 10px;
+    margin-top: 10px;
+    padding: 8px 12px;
     border-radius: var(--radius);
     background: var(--accent-fill-faint);
     font-size: var(--text-small);

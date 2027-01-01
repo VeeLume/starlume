@@ -15,7 +15,9 @@
   import ChangesMenu from "$lib/modules/ships/ChangesMenu.svelte";
   import RatingTiles from "$lib/modules/ships/RatingTiles.svelte";
   import { changesBetween } from "$lib/modules/ships/model/changes";
-  import { figuresOfPage } from "$lib/modules/ships/model/fight";
+  import { damages, figuresOfPage } from "$lib/modules/ships/model/fight";
+  import { getBlueprints } from "$lib/state/catalog.svelte";
+  import { craftingStore, loadMarks } from "$lib/state/crafting.svelte";
   import { copyHeadings, FITTED, SAVED } from "$lib/ownedShips";
   import { shieldResist } from "$lib/modules/ships/figures";
   import { dataStore } from "$lib/state/data.svelte";
@@ -26,7 +28,7 @@
   import ShipDetails from "$lib/modules/ships/ShipDetails.svelte";
   import ShipHolo from "$lib/modules/ships/ShipHolo.svelte";
   import ShipMenu from "$lib/modules/ships/ShipMenu.svelte";
-  import type { SlotView } from "$lib/bindings";
+  import type { BlueprintRowView, ShipPageView, SlotView, StatView } from "$lib/bindings";
   import {
     againstEdits,
     againstOf,
@@ -69,6 +71,13 @@
 
   /** Where a port is, as the game labels it: the deepest port label along
    *  the path that says more than "Slot" (a gun goes by its gimbal). */
+  /** What the ports the picker is open on are called: by their place when it
+   *  is one place, else by what they are. */
+  function titleOf(slots: SlotView[], targets: string[][], kind: string): string {
+    const places = new Set(targets.map((t) => placeOf(slots, t)));
+    const [place] = places;
+    return (places.size === 1 && place ? place : targets.length > 1 ? kind : findSlot(slots, targets[0])?.name) ?? kind;
+  }
   function placeOf(slots: SlotView[], path: string[]): string | null {
     let found: string | null = null;
     let level = slots;
@@ -198,6 +207,28 @@
   const ratings = $derived(page && fleet ? fleet.rate(page.ship, figuresOfPage(page)) : null);
   const ratingsWas = $derived(beside && fleet ? fleet.rate(beside.ship, figuresOfPage(beside)) : undefined);
 
+  /** How many ships a gun's shot gets past the armour of. */
+  const hurts = $derived(
+    fleet
+      ? {
+          of: fleet.count,
+          by: (stats: StatView[]) => {
+            const v = (k: string) => stats.find((x) => x.key === k)?.value ?? 0;
+            const shot = { physical: v("dmgPhysical"), energy: v("dmgEnergy"), distortion: v("dmgDistortion") };
+            return fleet.hulls.filter((h) => damages(shot, h)).length;
+          },
+        }
+      : null,
+  );
+  /** What your blueprints make, as the picker names a part. */
+  let made = $state.raw<BlueprintRowView[]>([]);
+  const blueprints = $derived(new Set(made.filter((b) => craftingStore.owns(b.guid)).map((b) => `${b.itemType} ${b.name}`)));
+  $effect(() => {
+    if (!shipsPicker.open || !channel || made.length) return;
+    void loadMarks();
+    void getBlueprints(channel).then((r) => (made = Array.isArray(r) ? r : []));
+  });
+
   const fmt = (n: number | null | undefined, d = 0) =>
     n === null || n === undefined ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: d });
   const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
@@ -240,6 +271,43 @@
   });
 </script>
 
+{#snippet picker(page: ShipPageView, targets: string[][])}
+  {@const at = findSlot(page.slots, targets[0])}
+  {@const sys = SYSTEMS.find((x) => x.id === at?.system) ?? SYSTEMS[0]}
+  {@const made = craftable(page.slots, targets)}
+  <div class="over">
+    {#key targets}
+      <PartPicker
+        title={titleOf(page.slots, targets, sys.label)}
+        slots="{targets.length === 1 ? 'One slot' : `${targets.length} slots`}{at?.size ? ` of size ${at.size}` : ''}"
+        hue={sys.hue}
+        icon={sys.icon}
+        list={shipsCandidates.list}
+        error={shipsCandidates.error}
+        count={targets.length}
+        rate={shipsParts.rate}
+        {hurts}
+        {blueprints}
+        coolantAsked={page.power?.coolantAsked ?? null}
+        tour={page.summary.quantum?.tour ?? null}
+        craft={made ? { blueprint: made.blueprint!, quality: at?.crafted?.quality ?? null, slots: at?.crafted?.slots ?? [] } : null}
+        {channel}
+        plans={plansOn ? { plan: plansStore.craftOf(made?.blueprint ?? "") } : null}
+        oncraft={(slots) => setCrafted(targets, slots)}
+        oncompare={(byStat) => {
+          // The fitted part's qualities per stat: every option is compared
+          // crafted at them, and the list follows (the old rows stay up).
+          shipsPicker.craft = byStat;
+          if (channel) void openPicker(channel, targets);
+        }}
+        onplan={(slots, parked) => (made?.blueprint ? planCraft(null, made.blueprint, targets.length, slots, parked) : Promise.resolve(false))}
+        onpick={(item, craft, one) => pick(one ? targets.slice(0, 1) : targets, item, craft)}
+        onclose={closePicker}
+      />
+    {/key}
+  </div>
+{/snippet}
+
 {#snippet loadout()}
   <div class="open">
     <ShipMenu ships={allShips.filter((s) => !s.base)} value={baseOf} onpick={openShip} />
@@ -259,7 +327,9 @@
   {/if}
 </PageBar>
 
-<div class="body">
+<div class="frame">
+{#if page && shipsPicker.open}{@render picker(page, shipsPicker.open.targets)}{/if}
+<div class="body" inert={!!shipsPicker.open}>
 {#if !shipsUi.ship}
   <p class="hint">No ship is open. Pick one above, or from <a href="/ships">all ships</a>.</p>
 {:else if shipsStore.pageError}
@@ -303,39 +373,6 @@
       weaponPool={page.power?.columns.find((c) => c.itemType === "WeaponGun") ?? null}
     />
   {/snippet}
-  {#if shipsPicker.open}
-    {@const targets = shipsPicker.open.targets}
-    {@const at = findSlot(page.slots, targets[0])}
-    <div class="over">
-      <PartPicker
-        title={placeOf(page.slots, targets[0]) ?? at?.name ?? "Part"}
-        sub={at?.name ? `fitted: ${at.name}` : "empty"}
-        list={shipsCandidates.list}
-        error={shipsCandidates.error}
-        count={targets.length}
-        coolantAsked={page.power?.coolantAsked ?? null}
-        tour={page.summary.quantum?.tour ?? null}
-        craft={craftable(page.slots, targets)
-          ? { blueprint: craftable(page.slots, targets)!.blueprint!, quality: at?.crafted?.quality ?? null, slots: at?.crafted?.slots ?? [] }
-          : null}
-        {channel}
-        plans={plansOn ? { plan: plansStore.craftOf(craftable(page.slots, targets)?.blueprint ?? "") } : null}
-        oncraft={(slots) => setCrafted(targets, slots)}
-        oncompare={(byStat) => {
-          // The fitted part's qualities per stat: every option is compared
-          // crafted at them, and the list follows (the old rows stay up).
-          shipsPicker.craft = byStat;
-          if (channel) void openPicker(channel, targets);
-        }}
-        onplan={(slots, parked) => {
-          const bp = craftable(page.slots, targets)?.blueprint;
-          return bp ? planCraft(null, bp, targets.length, slots, parked) : Promise.resolve(false);
-        }}
-        onpick={(item, craft) => pick(targets, item, craft ?? null)}
-        onclose={closePicker}
-      />
-    </div>
-  {/if}
   <!-- The ship in the middle over its power screen; the parts that
        fight on its left, the parts that run it on its right. The holo
        opens the ship's own stats over all of it. -->
@@ -373,6 +410,7 @@
   <p class="hint">Reading the ship…</p>
 {/if}
 </div>
+</div>
 
 <style>
   /* The ship, its loadout, and what that is compared with. */
@@ -389,6 +427,13 @@
     margin-left: 6px;
     font-size: 0.8125rem;
     color: var(--text-dim);
+  }
+  .frame {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
   /* Everything under the bar scrolls as one. */
   .body {
@@ -482,23 +527,10 @@
   .error {
     color: var(--destructive-text);
   }
-  /* Over the window, not the page: wherever the card sits, the picker
-   * opens in view, its list scrolling inside it; a light veil keeps the
-   * cards readable behind it. */
+  /* Over the cards, under the bar: the ship and its loadout stay named. */
   .over {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 30;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 72px 24px 24px;
-    background: color-mix(in srgb, var(--bg-sunk) 35%, transparent);
-    animation: veil 140ms var(--easing);
-  }
-  @keyframes veil {
-    from {
-      background: transparent;
-    }
   }
 </style>
