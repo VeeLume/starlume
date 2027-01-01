@@ -14,10 +14,7 @@ impl Sound {
     /// Two rising tones and the words; the tones alone where Windows has no
     /// English voice.
     pub(crate) fn make(words: &str) -> Self {
-        let words = spoken(words).unwrap_or_else(|e| {
-            tracing::info!("tones only, no voice: {e}");
-            None
-        });
+        let words = spoken(words);
         let rate = words.as_ref().map_or(22_050, |w| w.rate);
         let mut samples = tones(rate);
         if let Some(words) = words {
@@ -30,18 +27,7 @@ impl Sound {
 
     /// Waits until it is over. Whether Windows played it.
     pub(crate) fn play(&self, volume: u8) -> bool {
-        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
-        let wav = self.wav(volume);
-        // SAFETY: with SND_MEMORY the pointer is a whole WAV file in memory,
-        // and SND_SYNC returns only once it is no longer read.
-        let played = unsafe {
-            PlaySoundW(
-                wav.as_ptr().cast(),
-                std::ptr::null_mut(),
-                SND_MEMORY | SND_SYNC | SND_NODEFAULT,
-            )
-        };
-        played != 0
+        platform::play(&self.wav(volume))
     }
 
     fn wav(&self, volume: u8) -> Vec<u8> {
@@ -120,29 +106,70 @@ fn loud(samples: &[i16]) -> impl Iterator<Item = i16> + '_ {
 }
 
 /// The words in Windows' own English voice; `None` without one.
-fn spoken(words: &str) -> windows::core::Result<Option<Sound>> {
+fn spoken(words: &str) -> Option<Sound> {
+    match platform::voice(words) {
+        Ok(wav) => Sound::from_wav(&wav?),
+        Err(e) => {
+            tracing::info!("tones only, no voice: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
+mod platform {
     use windows::Media::SpeechSynthesis::SpeechSynthesizer;
     use windows::Storage::Streams::DataReader;
     use windows::core::HSTRING;
-    let mut english = None;
-    for voice in SpeechSynthesizer::AllVoices()? {
-        if voice.Language()?.to_string().starts_with("en") {
-            english = Some(voice);
-            break;
-        }
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
+
+    /// Plays a WAV file and waits until it is over.
+    pub fn play(wav: &[u8]) -> bool {
+        // SAFETY: with SND_MEMORY the pointer is a whole WAV file in memory,
+        // and SND_SYNC returns only once it is no longer read.
+        let played = unsafe {
+            PlaySoundW(
+                wav.as_ptr().cast(),
+                std::ptr::null_mut(),
+                SND_MEMORY | SND_SYNC | SND_NODEFAULT,
+            )
+        };
+        played != 0
     }
-    let Some(voice) = english else {
-        return Ok(None);
-    };
-    let speaker = SpeechSynthesizer::new()?;
-    speaker.SetVoice(&voice)?;
-    let stream = (speaker.SynthesizeTextToStreamAsync(&HSTRING::from(words))?).get()?;
-    let size = stream.Size()? as u32;
-    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
-    reader.LoadAsync(size)?.get()?;
-    let mut wav = vec![0; size as usize];
-    reader.ReadBytes(&mut wav)?;
-    Ok(Sound::from_wav(&wav))
+
+    /// The words as a WAV file; `None` without an English voice.
+    pub fn voice(words: &str) -> windows::core::Result<Option<Vec<u8>>> {
+        let mut english = None;
+        for voice in SpeechSynthesizer::AllVoices()? {
+            if voice.Language()?.to_string().starts_with("en") {
+                english = Some(voice);
+                break;
+            }
+        }
+        let Some(voice) = english else {
+            return Ok(None);
+        };
+        let speaker = SpeechSynthesizer::new()?;
+        speaker.SetVoice(&voice)?;
+        let stream = (speaker.SynthesizeTextToStreamAsync(&HSTRING::from(words))?).get()?;
+        let size = stream.Size()? as u32;
+        let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
+        reader.LoadAsync(size)?.get()?;
+        let mut wav = vec![0; size as usize];
+        reader.ReadBytes(&mut wav)?;
+        Ok(Some(wav))
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    //! Windows-only, like the game: the others only have to build.
+    pub fn play(_: &[u8]) -> bool {
+        false
+    }
+    pub fn voice(_: &str) -> Result<Option<Vec<u8>>, &'static str> {
+        Err("no voice on this system")
+    }
 }
 
 #[cfg(test)]
@@ -174,7 +201,7 @@ mod tests {
     #[ignore = "needs a voice of Windows and STARLUME_SOUND"]
     fn windows_says_it() {
         let all = ["S C M!", "Pull up!", "No air! Helmet!"].map(|words| {
-            let said = spoken(words).unwrap().expect("an English voice");
+            let said = spoken(words).expect("an English voice");
             assert!(trimmed(&said.samples).len() > said.rate as usize / 4);
             Sound::make(words)
         });

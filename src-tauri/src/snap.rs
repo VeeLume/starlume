@@ -17,6 +17,7 @@ use tauri::WebviewWindow;
 
 /// The page's maximize button, in physical pixels of the window's inside.
 #[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has the button"))]
 pub struct ButtonPlace {
     pub x: i32,
     pub y: i32,
