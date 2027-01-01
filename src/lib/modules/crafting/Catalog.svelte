@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Crafting: every blueprint by kind (design pass 1 A, Firefly note 'Crafting
-  // design direction'), laid out as Contracts is. The kinds stand on the left
+  // Crafting: every blueprint by kind (Firefly note 'Crafting design
+  // direction', passes 1 A and 3), laid out as Contracts is. The kinds stand on the left
   // with how much of each is yours, the picked one's items in the middle, each
   // saying what stands between you and it, and its recipe on the right.
   //
@@ -8,10 +8,12 @@
   // (Plans, Items, Ctrl+K), and `?q=` a search.
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import type { UnlistenFn } from "@tauri-apps/api/event";
+  import { Hammer } from "lucide-svelte";
   import { Placeholder, Surface, createBrowseState, createScroller, sampleRows, type Status } from "@veelume/ui";
   import type { BlueprintRowView, ManufacturerRowView, MissionEntryView } from "$lib/bindings";
   import BrowseBar, { type Filter } from "$lib/components/browse/BrowseBar.svelte";
   import BrowseColumns from "$lib/components/browse/BrowseColumns.svelte";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
   import PartBar from "$lib/components/browse/PartBar.svelte";
   import NoGameData from "$lib/components/catalog/NoGameData.svelte";
   import PageBar from "$lib/components/PageBar.svelte";
@@ -201,6 +203,7 @@
   const item = $derived(picked ?? (beside ? (shown[0] ?? null) : null));
 
   const heading = $derived(v.kind || "All kinds");
+  const look = $derived(v.kind ? lookOf(v.kind) : { icon: Hammer, hue: "var(--primary)" });
   const tally = $derived({
     yours: inKind.filter((i) => i.owned > 0).length,
     ready: craftingStore.stockRead ? inKind.filter((i) => i.stage === "ready").length : null,
@@ -252,14 +255,18 @@
 {/snippet}
 
 {#snippet head(menu: Snippet | undefined)}
-  <div class="title">
-    {#if menu}{@render menu()}{:else}<h2>{heading}</h2>{/if}
-    {#if status === "ready"}
-      <span class="fact"><b>{fmt(tally.yours)}</b>of {fmt(inKind.length)} yours</span>
-      {#if tally.ready != null}<span class="fact"><b>{fmt(tally.ready)}</b>ready to craft</span>{/if}
-      {#if tally.open != null}<span class="fact" data-tip="You can take a mission that gives the blueprint"><b>{fmt(tally.open)}</b>you can get now</span>{/if}
-    {/if}
-  </div>
+  <ListHead
+    icon={look.icon}
+    hue={look.hue}
+    title={menu ?? heading}
+    figures={status === "ready"
+      ? [
+          { value: `${fmt(tally.yours)} of ${fmt(inKind.length)}`, label: "yours" },
+          ...(tally.ready == null ? [] : [{ value: fmt(tally.ready), label: "ready to craft" }]),
+          ...(tally.open == null ? [] : [{ value: fmt(tally.open), label: "you can get now", tip: "You can take a mission that gives the blueprint" }]),
+        ]
+      : []}
+  />
   {#if parts.length > 1}
     <PartBar
       label="Parts"
@@ -269,6 +276,7 @@
         return { key: p, name: p, sub: `${mine} of ${list.length}`, fill: (mine / list.length) * 100, tip: p };
       })}
       picked={v.part}
+      hue={look.hue}
       onpick={(part) => show({ part })}
     />
   {/if}
@@ -309,31 +317,11 @@
     flex-direction: column;
     --page-gap: 12px;
     gap: var(--page-gap);
+    --browse-pane: clamp(440px, 32%, 540px);
     height: 100%;
     min-height: 0;
   }
   .error {
     margin: 0;
-  }
-  .title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 16px;
-    min-height: 32px;
-  }
-  h2 {
-    margin: 0;
-  }
-  .fact {
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-  }
-  .fact b {
-    margin-right: 5px;
-    font-size: 0.875rem;
-    font-weight: var(--weight-semibold);
-    color: var(--text-strong);
   }
 </style>

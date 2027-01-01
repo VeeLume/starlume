@@ -2,7 +2,7 @@
   // The rock over the game: what it is, whether it cracks and how long that
   // takes, and what the laser does at which charge. Before a scan, what the
   // overlay waits for. Sizes as in $lib/overlay/glass.css.
-  import OreCube from "./OreCube.svelte";
+  import OreCube from "$lib/components/OreCube.svelte";
   import type { RockShown } from "./plates";
 
   let { wait, rock, charge = null }: { wait: string; rock: RockShown | null; charge?: number | null } = $props();

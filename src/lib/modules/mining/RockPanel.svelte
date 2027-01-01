@@ -7,7 +7,8 @@
   import Composition from "./Composition.svelte";
   import OreMix from "./OreMix.svelte";
   import { int, namesOf, rockName } from "./format";
-  import { oreHue, partsOf } from "./ores";
+  import { oreHue } from "$lib/ores";
+  import { partsOf } from "./ores";
   import { TIPS } from "./words";
 
   let { catalog, report, beam }: { catalog: MiningCatalogView; report: MiningReportView | null; beam: "on" | "off" } = $props();

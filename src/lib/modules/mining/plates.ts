@@ -2,9 +2,9 @@
 // shows, built from the layer's reading and the player's choice of facts.
 
 import type { EvalView, OverlayMiningPhase, OverlayMiningView, RangeAdviceView } from "$lib/bindings";
-import { difficulty, int, oreName, steps as stepsOf, type Tone } from "./format";
+import { difficulty, int, steps as stepsOf, type Tone } from "./format";
 import { type Instruction, nextChange, overchargeAt, type StepRow, stepRows } from "./overlayHud";
-import { oreHue } from "./ores";
+import { oreHue, oreName } from "$lib/ores";
 
 /** One of the ladder's words or numbers, by the charge it stands at (0..1). */
 export interface Ladder {

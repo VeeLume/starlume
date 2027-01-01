@@ -175,7 +175,7 @@ describe("what a quality does", () => {
         { text: "−20%", tone: "good" },
       ],
     });
-    expect(outcome([cold], [slot(mod("min"))], [1000])[0].lines[0]).toMatchObject({ before: "−30°C", after: "−36°C", change: "−20.0%", tone: "good" });
+    expect(outcome([cold], [slot(mod("min"))], [1000])[0].lines[0]).toMatchObject({ before: "−30°C", after: "−36°C", change: "−20.0%", percent: -20, tone: "good" });
   });
 
   it("puts effects that always go together on one line", () => {

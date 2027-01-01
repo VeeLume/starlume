@@ -16,9 +16,9 @@
   import { loadAtlas, mapStore } from "$lib/state/maps.svelte";
   import { miningStore, miningUi, rollRock, useLoadout, useRolled } from "$lib/state/mining.svelte";
   import Choice from "./Choice.svelte";
-  import { listed, namesOf, oreName, ownLasers, pct, pickRequest, whereOf, type Pick } from "./format";
-  import OreCube from "./OreCube.svelte";
-  import { oreHue } from "./ores";
+  import { listed, namesOf, ownLasers, pct, pickRequest, whereOf, type Pick } from "./format";
+  import OreCube from "$lib/components/OreCube.svelte";
+  import { oreHue, oreName } from "$lib/ores";
   import PlacePicture from "./PlacePicture.svelte";
   import { picturesBy, type Picture } from "./places";
   import PlaceTree from "./PlaceTree.svelte";

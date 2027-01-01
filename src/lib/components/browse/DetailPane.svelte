@@ -8,7 +8,7 @@
 
 <script lang="ts">
   // The picked thing of a page that browses a catalog, beside its list: what it
-  // is with its actions, its few figures, what stands in the way, then its
+  // is with its actions, its few figures, what is picked of it, then its
   // sections (`section`, `h3` with the sum in `span`, `PaneLine`s, `.link`),
   // which scroll. On ground in the hue of what it is.
   import type { Component, Snippet } from "svelte";
@@ -35,7 +35,7 @@
     icon: unknown;
     hue: string;
     actions?: Snippet;
-    /** Controls that stay while the rest scrolls. */
+    /** What is picked of it, under the figures: a piece, a colour, how many. */
     top?: Snippet;
     note?: string;
     /** None: the pane shows its own. */
@@ -67,13 +67,13 @@
     </div>
     {@render actions?.()}
   </header>
-  {@render top?.()}
   <div class="scroll" bind:this={box}>
     {#if figures.length}
       <dl class="figures">
         {#each figures as f (f.label)}<div><dd class:good={f.good}>{f.value}</dd><dt>{f.label}</dt></div>{/each}
       </dl>
     {/if}
+    {@render top?.()}
     {#if note}<p class="reason">{note}</p>{/if}
     {@render children()}
   </div>

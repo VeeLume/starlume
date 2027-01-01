@@ -14,8 +14,8 @@
   // on that ore, or on all of them again.
   import { miningUi } from "$lib/state/mining.svelte";
   import { signed } from "./format";
-  import OreCube from "./OreCube.svelte";
-  import { oreHue } from "./ores";
+  import OreCube from "$lib/components/OreCube.svelte";
+  import { oreHue } from "$lib/ores";
 
   let { tiles }: { tiles: OreTile[] } = $props();
 </script>

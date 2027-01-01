@@ -10,7 +10,8 @@
   import Composition from "./Composition.svelte";
   import MassHist from "./MassHist.svelte";
   import OreMix from "./OreMix.svelte";
-  import { CLASSES, int, namesOf, oreName, pct, type Pick } from "./format";
+  import { oreName } from "$lib/ores";
+  import { CLASSES, int, namesOf, pct, type Pick } from "./format";
   import { partsOf, rockHue } from "./ores";
 
   let {

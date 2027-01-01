@@ -30,10 +30,7 @@
 <style>
   .pieces {
     display: flex;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    gap: 4px;
   }
   button {
     all: unset;
@@ -43,7 +40,7 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    height: 30px;
+    height: 32px;
     padding: 0 6px;
     border-radius: var(--radius);
     font-weight: 500;
@@ -55,7 +52,7 @@
     color: var(--text);
   }
   button.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 24%, var(--background));
     color: var(--text-strong);
   }
   button:focus-visible {

@@ -5,8 +5,9 @@
   // how the ship does on them, and how many of them the ship cracks.
   import type { AreaRockView, ClassSharesView, ComfortBarView } from "$lib/bindings";
   import { BIN_HUES } from "./comfort";
-  import { kt, oreName, pct } from "./format";
-  import OreCube from "./OreCube.svelte";
+  import { oreName } from "$lib/ores";
+  import { kt, pct } from "./format";
+  import OreCube from "$lib/components/OreCube.svelte";
   import { rockHue } from "./ores";
   import PlacePicture from "./PlacePicture.svelte";
   import type { Picture } from "./places";

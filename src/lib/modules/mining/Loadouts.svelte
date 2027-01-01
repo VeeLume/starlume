@@ -34,7 +34,8 @@
   import ClassKey, { type KeyPart } from "./ClassKey.svelte";
   import ComfortZone from "./ComfortZone.svelte";
   import CraftStrip from "./CraftStrip.svelte";
-  import { CLASSES, namesOf, oreName, ownLasers } from "./format";
+  import { oreName } from "$lib/ores";
+  import { CLASSES, namesOf, ownLasers } from "./format";
   import Headline from "./Headline.svelte";
   import LoadoutPane, { type SwapList, type Try } from "./LoadoutPane.svelte";
   import MeasureBar from "./MeasureBar.svelte";

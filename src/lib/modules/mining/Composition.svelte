@@ -1,7 +1,7 @@
 <script lang="ts">
   // What is in a rock: each ore and quality with its share, what is not ore
   // last and quiet.
-  import OreCube from "./OreCube.svelte";
+  import OreCube from "$lib/components/OreCube.svelte";
   import type { Part } from "./ores";
 
   let { parts }: { parts: Part[] } = $props();

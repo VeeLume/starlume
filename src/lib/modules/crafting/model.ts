@@ -129,6 +129,8 @@ export interface OutcomeLine {
   before: string;
   after: string;
   change: string;
+  /** The change in percent, for its bar; 0 without one. */
+  percent: number;
   tone: Tone;
 }
 
@@ -142,6 +144,7 @@ export function outcome(stats: BlueprintStatView[], slots: BlueprintSlotView[], 
       before: s.base == null ? "" : fmtValue(s.base, s.unit),
       after: r.value == null ? "" : fmtValue(r.value, s.unit),
       change: r.pct == null ? "" : pctText(r.pct),
+      percent: r.pct ?? 0,
       tone: toneOf(r.improved),
     };
     const name = s.group ? sentence(s.group) : "";
@@ -202,9 +205,15 @@ export function timesCovered(needs: Need[], i: number, stock: Stock): number {
 /** How many times your stock is enough for all of them. */
 export const timesAll = (needs: Need[], stock: Stock) => (needs.length ? Math.min(...needs.map((_, i) => timesCovered(needs, i, stock))) : 0);
 
+/** What a recipe takes at the least. */
+const least = (materials: MaterialView[]): Need[] => materials.map((m) => ({ name: m.name, amount: needOf(m), quality: m.minQuality }));
+
+/** How many crafts your stock is enough for, at the lowest quality. */
+export const enoughFor = (materials: MaterialView[], stock: Stock) => timesAll(least(materials), stock);
+
 /** The materials your stock is short of, at the lowest quality a recipe takes. */
 export function lacking(materials: MaterialView[], stock: Stock): string[] {
-  const needs = materials.map((m) => ({ name: m.name, amount: needOf(m), quality: m.minQuality }));
+  const needs = least(materials);
   return [...new Set(needs.filter((_, i) => timesCovered(needs, i, stock) < 1).map((n) => n.name))];
 }
 

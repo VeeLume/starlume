@@ -14,7 +14,7 @@
     hue: string;
     /** A name, or the menu that picks it in a narrower window. */
     title: string | Snippet;
-    figures?: { value: string; label: string }[];
+    figures?: { value: string; label: string; tip?: string }[];
     actions?: Snippet;
   } = $props();
 
@@ -25,7 +25,7 @@
   <span class="tile"><Icon size={29} strokeWidth={1.6} /></span>
   <div class="what">
     {#if typeof title === "string"}<h2>{title}</h2>{:else}{@render title()}{/if}
-    <p>{#each figures as f (f.label)}<span><b>{f.value}</b>{f.label}</span>{/each}</p>
+    <p>{#each figures as f (f.label)}<span data-tip={f.tip}><b>{f.value}</b>{f.label}</span>{/each}</p>
   </div>
   {@render actions?.()}
 </header>
@@ -58,6 +58,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font: 700 2rem / 1.1 var(--font-display);
+    color: color-mix(in oklab, var(--hue) 62%, var(--foreground));
+  }
+  /* The menu that picks it, where the left column has no place. */
+  .what :global(.menu) {
+    display: flex;
+  }
+  .what :global(.menu > button) {
+    min-height: 35px;
+    font: 700 1.625rem / 1.1 var(--font-display);
     color: color-mix(in oklab, var(--hue) 62%, var(--foreground));
   }
   p {

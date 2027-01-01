@@ -117,21 +117,21 @@ describe("how close you are", () => {
   const mine = { owns: () => true, stock: stockIndex([stack("Iron", 500, 2), stack("Gold", 500, 0.1)]) };
 
   it("counts the materials that are missing once the blueprint is yours", () => {
-    expect(see(gun("A"), mine)).toEqual(["ready", "Ready", "to craft"]);
-    expect(see(gun("A", ["Iron", "Gold"]), mine)).toEqual(["one", "Needs Gold", "not enough in stock"]);
-    expect(see(gun("A", ["Tin", "Zinc"]), mine)).toEqual(["two", "Needs Tin, Zinc", "not in stock"]);
-    expect(see(gun("A", ["Tin", "Zinc", "Lead"]), mine)).toEqual(["more", "Needs 3 materials", "not in stock"]);
+    expect(see(gun("A"), mine)).toEqual(["ready", "Ready", "enough for 2"]);
+    expect(see(gun("A", ["Iron", "Gold"]), mine)).toEqual(["one", "Gold", "too little in stock"]);
+    expect(see(gun("A", ["Tin", "Zinc"]), mine)).toEqual(["two", "Tin, Zinc", "none in stock"]);
+    expect(see(gun("A", ["Tin", "Zinc", "Lead"]), mine)).toEqual(["more", "3 materials", "none in stock"]);
     expect(see(gun("A"), { ...mine, stock: null })).toEqual(["yours", "Iron", "your stock is not read"]);
     expect(see(gun("A", []), mine)[0]).toBe("yours");
   });
 
   it("names the nearest way to a blueprint you lack", () => {
     const by = (...ways: ReturnType<typeof way>[]) => ({ ways: new Map([["A", ways]]) });
-    expect(see(gun("A"), by(way("higher"), way("open")))).toEqual(["open", "Mission open", "12.5% a run"]);
+    expect(see(gun("A"), by(way("higher"), way("open")))).toEqual(["open", "12.5%", "a run"]);
     expect(see(gun("A"), by(way("higher")))).toEqual(["rank", "Contractor", "rank needed"]);
     expect(see(gun("A"), by(way("after")))[0]).toBe("after");
     expect(see(gun("A"), by(way("done")))[0]).toBe("shut");
-    expect(see(gun("A"), by(way(null)))).toEqual(["mission", "From a mission", "12.5% a run"]);
+    expect(see(gun("A"), by(way(null)))).toEqual(["mission", "12.5%", "a run"]);
     expect(see(gun("A"), {})).toEqual(["none", "No mission", "gives the blueprint"]);
     expect(see(gun("A"), { ways: null })[0]).toBe("unknown");
   });
