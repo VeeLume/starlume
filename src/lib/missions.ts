@@ -56,6 +56,14 @@ export function briefing(t: string | null): string {
     .trim();
 }
 
+/** Where a briefing says what it is about, as one paragraph: past the
+ *  letterhead, the case number and the greeting, which are short lines. */
+export function briefingStart(text: string): string {
+  const lines = text.split("\n").map((l) => l.trim());
+  const from = Math.max(0, lines.findIndex((l) => l.length >= 60));
+  return lines.slice(from).filter(Boolean).join(" ").replace(/^Briefing: /, "");
+}
+
 export const factionOf = (m: MissionEntryView) => realName(m.faction?.name);
 
 // ── Ranks ─────────────────────────────────────────────────────────────────

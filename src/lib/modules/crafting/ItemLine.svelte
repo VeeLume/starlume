@@ -1,11 +1,15 @@
 <script lang="ts">
-  // An item in the list: what it is, what stands between you and crafting it,
-  // how much of it is yours, and the time. One you have no blueprint of is
-  // quieter.
+  // An item in the list: what it is, what it is made of (the larger, the more
+  // of it; an outline where your stock is short of it), the time, how much of
+  // it is yours, and what stands between you and crafting it. One you have no
+  // blueprint of is quieter.
   import { Bookmark, Target } from "lucide-svelte";
+  import OreCube from "$lib/components/OreCube.svelte";
+  import { oreHue } from "$lib/ores";
+  import { needOf } from "$lib/recipe";
   import { makerOf, partText, sayOf, type PlacedItem } from "./browse";
   import { lookOf } from "./look";
-  import { classText, fmtTime } from "./model";
+  import { classText, fmtAmount, fmtTime } from "./model";
 
   let {
     item,
@@ -28,10 +32,32 @@
   const { say, under: about } = $derived(sayOf(item));
   /** Which pieces of a set you have a blueprint of, not in how many colours. */
   const owned = $derived(new Set(item.ownedPieces));
+
+  /** What the recipe takes, one mark per material however many slots take it. */
+  const materials = $derived.by(() => {
+    const by = new Map<string, { name: string; bulk: boolean; amount: number }>();
+    for (const m of item.lead.variants[0].materials) {
+      const had = by.get(m.name);
+      if (had) had.amount += needOf(m);
+      else by.set(m.name, { name: m.name, bulk: m.scu != null, amount: needOf(m) });
+    }
+    const all = [...by.values()];
+    const most = Math.max(0.01, ...all.filter((m) => m.bulk).map((m) => m.amount));
+    const wide = all.length > 3 ? 16 : 25;
+    return all.map((m) => {
+      const short = item.lacks.includes(m.name);
+      return {
+        ...m,
+        short,
+        tip: `${m.name}, ${fmtAmount(m.amount, m.bulk)}${short ? ", too little in stock" : ""}`,
+        size: Math.round(wide * (m.bulk ? Math.cbrt(Math.max(0.08, m.amount / most)) : 0.55)),
+      };
+    });
+  });
 </script>
 
-<button type="button" class="item" class:on={selected} class:shut={!item.owned} data-open aria-pressed={selected} {onclick}>
-  <span class="tile" style:--hue={look.hue} data-tip={item.kind} role="img" aria-label={item.kind}><Icon size={15} /></span>
+<button type="button" class="item" class:on={selected} class:shut={!item.owned} data-open aria-pressed={selected} style:--hue={look.hue} {onclick}>
+  <span class="tile" data-tip={item.kind} role="img" aria-label={item.kind}><Icon size={15} /></span>
   <span class="cell">
     <span class="title">
       <b>{item.title}</b>
@@ -39,22 +65,25 @@
       {#if item.mark === "planned"}<span class="mark" data-tip="In your plans" role="img" aria-label="In your plans"><Target size={13} /></span>
       {:else if item.mark}<span class="mark" data-tip="Bookmarked in Plans" role="img" aria-label="Bookmarked in Plans"><Bookmark size={13} /></span>{/if}
     </span>
-    <small class="facts">
+    <span class="facts">
       {#if item.set}
-        {#each item.pieces as p (p.name)}<span class:yours={owned.has(p.name)}>{p.name}</span>{/each}
+        {#each item.pieces as p (p.name)}<small class:yours={owned.has(p.name)}>{p.name}</small>{/each}
       {:else}
-        {#each facts as f (f)}<span>{f}</span>{/each}
+        {#each facts as f (f)}<small>{f}</small>{/each}
       {/if}
-    </small>
+    </span>
   </span>
-  <span class="cell">
-    <span class="say" class:ready={item.stage === "ready"} class:short={item.lacks.length > 0} data-tip={item.lacks.length > 2 ? item.lacks.join(", ") : undefined}>{say}</span>
-    <small>{about}</small>
-  </span>
-  <span class="cell own">
-    {#if item.owned}<span>{item.blueprints === 1 ? "Yours" : `${item.owned} of ${item.blueprints}`}</span>{#if item.blueprints > 1}<small>yours</small>{/if}{/if}
+  <span class="made">
+    {#each materials as m (m.name)}<span data-tip={m.tip} role="img" aria-label={m.tip}><OreCube hue={oreHue(m.name)} size={m.size} gem={!m.bulk} outline={m.short} /></span>{/each}
   </span>
   <span class="time">{fmtTime(item.lead.variants[0].craftSeconds)}</span>
+  <span class="cell right own">
+    {#if item.owned}<span>{item.blueprints === 1 ? "Yours" : `${item.owned} of ${item.blueprints}`}</span>{#if item.blueprints > 1}<small>yours</small>{/if}{/if}
+  </span>
+  <span class="cell right">
+    <b class="say" class:ready={item.stage === "ready"} class:short={item.owned > 0 && item.lacks.length > 0} data-tip={item.lacks.length > 2 ? item.lacks.join(", ") : undefined}>{say}</b>
+    <small>{about}</small>
+  </span>
 </button>
 
 <style>
@@ -62,7 +91,7 @@
     all: unset;
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) 176px 64px 48px;
+    grid-template-columns: 30px minmax(0, 1fr) 84px 48px 56px 168px;
     column-gap: 14px;
     align-items: center;
     width: 100%;
@@ -70,7 +99,7 @@
     padding: 0 10px;
     border-radius: var(--radius);
     font-size: 0.875rem;
-    line-height: 1.35;
+    line-height: 1.3;
     color: var(--text);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -79,7 +108,7 @@
     background: var(--secondary);
   }
   .item.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 15%, var(--background));
   }
   .item:focus-visible {
     outline: 2px solid var(--primary);
@@ -88,11 +117,14 @@
   .tile {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius);
-    color: var(--hue);
-    background: color-mix(in srgb, var(--hue) 12%, transparent);
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
+    background: color-mix(in oklab, var(--hue) 18%, var(--background));
+  }
+  .on .tile {
+    background: color-mix(in oklab, var(--hue) 32%, var(--background));
   }
   .cell {
     min-width: 0;
@@ -111,7 +143,6 @@
   .title b {
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: var(--weight-semibold);
   }
   .title small {
     flex: none;
@@ -121,47 +152,77 @@
     align-self: center;
     color: var(--primary-text);
   }
+  .cell > .facts {
+    display: flex;
+    gap: 14px;
+  }
+  .facts small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  b {
+    font-weight: var(--weight-semibold);
+  }
   small {
     font-size: 0.75rem;
     color: var(--text-dim);
+    white-space: nowrap;
   }
-  .facts span {
-    margin-right: 12px;
+  .made {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
-  .yours,
+  .right,
+  .time {
+    text-align: right;
+  }
+  .say {
+    font-size: 0.9375rem;
+    color: var(--text-strong);
+  }
+  .facts .yours,
   .ready {
     color: var(--success-text);
   }
   .short {
     color: var(--warning-text);
   }
-  .time {
-    text-align: right;
-  }
-  .shut b,
-  .shut .say,
+  .shut .title b,
   .shut .time {
     font-weight: 400;
     color: var(--text-dim);
   }
-  .shut .tile {
-    filter: saturate(0.25);
-    opacity: 0.7;
+  .shut .say {
+    font-weight: 400;
+    color: var(--text);
   }
-  @container rows (max-width: 619px) {
+  .shut .tile {
+    opacity: 0.6;
+  }
+  /* A narrow list keeps the name readable: the recipe itself has the rest. */
+  @container rows (max-width: 719px) {
     .item {
-      grid-template-columns: 28px minmax(0, 1fr) 150px 48px;
+      grid-template-columns: 30px minmax(0, 1fr) 84px 48px 132px;
       column-gap: 12px;
     }
     .own {
       display: none;
     }
   }
-  @container rows (max-width: 439px) {
+  @container rows (max-width: 559px) {
     .item {
-      grid-template-columns: 28px minmax(0, 1fr) 132px;
+      grid-template-columns: 30px minmax(0, 1fr) 84px 124px;
     }
     .time {
+      display: none;
+    }
+  }
+  @container rows (max-width: 439px) {
+    .item {
+      grid-template-columns: 30px minmax(0, 1fr) 124px;
+    }
+    .made {
       display: none;
     }
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { oreHue, partsOf } from "./ores";
+import { oreHue } from "$lib/ores";
+import { partsOf } from "./ores";
 
 const said = (rows: Parameters<typeof partsOf>[0]) => partsOf(rows).map((p) => [p.name, p.quality, Math.round(p.percent)]);
 

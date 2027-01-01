@@ -12,13 +12,11 @@
   let {
     site,
     item,
-    best = false,
     here = false,
   }: {
     site: CatalogLootView;
     /** What drops there. */
     item: string;
-    best?: boolean;
     /** It is the place picked on the page. */
     here?: boolean;
   } = $props();
@@ -32,7 +30,7 @@
 
 <div class="site" class:here>
   <div class="row">
-    <button type="button" class:best aria-expanded={open} onclick={() => (open = !open)}>
+    <button type="button" aria-expanded={open} onclick={() => (open = !open)}>
       <span class="thumb"><BoxPicture box={lead} /></span>
       <span class="text">
         <span class="name"><span data-tip={site.name}>{site.name}</span><Chevron {open} /></span>
@@ -74,14 +72,11 @@
 </div>
 
 <style>
-  .site + :global(.site) {
-    border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
-  }
   .here {
     margin: 0 -8px;
     padding: 0 8px;
     border-radius: var(--radius);
-    background: var(--secondary);
+    background: color-mix(in oklab, var(--hue) 20%, var(--background));
   }
   .row {
     display: flex;
@@ -99,7 +94,7 @@
     min-width: 0;
     min-height: 54px;
     padding: 5px 0;
-    font-size: 0.84rem;
+    font-size: 0.875rem;
     cursor: pointer;
   }
   a {
@@ -109,7 +104,6 @@
     box-sizing: border-box;
     width: 30px;
     height: 30px;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     color: var(--text-dim);
   }
@@ -119,8 +113,7 @@
     width: 30px;
   }
   a:hover {
-    border-color: var(--accent-border);
-    background: var(--accent-fill);
+    background: color-mix(in oklab, var(--foreground) 10%, transparent);
     color: var(--text-strong);
   }
   button:focus-visible,
@@ -157,7 +150,7 @@
     color: var(--text-dim);
   }
   button:hover .name {
-    color: var(--primary-text);
+    color: var(--text-strong);
   }
   small {
     font-size: 0.75rem;
@@ -166,21 +159,17 @@
   }
   .figure {
     white-space: nowrap;
-    color: var(--text);
+    color: var(--text-strong);
     font-variant-numeric: tabular-nums;
   }
   b {
-    font-weight: 500;
-  }
-  .best .figure {
     font-weight: var(--weight-semibold);
-    color: var(--text-strong);
   }
   .inside {
     margin: 2px 0 10px;
     padding: 10px;
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg-sunk) 55%, transparent);
+    background: color-mix(in oklab, var(--sunk) 55%, transparent);
   }
   .boxes {
     display: grid;

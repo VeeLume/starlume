@@ -2,8 +2,9 @@
   // Above the missions of a link from Crafting or Plans: those that can give
   // one blueprint, or those that count toward opening another mission. What it
   // takes at best, and how far you are.
-  import { Figure, Figures } from "@veelume/ui";
+  import { Hammer, LockOpen } from "lucide-svelte";
   import type { MissionEntryView } from "$lib/bindings";
+  import ListHead from "$lib/components/browse/ListHead.svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
   import { addBlueprintPlan, plansStore } from "$lib/state/plans.svelte";
@@ -46,34 +47,40 @@
     blueprint ? (missions[0]?.blueprint_rewards.find((p) => p.blueprints.some((b) => b.blueprint_record_guid === blueprint.guid)) ?? null) : null,
   );
   const fmt = (n: number) => n.toLocaleString("en-US");
+  const figures = $derived.by(() => {
+    const first = [];
+    if (blueprint) first.push({ value: oddsText(missions.reduce((p, m) => Math.max(p, blueprintChance(m, blueprint.guid, owns)), 0)), label: "at best" });
+    else if (unlock && progress) {
+      const what = countsPoints(unlock.gate) ? "points" : "runs";
+      const need = fmt(unlock.gate.need);
+      first.push(standingStore.known ? { value: `${fmt(Math.min(progress.have, unlock.gate.need))} of ${need}`, label: `${what} done` } : { value: need, label: `${what} needed` });
+    }
+    return [
+      ...first,
+      ...(runs == null ? [] : [{ value: fmt(runs), label: `${runs === 1 ? "run" : "runs"} ${blueprint ? "to have it" : "at the fewest"}` }]),
+      ...(quickest == null ? [] : [{ value: span(quickest), label: "at the quickest" }]),
+    ];
+  });
 </script>
 
-<div class="line">
+{#snippet actions()}
   {#if blueprint}
-    <h2>{blueprint.name}</h2>
     <PlanPair
       plan={plansStore.blueprintOf(blueprint.guid)}
       add={(parked) => addBlueprintPlan(blueprint.guid, parked)}
       what="the {blueprint.name} blueprint"
       blocked={known && blueprintsStore.owns(blueprint.guid) ? "You own this blueprint" : ""}
     />
-  {:else if unlock}
-    <h2>Opens {plainText(missionTitle(unlock.target))}</h2>
   {/if}
-</div>
-<Figures>
-  {#if blueprint}
-    <Figure label="A run at best" value={oddsText(missions.reduce((p, m) => Math.max(p, blueprintChance(m, blueprint.guid, owns)), 0))} />
-  {:else if unlock && progress}
-    {@const what = countsPoints(unlock.gate) ? "Points" : "Runs"}
-    <Figure
-      label={standingStore.known ? `${what} done` : `${what} it asks for`}
-      value={standingStore.known ? `${fmt(Math.min(progress.have, unlock.gate.need))} of ${fmt(unlock.gate.need)}` : fmt(unlock.gate.need)}
-    />
-  {/if}
-  <Figure label={blueprint ? "Runs to have it" : "Runs at the fewest"} value={runs == null ? null : String(runs)} missing="Not known" />
-  <Figure label="At the quickest" value={quickest == null ? null : span(quickest)} missing="Not known" />
-</Figures>
+{/snippet}
+
+<ListHead
+  icon={blueprint ? Hammer : LockOpen}
+  hue="var(--primary)"
+  title={blueprint ? blueprint.name : unlock ? `Opens ${plainText(missionTitle(unlock.target))}` : ""}
+  {figures}
+  {actions}
+/>
 {#if pool && pool.blueprints.length > 1}
   <p>
     One of {pool.blueprints.length}:
@@ -83,19 +90,8 @@
 {/if}
 
 <style>
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 32px;
-    margin-bottom: 8px;
-  }
-  h2 {
-    flex: 1;
-    margin: 0;
-  }
   p {
-    margin: 10px 0 0;
+    margin: 10px 10px 0;
     font-size: 0.75rem;
     color: var(--text-dim);
   }

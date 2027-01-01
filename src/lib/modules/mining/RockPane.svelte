@@ -6,11 +6,12 @@
   import { Button, Select } from "@veelume/ui";
   import { ArrowLeft } from "lucide-svelte";
   import type { AreaRockView, GeneratedView, MiningCatalogView, SpawnPlaceView } from "$lib/bindings";
-  import Choice from "./Choice.svelte";
+  import Choice from "$lib/components/Choice.svelte";
   import Composition from "./Composition.svelte";
   import MassHist from "./MassHist.svelte";
   import OreMix from "./OreMix.svelte";
-  import { CLASSES, int, namesOf, oreName, pct, type Pick } from "./format";
+  import { oreName } from "$lib/ores";
+  import { CLASSES, int, namesOf, pct, type Pick } from "./format";
   import { partsOf, rockHue } from "./ores";
 
   let {

@@ -31,10 +31,10 @@
 {#snippet entry(id: string, name: string, { own, all }: { own: number; all: number })}
   {@const look = lookOf(id)}
   {@const Icon = id ? look.icon : LayoutList}
-  <button type="button" class="kind" class:on={picked === id} aria-pressed={picked === id} onclick={() => onpick(id)}>
-    <span class="icon" style:color={id ? look.hue : "var(--text-dim)"}><Icon size={16} /></span>
+  <button type="button" class="kind" class:on={picked === id} aria-pressed={picked === id} style:--hue={id ? look.hue : "var(--muted-foreground)"} onclick={() => onpick(id)}>
+    <span class="icon"><Icon size={17} /></span>
     <span class="name">{name}</span>
-    <span>{fmt(own)} <small>of {fmt(all)}</small></span>
+    <span><b>{fmt(own)}</b> <small>of {fmt(all)}</small></span>
     <i><u style:width="{all ? (own / all) * 100 : 0}%"></u></i>
   </button>
 {/snippet}
@@ -57,7 +57,7 @@
     all: unset;
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
     gap: 4px 10px;
     align-items: center;
     align-content: center;
@@ -75,7 +75,7 @@
     background: var(--secondary);
   }
   .kind.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 15%, var(--background));
   }
   .kind:focus-visible {
     outline: 2px solid var(--primary);
@@ -83,12 +83,16 @@
   }
   .icon {
     display: grid;
+    color: color-mix(in oklab, var(--hue) 80%, var(--foreground));
   }
   .name {
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  b {
+    font-weight: var(--weight-semibold);
   }
   small {
     font-size: 0.75rem;
@@ -107,7 +111,7 @@
   u {
     display: block;
     height: 100%;
-    background: var(--success);
+    background: var(--hue);
   }
   .label {
     display: flex;

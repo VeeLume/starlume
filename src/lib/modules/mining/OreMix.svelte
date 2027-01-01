@@ -2,7 +2,7 @@
   // A rock's mix at a glance: a cube for each ore and quality, as large in
   // volume as its share. They stand on one line, since nothing says where in
   // the rock an ore sits.
-  import OreCube from "./OreCube.svelte";
+  import OreCube from "$lib/components/OreCube.svelte";
   import type { Part } from "./ores";
 
   let { parts }: { parts: Part[] } = $props();

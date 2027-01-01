@@ -54,7 +54,7 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    margin: 4px -4px -6px;
+    margin: 4px 6px -6px;
   }
   button {
     all: unset;
@@ -86,7 +86,7 @@
   }
   .on,
   .on:hover {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--fill) 22%, var(--background));
   }
   .on i {
     background: color-mix(in srgb, var(--text) 16%, transparent);

@@ -1,10 +1,14 @@
 <script lang="ts">
-  // One mission beside the list: what stands in the way, what a run gives, its
-  // versions to pick from, and then what the game knows of the picked one. The
-  // one raised thing on the page.
+  // One mission beside the list, in two ways of showing a thing: four figures
+  // (what a run gives and takes), then sections built the same, a name with its
+  // sum over lines of a mark, a name and a value (`PaneLine`).
+  import { Ban, Check, Circle, Gift, Hammer, MapPin, Medal, Repeat, Scale, ShieldHalf, Swords, Timer, User, Users } from "lucide-svelte";
+  import type { BlueprintRowView, MissionEntryView } from "$lib/bindings";
+  import { lookOf as itemLookOf } from "$lib/catalog/look";
+  import { shelfOf } from "$lib/catalog/model";
   import PlanPair from "$lib/components/PlanPair.svelte";
-  import type { MissionEntryView } from "$lib/bindings";
   import DetailPane from "$lib/components/browse/DetailPane.svelte";
+  import PaneLine from "$lib/components/browse/PaneLine.svelte";
   import RichText from "$lib/components/catalog/RichText.svelte";
   import { blueprintsStore } from "$lib/state/blueprints.svelte";
   import { addMissionPlan, plansStore } from "$lib/state/plans.svelte";
@@ -13,14 +17,18 @@
   import { lookOf } from "./look";
   import {
     briefing,
+    briefingStart,
+    cargoOf,
     countsPoints,
     gateProgress,
     meetingsOf,
     minutesOf,
     missionTitle,
+    namesRanks,
     nameOf,
     ownRep,
     payOf,
+    rangeOf,
     rangeText,
     reasonOf,
     regionKey,
@@ -28,17 +36,22 @@
     span,
     whereText,
     windowText,
+    type FactionEntry,
     type MissionRow,
     type MissionVersion,
     type You,
   } from "./model";
+  import RankSteps from "./RankSteps.svelte";
   import Slots from "./Slots.svelte";
+  import Waves from "./Waves.svelte";
 
   let {
     row,
     version,
     you,
+    faction = undefined,
     factionName,
+    recipes,
     blueprint = "",
     onversion,
     onopen,
@@ -49,8 +62,12 @@
     version: MissionVersion;
     /** Null until your standing is read. */
     you: You | null;
+    /** Who gives it, where the list's head does not say your rank already. */
+    faction?: FactionEntry;
     /** A faction's name by its record. */
     factionName: (guid: string | null) => string | undefined;
+    /** What each blueprint makes; empty until that is read. */
+    recipes: Map<string, BlueprintRowView>;
     /** The blueprint the list is about. */
     blueprint?: string;
     onversion: (id: string) => void;
@@ -63,26 +80,24 @@
   } = $props();
 
   /** A text this long is cut to its first lines. */
-  const LONG = 330;
-  const SHIPS = 8;
+  const LONG = 200;
+  /** So many lines of a long list stand there at first. */
+  const LINES = 5;
   const WAYS = 4;
   let all = $state(false);
-  let everyShip = $state(false);
+  let open = $state({ blueprints: false, places: false, versions: false });
   // Another mission begins cut again; another version of the same one stays as
   // it is.
-  $effect(() => {
+  $effect.pre(() => {
     void row.key;
     all = false;
-    everyShip = false;
+    open = { blueprints: false, places: false, versions: false };
   });
 
   const fmt = (n: number) => n.toLocaleString("en-US");
-  const range = (a: number, b: number) => (a === b ? fmt(a) : `${fmt(a)} to ${fmt(b)}`);
-  const waves = (all: string[]) => {
-    const names = [...new Set(all)];
-    return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
-  };
   const perMinute = (n: number, min: number) => (n / min >= 100 ? fmt(Math.round(n / min)) : (n / min).toFixed(1));
+  const percent = (n: number) => `${Math.round(n * 1000) / 10}%`;
+  const UNKNOWN = "–";
 
   const m = $derived(version.m);
   const look = $derived(lookOf(row.work));
@@ -92,37 +107,57 @@
   const rep = $derived(ownRep(m));
   const text = $derived(briefing(m.description));
   const meets = $derived(meetingsOf(m));
+  const cargo = $derived(cargoOf(m));
   const known = $derived(blueprintsStore.fetchedAt != null);
 
   const figures = $derived([
-    { label: "aUEC", value: pay ? fmt(pay) : m.payout.calculated ? "Not said" : "None" },
-    { label: "Rep", value: rep ? `${rep > 0 ? "+" : ""}${fmt(rep)}` : m.reputation.length ? "Not said" : "None" },
-    { label: time?.yours ? "Your time" : "Game says", value: time ? span(time.min) : "Not said" },
-    { label: "aUEC a minute", value: pay && time ? perMinute(pay, time.min) : "Not known" },
+    { label: "aUEC", value: pay ? fmt(pay) : m.payout.calculated ? UNKNOWN : "0" },
+    { label: "rep", value: rep ? `${rep > 0 ? "+" : ""}${fmt(rep)}` : m.reputation.length ? UNKNOWN : "0" },
+    { label: time?.yours ? "your time" : "game says", value: time ? span(time.min) : UNKNOWN },
+    { label: "aUEC a minute", value: pay && time ? perMinute(pay, time.min) : UNKNOWN },
   ]);
 
-  type Pool = MissionEntryView["blueprint_rewards"][number];
-  /** Pools of one blueprint are no draw: those stand in one list. */
-  const pools = $derived.by(() => {
-    const single = m.blueprint_rewards.filter((p) => p.blueprints.length === 1);
-    const draws = m.blueprint_rewards.filter((p) => p.blueprints.length > 1).map((p) => [p]);
-    return [...draws, ...(single.length ? [single] : [])].map(poolOf);
+  // ── Versions: places, ranks, pays ─────────────────────────────────────────
+  /** The versions differ by rank too, not only by place. */
+  const ranksDiffer = $derived(new Set(row.versions.map((v) => (v.ladder ? windowText(v.ladder) : ""))).size > 1);
+  const placed = $derived(row.versions.some((v) => whereText([v])));
+  const versions = $derived(
+    row.versions.map((v, i) => ({
+      id: v.id,
+      on: v === version,
+      name: [whereText([v]) || (placed ? "Place not said" : `Version ${i + 1}`), ...(ranksDiffer ? [v.ladder ? windowText(v.ladder) : "Any rank"] : [])].join(", "),
+      value: payOf(v.m) ? fmt(payOf(v.m)!) : UNKNOWN,
+    })),
+  );
+
+  // ── Blueprints ────────────────────────────────────────────────────────────
+  const blueprints = $derived.by(() => {
+    const by = new Map<string, { guid: string; name: string; yours: boolean; odds: number }>();
+    for (const p of m.blueprint_rewards) {
+      const lack = p.blueprints.filter((b) => !(known && blueprintsStore.owns(b.blueprint_record_guid))).length;
+      for (const b of p.blueprints) {
+        const guid = b.blueprint_record_guid;
+        const yours = known && blueprintsStore.owns(guid);
+        const odds = yours ? 0 : p.chance / lack;
+        const had = by.get(guid);
+        // In several pools, each of them may give it.
+        by.set(guid, { guid, name: b.name ?? "?", yours, odds: had ? 1 - (1 - had.odds) * (1 - odds) : odds });
+      }
+    }
+    return [...by.values()].sort((a, b) => Number(b.guid === blueprint) - Number(a.guid === blueprint) || Number(a.yours) - Number(b.yours) || b.odds - a.odds);
   });
-  function poolOf(ps: Pool[]) {
-    const percent = (n: number) => `${Math.round(n * 1000) / 10}%`;
-    const list = ps.flatMap((p) => {
-      const mine = p.blueprints.map((b) => known && blueprintsStore.owns(b.blueprint_record_guid));
-      const lack = mine.filter((x) => !x).length;
-      return p.blueprints.map((b, i) => ({ guid: b.blueprint_record_guid, name: b.name ?? "?", yours: mine[i], odds: mine[i] ? "yours" : percent(p.chance / lack) }));
-    });
-    const lack = list.filter((b) => !b.yours).length;
-    const [{ chance }] = ps;
-    return {
-      run: ps.length > 1 ? "each by itself" : chance >= 1 ? "one a run" : `one in ${percent(chance)} of runs`,
-      fresh: !known ? "" : lack ? `${lack} of ${list.length} new to you` : "all yours",
-      list: list.sort((a, b) => Number(a.yours) - Number(b.yours)),
-    };
-  }
+  const fresh = $derived(blueprints.filter((b) => !b.yours).length);
+  const recipeLook = (guid: string) => {
+    const r = recipes.get(guid);
+    return r ? itemLookOf(shelfOf(r.itemType).name) : { icon: Hammer, hue: look.hue };
+  };
+  /** What one run draws. */
+  const draw = $derived.by(() => {
+    const draws = m.blueprint_rewards.filter((p) => p.blueprints.length > 1);
+    if (!draws.length || !fresh) return "";
+    if (m.blueprint_rewards.length > 1) return `one from each of ${m.blueprint_rewards.length} sets`;
+    return draws[0].chance >= 1 ? "one of them" : `one, in ${percent(draws[0].chance)} of runs`;
+  });
 
   const extras = $derived([
     ...m.scrip.map((s) => ({ name: s.name ?? "Scrip", value: fmt(s.amount) })),
@@ -133,19 +168,37 @@
   ]);
 
   const takes = $derived([
-    { name: "Rank", value: version.ladder ? windowText(version.ladder) : "Any rank" },
+    { icon: Medal, name: "Rank", value: version.ladder ? windowText(version.ladder) : "Any rank" },
     ...m.rep_required
       .filter((r) => r.faction !== m.faction?.name || r.exclude)
-      .map((r) => ({ name: r.exclude ? "Closed to" : "Also", value: `${r.faction ?? "Another faction"}, ${rangeText(r)}` })),
-    { name: "Law", value: m.illegal ? "Illegal" : "Legal" },
-    { name: "Sharing", value: m.shareable ? "Yes" : "No" },
-    ...(m.once_only ? [{ name: "Repeats", value: "Once only" }] : m.cooldown_seconds ? [{ name: "Again after", value: span(m.cooldown_seconds / 60) }] : []),
+      .map((r) => ({ icon: r.exclude ? Ban : Medal, name: `${r.exclude ? "Closed to" : "Also"} ${r.faction ?? "another faction"}`, value: rangeText(r) })),
+    { icon: Scale, name: "Law", value: m.illegal ? "Illegal" : "Legal" },
+    { icon: Users, name: "Sharing", value: m.shareable ? "Yes" : "No" },
+    ...(m.once_only ? [{ icon: Repeat, name: "Repeats", value: "Once only" }] : m.cooldown_seconds ? [{ icon: Timer, name: "Again after", value: span(m.cooldown_seconds / 60) }] : []),
   ]);
 
-  const places = $derived(m.locations.reduce((n, l) => n + l.places.length, 0));
+  // ── Places ────────────────────────────────────────────────────────────────
+  const placeCount = $derived(m.locations.reduce((n, l) => n + l.places.length, 0));
+  /** Named where the game names a handful, else counted by region. */
+  const places = $derived(
+    m.locations.flatMap((l) => {
+      const region = regionKey(l.system, l.name);
+      const names = l.places.map((p) => p.name).filter((n): n is string => !!n);
+      return names.length && names.length <= 8
+        ? names.map((name) => ({ name, value: name === region ? "" : region }))
+        : [{ name: region, value: l.places.length === 1 ? "1 place" : `${l.places.length} places` }];
+    }),
+  );
+
+  const next = $derived(faction?.ladder && faction.score != null && faction.you >= 0 && faction.you + 1 < faction.ladder.ranks.length ? faction.you + 1 : -1);
+  const showsRank = $derived(!!faction?.ladder && faction.score != null && namesRanks(faction.ladder) && faction.ladder.ranks.length <= 9);
 </script>
 
 {#snippet title()}<Slots text={row.title} />{/snippet}
+
+{#snippet sub()}
+  <span class="sub">{#each [row.faction, whereText([version]), row.faction ? "" : row.work].filter(Boolean) as s, i (i)}<span>{s}</span>{/each}</span>
+{/snippet}
 
 {#snippet actions()}
   <PlanPair
@@ -154,10 +207,14 @@
   />
 {/snippet}
 
+{#snippet more(key: keyof typeof open, n: number)}
+  {#if n > LINES}<button type="button" class="link" onclick={() => (open[key] = !open[key])}>{open[key] ? "Show fewer" : `Show ${n - LINES} more`}</button>{/if}
+{/snippet}
+
 <DetailPane
   label={row.title}
   {title}
-  sub={[row.faction, row.work].filter(Boolean).join(", ")}
+  {sub}
   icon={look.icon}
   hue={look.hue}
   {actions}
@@ -166,246 +223,148 @@
   of={row.key}
   back={onback && { label: "Missions", press: onback }}
 >
-  {#if row.versions.length > 1}
-    <section>
-      <h3>Versions<span>{row.versions.length}</span></h3>
-      <div class="versions">
-        {#each row.versions as v (v.id)}
-          {@const t = minutesOf(v.m, sessionStore.runMinutes)}
-          {@const p = payOf(v.m)}
-          <button type="button" class:on={v === version} aria-pressed={v === version} onclick={() => onversion(v.id)}>
-            <span>{whereText([v]) || "Place not said"}</span>
-            <span class="dim">{v.ladder ? windowText(v.ladder) : "Any rank"}</span>
-            <span class="right">{p ? fmt(p) : ""}</span>
-            <span class="right dim">{t ? span(t.min) : ""}</span>
-          </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
-
   {#if text}
     <section>
       <h3>Briefing</h3>
-      <p class="text" class:cut={!all && text.length > LONG}><RichText {text} /></p>
+      <p class="text" class:cut={!all && text.length > LONG}><RichText text={!all && text.length > LONG ? briefingStart(text) : text} /></p>
       {#if text.length > LONG}<button type="button" class="link" onclick={() => (all = !all)}>{all ? "Less" : "Read all"}</button>{/if}
     </section>
   {/if}
 
-  {#if m.chain_gates.length}
+  {#each m.chain_gates as g, i (i)}
+    {@const p = gateProgress(g, standingStore.completed, standingStore.tags)}
+    {@const points = countsPoints(g)}
+    {@const shut = standingStore.known && p.left > 0}
     <section>
-      <h3>Missions first</h3>
-      {#each m.chain_gates as g, i (i)}
-        {@const p = gateProgress(g, standingStore.completed, standingStore.tags)}
-        {@const points = countsPoints(g)}
-        <p class="gate">
-          <span>
-            {g.need > 1 ? `${fmt(g.need)} ${points ? "points" : "runs"} of ${g.missions.length > 1 ? "any of these" : "this"}` : g.missions.length > 1 ? "Any one of these" : "This one"}
-          </span>
-          {#if standingStore.known}<span>{p.left === 0 ? "done" : g.need > 1 ? `${fmt(p.have)} done` : ""}</span>{/if}
-        </p>
-        <ul>
-          {#each g.missions.slice(0, WAYS) as c (c.mission_id)}
-            <li class:quiet={c.contracts.some((x) => standingStore.completed.has(x))}>
-              <button type="button" class="link" onclick={() => onopen(c.mission_id)}>{nameOf(c.title)}</button>
-              {#if points && p.left > 0}<span>{runsOf(p.left, c)} runs</span>{/if}
-            </li>
-          {/each}
-        </ul>
-        {#if g.missions.length > WAYS}
-          <button type="button" class="link" onclick={() => ongate(version.id, i)}>Show all {g.missions.length}</button>
-        {/if}
+      <h3>
+        {i ? "And then" : "Missions first"}
+        <span>
+          {#if g.need > 1}
+            {standingStore.known ? `${fmt(Math.min(p.have, g.need))} of ` : ""}{fmt(g.need)} {points ? "points" : "runs"}
+          {:else if g.missions.length > 1}any one of these{/if}
+        </span>
+      </h3>
+      {#each g.missions.slice(0, WAYS) as c (c.mission_id)}
+        {@const done = c.contracts.some((x) => standingStore.completed.has(x)) || (standingStore.known && !shut && g.missions.length === 1)}
+        <PaneLine
+          icon={done ? Check : Circle}
+          name={nameOf(c.title)}
+          value={done ? "Done" : points && shut ? `${fmt(runsOf(p.left, c))} ${runsOf(p.left, c) === 1 ? "run" : "runs"}` : ""}
+          tone={done ? "good" : ""}
+          onclick={() => onopen(c.mission_id)}
+        />
       {/each}
-    </section>
-  {/if}
-
-  {#if m.encounters.length}
-    <section>
-      <h3>What you meet{#if meets.from.length}<span>{meets.from.join(", ")}</span>{/if}</h3>
-      {#if meets.people.length}
-        <ul class="two people">
-          {#each meets.people as e (e.name)}<li><span>{e.name}</span><span>{range(e.min, e.max)}</span></li>{/each}
-        </ul>
-      {/if}
-      {#each meets.ships as w, i (i)}
-        <p class="wave">
-          <span>{waves(w.waves)}</span>
-          <span>{range(w.min, w.max)} {w.max === 1 ? "ship" : "ships"}{w.waves.length > 1 ? " a wave" : ""}{w.ships.length > 1 ? `, ${w.ships.length} types` : ""}</span>
-          <small>{(everyShip ? w.ships : w.ships.slice(0, SHIPS)).join(", ")}{!everyShip && w.ships.length > SHIPS ? ` and ${w.ships.length - SHIPS} more` : ""}</small>
-        </p>
-      {/each}
-      {#if meets.ships.some((w) => w.ships.length > SHIPS)}
-        <button type="button" class="link" onclick={() => (everyShip = !everyShip)}>{everyShip ? "Fewer ships" : "Every ship"}</button>
-      {/if}
-    </section>
-  {/if}
-
-  {#each pools as p, i (i)}
-    <section>
-      <h3>Blueprints<span>{p.run}</span>{#if p.fresh}<span>{p.fresh}</span>{/if}</h3>
-      <ul class="two">
-        {#each p.list as b (b.guid)}
-          <li class:quiet={b.yours} class:want={b.guid === blueprint}><span data-tip={b.name}>{b.name}</span><span>{b.odds}</span></li>
-        {/each}
-      </ul>
+      {#if g.missions.length > WAYS}<button type="button" class="link" onclick={() => ongate(version.id, i)}>Show all {g.missions.length}</button>{/if}
     </section>
   {/each}
+
+  {#if cargo.goods.length}
+    <section>
+      <h3>Cargo<span>{rangeOf(cargo)} SCU</span></h3>
+      {#if cargo.goods.length > 1}
+        <div class="stack" aria-hidden="true">{#each cargo.goods as g, i (g.name)}<i class="pane-shade" style:--shade={i} style:flex-grow={g.max}></i>{/each}</div>
+      {/if}
+      {#each cargo.goods as g, i (g.name)}<PaneLine shade={i} name={g.name} value="{rangeOf(g)} SCU" />{/each}
+    </section>
+  {/if}
+
+  {#if meets.waves.length || meets.friends.length}
+    <section>
+      <h3>Ships{#if meets.waves.length}<span>{rangeOf(meets.ships)}{meets.waves.length > 1 ? ` in ${meets.waves.length} waves` : ""}</span>{/if}</h3>
+      {#if meets.waves.length}<Waves waves={meets.waves} of={version.id} />{/if}
+      {#each meets.friends as f, i (i)}<PaneLine icon={ShieldHalf} name={f.name} value="{rangeOf(f)} {f.what}" />{/each}
+      {#if !meets.people.length && meets.from.length}<PaneLine icon={Swords} name="Sent by" value={meets.from.join(", ")} />{/if}
+    </section>
+  {/if}
+
+  {#if meets.people.length}
+    <section>
+      <h3>On foot<span>{rangeOf(meets.onFoot)}</span></h3>
+      {#each meets.people as e (e.name)}<PaneLine icon={User} name={e.name} value={rangeOf(e)} />{/each}
+      {#if meets.from.length}<PaneLine icon={Swords} name="Sent by" value={meets.from.join(", ")} />{/if}
+    </section>
+  {/if}
+
+  {#if blueprints.length}
+    <section>
+      <h3>Blueprints<span>{!known ? blueprints.length : fresh ? `${fresh} of ${blueprints.length} new to you` : "All yours"}</span></h3>
+      {#if draw}<PaneLine icon={Hammer} name="A run gives" value={draw} />{/if}
+      {#each open.blueprints ? blueprints : blueprints.slice(0, LINES) as b (b.guid)}
+        {@const l = recipeLook(b.guid)}
+        <PaneLine icon={l.icon} hue={l.hue} name={b.name} value={b.yours ? "yours" : percent(b.odds)} quiet={b.yours} />
+      {/each}
+      {@render more("blueprints", blueprints.length)}
+    </section>
+  {/if}
 
   {#if extras.length}
     <section>
       <h3>Also gives</h3>
-      <ul class="two">{#each extras as e, i (i)}<li><span data-tip={e.name}>{e.name}</span><span>{e.value}</span></li>{/each}</ul>
+      {#each extras as e, i (i)}<PaneLine icon={Gift} name={e.name} value={e.value} />{/each}
     </section>
   {/if}
 
-  {#if m.cargo.length}
+  {#if versions.length > 1}
     <section>
-      <h3>Cargo</h3>
-      <ul class="two">
-        {#each m.cargo as c, i (i)}<li><span>{c.commodity ?? "?"}</span><span>{range(c.min_scu, c.max_scu)} SCU</span></li>{/each}
-      </ul>
+      <h3>{placed ? "Pay by place" : "Pay by version"}</h3>
+      {#each versions as v, i (v.id)}
+        {#if open.versions || i < LINES || v.on}<PaneLine icon={MapPin} name={v.name} value={v.value} on={v.on} onclick={() => onversion(v.id)} />{/if}
+      {/each}
+      {@render more("versions", versions.length)}
+    </section>
+  {/if}
+
+  {#if placeCount}
+    <section>
+      <h3>Where{#if placeCount > 1}<span>one of {placeCount} places</span>{/if}</h3>
+      {#each open.places ? places : places.slice(0, LINES) as p, i (i)}<PaneLine icon={MapPin} name={p.name} value={p.value} />{/each}
+      {@render more("places", places.length)}
+    </section>
+  {/if}
+
+  {#if faction?.ladder && showsRank}
+    <section>
+      <h3>Your rank<span>{faction.ladder.ranks[faction.you] ?? "None"}</span></h3>
+      <RankSteps {faction} large />
+      {#if next >= 0}<PaneLine icon={Medal} name="To {faction.ladder.ranks[next]}" value="{fmt(Math.max(0, faction.ladder.reps[next] - faction.score!))} rep" />{/if}
     </section>
   {/if}
 
   <section>
-    <h3>What it takes</h3>
-    <ul class="two facts">
-      {#each takes as t, i (i)}<li><span>{t.name}</span><span data-tip={t.value}>{t.value}</span></li>{/each}
-    </ul>
+    <h3>Conditions</h3>
+    {#each takes as t, i (i)}<PaneLine icon={t.icon} name={t.name} value={t.value} />{/each}
   </section>
-
-  {#if places}
-    <section>
-      <h3>Where{#if places > 1}<span>one of {places} places</span>{/if}</h3>
-      {#each m.locations as l, i (i)}
-        {@const names = l.places.map((p) => p.name).filter(Boolean)}
-        <p class="wave">
-          <span>{regionKey(l.system, l.name)}</span>
-          <span>{l.places.length === 1 ? "1 place" : `${l.places.length} places`}</span>
-          {#if names.length && names.length <= 8}<small>{names.join(", ")}</small>{/if}
-        </p>
-      {/each}
-    </section>
-  {/if}
 </DetailPane>
 
 <style>
-  p {
-    margin: 0;
-  }
-  .versions {
-    display: grid;
-    gap: 2px;
-    margin-inline: -10px;
-  }
-  .versions button {
-    all: unset;
-    box-sizing: border-box;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 76px 60px;
-    gap: 0 12px;
-    align-items: center;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  .versions button:hover {
-    background: var(--secondary);
-  }
-  .versions button.on {
-    background: var(--accent);
-  }
-  .versions button:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
-  }
-  .versions span,
-  li > :first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .right {
-    text-align: right;
-  }
-  .dim,
-  .text,
-  .wave > span + span,
-  small {
-    color: var(--text-dim);
+  .sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
   }
   .text {
+    margin: 0;
     line-height: 1.5;
     overflow-wrap: anywhere;
+    color: color-mix(in oklab, var(--foreground) 82%, var(--background));
   }
   .text.cut {
     display: -webkit-box;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .gate,
-  .wave {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 12px;
-  }
-  .gate {
-    color: var(--text-dim);
-  }
-  .wave + .wave,
-  .people + .wave,
-  ul + .gate,
-  .link + .gate {
-    margin-top: 8px;
-  }
-  .gate + ul {
-    margin: 4px 0;
-  }
-  .wave small {
-    grid-column: 1 / -1;
-    font-size: 0.75rem;
-  }
-  ul {
-    display: grid;
-    gap: 4px 24px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .two {
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  }
-  li {
+  .stack {
     display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-  }
-  li > span + span,
-  li > button + span {
-    flex: none;
-    color: var(--text-dim);
-  }
-  .facts li > :first-child {
-    flex: none;
-    color: var(--text-dim);
-  }
-  .facts li > :last-child {
-    flex: 0 1 auto;
+    gap: 2px;
+    height: 14px;
+    margin: 2px 0 8px;
+    border-radius: 4px;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text);
   }
-  .quiet,
-  .quiet > :global(*) {
-    color: var(--text-faint);
-  }
-  .want {
-    font-weight: 500;
-    color: var(--text-strong);
+  .stack i {
+    flex: 0 0 0;
+    min-width: 2px;
   }
 </style>

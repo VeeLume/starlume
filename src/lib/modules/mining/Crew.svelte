@@ -36,7 +36,8 @@
   import ComfortZone from "./ComfortZone.svelte";
   import CraftStrip from "./CraftStrip.svelte";
   import Face from "./Face.svelte";
-  import { fxOf, laserShort, moduleHue, moduleShort, namesOf, oreName, ownLasers, signed } from "./format";
+  import { oreName } from "$lib/ores";
+  import { fxOf, laserShort, moduleHue, moduleShort, namesOf, ownLasers, signed } from "./format";
   import { GROUP_FILLS, bestCompany, bestVolley, cleanOf, firingSets, groupComfort, listing, named, together, type Volley } from "./group";
   import Headline, { type BigFigure } from "./Headline.svelte";
   import LoadoutPane from "./LoadoutPane.svelte";

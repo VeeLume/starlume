@@ -7,6 +7,7 @@ import {
   easiest,
   entriesOf,
   factsOf,
+  figuresOf,
   groupHits,
   isAt,
   matching,
@@ -134,37 +135,37 @@ describe("the easiest way", () => {
   });
 
   it("says the price and where", () => {
-    expect(easiest(members(sold), around)).toEqual({ source: "shop", figure: "24,750 aUEC", under: "GrimHEX and 1 more" });
+    expect(easiest(members(sold), around)).toEqual({ source: "shop", from: false, figure: "24,750", unit: "aUEC", under: "GrimHEX and 1 more" });
     const cheaper = torso("ADP Core", { sources: ["shop"], shops: [[area.index, 10]] });
     const dearer = torso("ADP Core Red", { sources: ["shop"], shops: [[area.index, 20]] });
-    expect(easiest(members(dearer, cheaper), around)).toEqual({ source: "shop", figure: "from 10 aUEC", under: "Area 18" });
+    expect(easiest(members(dearer, cheaper), around)).toEqual({ source: "shop", from: true, figure: "10", unit: "aUEC", under: "Area 18" });
   });
 
   it("knows a blueprint is missing only once yours were read", () => {
     const craft = item("a", { sources: ["craft"], craft: { blueprint: "other", seconds: 660 } });
-    expect(easiest(members(craft), around)).toEqual({ source: "craft", figure: "Needs its blueprint", under: "11 min to craft" });
+    expect(easiest(members(craft), around)).toEqual({ source: "craft", from: false, unit: "", figure: "Needs its blueprint", under: "11 min to craft" });
     expect(easiest(members(craft), { ...around, read: false })?.figure).toBe("Can be crafted");
-    expect(easiest(members({ ...craft, craft: { blueprint: "mine", seconds: null } }), around)).toEqual({ source: "craft", figure: "You can craft it", under: "" });
+    expect(easiest(members({ ...craft, craft: { blueprint: "mine", seconds: null } }), around)).toEqual({ source: "craft", from: false, unit: "", figure: "You can craft it", under: "" });
   });
 
   it("has words for players, loot, ships and rewards", () => {
     const one = (over: Partial<CatalogItemView>) => easiest(members(item("a", over)), around);
-    expect(one({ sources: ["market"], market: { price: 550000, listings: 1 } })).toEqual({ source: "market", figure: "~550,000 aUEC", under: "1 player offers it" });
+    expect(one({ sources: ["market"], market: { price: 550000, listings: 1 } })).toEqual({ source: "market", from: false, figure: "~550,000", unit: "aUEC", under: "1 player offers it" });
     expect(one({ sources: ["market"], market: { price: 5, listings: 0 } })?.under).toBe("No offer right now");
-    expect(one({ sources: ["loot"], loot: [[farro.index, 0.06, 0]] })).toEqual({ source: "loot", figure: "6% a box", under: "Farro Data Center" });
-    expect(one({ sources: ["ship"], ships: 1 })?.figure).toBe("On 1 mission ship");
+    expect(one({ sources: ["loot"], loot: [[farro.index, 0.06, 0]] })).toEqual({ source: "loot", from: false, figure: "6%", unit: "a box", under: "Farro Data Center" });
+    expect(one({ sources: ["ship"], ships: 1 })?.figure).toBe("1 mission ship");
     expect(one({ sources: ["reward"] })?.figure).toBe("Mission reward");
     expect(one({})).toBeNull();
   });
 
   it("says what a picked place asks, and where it is cheaper", () => {
-    expect(atPlace(members(sold), area, around)).toEqual({ source: "shop", figure: "30,497 aUEC", under: "24,750 in GrimHEX" });
+    expect(atPlace(members(sold), area, around)).toEqual({ source: "shop", from: false, figure: "30,497", unit: "aUEC", under: "24,750 in GrimHEX" });
     expect(atPlace(members(sold), grim, around)?.under).toBe("Nowhere cheaper");
     expect(atPlace(members(item("b", { shops: [[area.index, 5]] })), area, around)?.under).toBe("Only here");
     expect(atPlace(members(sold), places[3], around)).toBeNull();
     const red = torso("ADP Core Red", { loot: [[farro.index, 0.02, 0]] });
     const blue = torso("ADP Core Blue", { loot: [[farro.index, 0.04, null]] });
-    expect(atPlace(members(red, blue), farro, around)).toEqual({ source: "loot", figure: "4% a box", under: "Container" });
+    expect(atPlace(members(red, blue), farro, around)).toEqual({ source: "loot", from: false, figure: "4%", unit: "a box", under: "Container" });
     expect(bestAt(members(red, blue), farro).map((m) => m.label)).toEqual(["Blue", "Red"]);
   });
 });
@@ -220,4 +221,16 @@ describe("the list", () => {
     expect(facts(item("Hat", { itemType: "Char_Clothing_Legs", stat: "1K µSCU", note: "storage" }), "kind")).toEqual(["Trousers", "1K µSCU storage"]);
     expect(facts(item("Rack", { itemType: "MissileLauncher", stat: "S3" }), "part")).toEqual(["Size 3"]);
   });
+});
+
+it("starts an item with the short ones of its facts, and keeps the rest", () => {
+  const facts = [
+    ["Type", "Assault Rifle"],
+    ["Magazine", "40"],
+    ["Rate of fire", "650 rpm"],
+    ["Attachments", "Optics (S2), Barrel (S2), Underbarrel (S3)"],
+    ["Maker", "Behring"],
+  ].map(([label, value]) => ({ label, value }));
+  const { figures, rest } = figuresOf(facts);
+  expect([figures, rest].map((l) => l.map((f) => f.label))).toEqual([["Type", "Magazine", "Rate of fire"], ["Attachments"]]);
 });

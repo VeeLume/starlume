@@ -1,11 +1,11 @@
 // What the Crafting page lists: every blueprint as items by kind, and how close
 // each one is to being crafted. An armour set is one item with its pieces, and
 // an item's colours are one row. Pure. Design: Firefly note 'Crafting design
-// direction', pass 1 A.
+// direction', passes 1 A and 3.
 
 import type { BlueprintRowView, MissionEntryView } from "$lib/bindings";
 import { blueprintChance, factionOf, ladderOf, nameOf, ownRequirement, reasonText, standingOf, windowText, type Standing, type You } from "$lib/missions";
-import { classText, lacking, type Stock } from "./model";
+import { classText, enoughFor, lacking, type Stock } from "./model";
 
 // ── Where a blueprint stands ──────────────────────────────────────────────
 
@@ -326,6 +326,8 @@ export interface PlacedItem extends CraftItem {
   lead: Family;
   /** The materials its recipe is short of, at the lowest quality it takes. */
   lacks: string[];
+  /** How many crafts your stock is enough for; 0 until it is read. */
+  times: number;
   /** Some of what it lacks is there, only too little or not good enough. */
   some: boolean;
   /** The nearest way to a blueprint you lack. */
@@ -359,6 +361,7 @@ export function place(item: CraftItem, mine: Mine): PlacedItem {
     stage: lead.stage,
     lead: lead.family,
     lacks: lead.lacks,
+    times: mine.stock ? enoughFor(lead.family.variants[0].materials, mine.stock) : 0,
     some: lead.lacks.some((name) => mine.stock?.has(name)),
     way: lead.ways[0] ?? null,
     ways: families.flatMap((f) => f.ways),
@@ -369,20 +372,20 @@ export const percent = (chance: number) => `${Math.round(chance * 1000) / 10}%`;
 
 /** What stands between you and the item: a few words, and what they are about. */
 export function sayOf(i: PlacedItem): { say: string; under: string } {
-  const run = i.way?.chance ? `${percent(i.way.chance)} a run` : "";
+  const run = i.way?.chance ? { say: percent(i.way.chance), under: "a run" } : null;
   switch (i.stage) {
     case "ready":
-      return { say: "Ready", under: "to craft" };
+      return { say: "Ready", under: `enough for ${i.times.toLocaleString("en-US")}` };
     case "one":
     case "two":
     case "more":
-      return { say: i.lacks.length > 2 ? `Needs ${i.lacks.length} materials` : `Needs ${i.lacks.join(", ")}`, under: i.some ? "not enough in stock" : "not in stock" };
+      return { say: i.lacks.length > 2 ? `${i.lacks.length} materials` : i.lacks.join(", "), under: i.some ? "too little in stock" : "none in stock" };
     case "yours":
       return !i.materials.size ? { say: "No recipe", under: "in the game's data" } : { say: [...i.materials].join(", "), under: "your stock is not read" };
     case "open":
-      return { say: "Mission open", under: run };
+      return run ?? { say: "Mission open", under: "" };
     case "mission":
-      return { say: "From a mission", under: run };
+      return run ?? { say: "From a mission", under: "" };
     case "none":
       return { say: "No mission", under: "gives the blueprint" };
     case "unknown":

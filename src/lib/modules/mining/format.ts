@@ -2,6 +2,7 @@
 // difficulty word, the charge bar's steps from the throttle guide, the
 // rock classes in power order, and module effects as chips.
 
+import { oreName } from "$lib/ores";
 import type { Tone as PillTone } from "@veelume/ui";
 import type {
   EvalView,
@@ -34,11 +35,6 @@ export const MASS_SCALE = {
 export const massAt = (m: number) =>
   Math.max(0, Math.min(100, (Math.log(Math.max(m, 1) / MASS_SCALE.min) / Math.log(MASS_SCALE.max / MASS_SCALE.min)) * 100));
 export const secs = (v: number | null) => (v === null ? "—" : `~${Math.round(v)} s`);
-
-/** "Raw Ouratite" and "Agricium (Ore)" read as the rock's ore: "Ouratite". */
-export function oreName(element: string): string {
-  return element.replace(/^Raw\s+/i, "").replace(/\s*\((Ore|Raw|R)\)$/i, "");
-}
 
 /** What a rock is called: its type, else the ore it has most of. */
 export function rockName(rows: { name: string; percent: number }[], rockType: string | undefined): string {

@@ -11,9 +11,11 @@
   import { Button, Segmented, Select } from "@veelume/ui";
   import { Check, Minus, Plus, Target } from "lucide-svelte";
   import type { BlueprintDetailView, BlueprintRowView } from "$lib/bindings";
-  import DetailPane from "$lib/components/browse/DetailPane.svelte";
+  import DetailPane, { type PaneFigure } from "$lib/components/browse/DetailPane.svelte";
   import PieceSwitch from "$lib/components/browse/PieceSwitch.svelte";
+  import OreCube from "$lib/components/OreCube.svelte";
   import PlanPair from "$lib/components/PlanPair.svelte";
+  import { oreHue } from "$lib/ores";
   import { slotMinimums, snapUp } from "$lib/quality";
   import { needOf } from "$lib/recipe";
   import { getRecipe } from "$lib/state/catalog.svelte";
@@ -190,6 +192,7 @@
       const covered = read && covers(i, need.quality);
       return {
         name: s.material.name,
+        bulk,
         part: s.name ?? "",
         need: fmtAmount(need.amount, bulk),
         stock: read ? stockText(craftingStore.stock.get(s.material.name), need, covered, bulk) : "",
@@ -200,17 +203,27 @@
     }),
   );
   const times = $derived(timesAll(needs, craftingStore.stock));
-  const figures = $derived([
-    { label: "Blueprint", value: owned ? "Yours" : "Not yours", good: owned },
-    {
-      label: "In stock",
-      value: read ? `${materials.filter((m) => m.covered).length} of ${materials.length}` : "Not read",
-      good: read && materials.length > 0 && materials.every((m) => m.covered),
-    },
-    { label: "Stock is enough for", value: !read ? "Not read" : times ? `${times.toLocaleString("en-US")} ${times === 1 ? "craft" : "crafts"}` : "None" },
-    { label: count > 1 ? `Time for ${count}` : "Time to craft", value: variant?.craftSeconds == null ? "Not said" : fmtTime(variant.craftSeconds * count) },
-  ]);
+  const figures = $derived.by<PaneFigure[]>(() => {
+    if (!view || !variant) return [];
+    const { item } = view;
+    const have = materials.filter((m) => m.covered).length;
+    const chance = missions.find((w) => w.chance)?.chance;
+    return [
+      read ? { value: `${times.toLocaleString("en-US")} ${times === 1 ? "craft" : "crafts"}`, label: "from your stock", good: times > 0 } : { value: "Not read", label: "your stock" },
+      read ? { value: `${have} of ${materials.length}`, label: "materials in stock" } : { value: String(materials.length), label: materials.length === 1 ? "material" : "materials" },
+      ...(variant.craftSeconds == null ? [] : [{ value: fmtTime(variant.craftSeconds * count), label: count > 1 ? `for ${count}` : "to craft" }]),
+      item.owned
+        ? item.blueprints > 1
+          ? { value: `${item.owned} of ${item.blueprints}`, label: item.set ? "blueprints yours" : "variants yours" }
+          : { value: "Yours", label: "blueprint" }
+        : chance
+          ? { value: percent(chance), label: "blueprint a run" }
+          : { value: "No", label: "blueprint yet" },
+    ];
+  });
   const groups = $derived(view && filled ? outcome(view.detail.stats, slots, qualities) : []);
+  /** What fills half of a change's bar: the largest there is, or 8 %. */
+  const widest = $derived(Math.max(8, ...groups.flatMap((g) => g.lines.map((l) => Math.abs(l.percent)))));
 
   // ── The missions ──────────────────────────────────────────────────────────
   let every = $state(false);
@@ -254,7 +267,6 @@
       <div class="line">
         {#if choices.length > 1}
           <Select class="variant" label={view.item.set ? "Colour" : "Variant"} options={choices} value={variant.guid} onchange={(g) => (guid = g)} />
-          <span class="dim">{choices.filter((c) => c.detail).length} of {choices.length} yours</span>
         {/if}
         <button
           type="button"
@@ -299,10 +311,13 @@
     {:else}
       <div class="missions">
         {#each every ? missions : missions.slice(0, WAYS) as w (w.mission)}
-          <svelte:element this={on("contracts") ? "a" : "div"} class="mission" class:shut={w.standing !== "open" && w.standing !== null} href={on("contracts") ? `/contracts?open=${encodeURIComponent(w.mission)}` : undefined}>
+          {@const shut = w.standing !== "open" && w.standing !== null}
+          <svelte:element this={on("contracts") ? "a" : "div"} class="mission" class:shut href={on("contracts") ? `/contracts?open=${encodeURIComponent(w.mission)}` : undefined}>
             <span class="cell"><span>{w.title}</span><small>{w.faction}</small></span>
-            <small class="note" class:good={w.standing === "open"} data-tip={w.note}>{w.note}</small>
-            <span class="cell right">{#if !owned && w.chance}<span>{percent(w.chance)}</span><small>a run</small>{/if}</span>
+            <span class="cell right">
+              {#if !owned && w.chance}<b>{percent(w.chance)}</b><small data-tip={shut ? w.note : undefined}>{shut ? w.note : "a run"}</small>
+              {:else}<small class:good={w.standing === "open"} data-tip={w.note}>{w.note}</small>{/if}
+            </span>
           </svelte:element>
         {/each}
       </div>
@@ -345,9 +360,9 @@
       {#each materials as m, i (i)}
         <div class="slot">
           <p>
-            <b>{m.name}</b><span class="dim part">{m.part}</span><span class="grow"></span>
+            <span class="mark"><OreCube hue={oreHue(m.name)} size={m.bulk ? 15 : 11} gem={!m.bulk} /></span><b>{m.name}</b><span class="dim part">{m.part}</span><span class="grow"></span>
             <span class={m.covered ? "good" : "short"}>{m.stock}</span>
-            <span class="need"><span class="dim">needs</span> {m.need}</span>
+            <span class="need"><span class="dim">needs</span> <b>{m.need}</b></span>
           </p>
           {#if m.steps.length}
             <div class="steps" role="group" aria-label="Quality of {m.name}">
@@ -365,7 +380,7 @@
                   aria-label="Quality {s.q}{m.lines.map((l) => `, ${l.name} ${l.cells[n].text}`).join('')}{s.covered ? ', in stock' : ''}"
                   onclick={() => setQuality(i, s.q)}
                 >
-                  <i></i>
+                  <i><u style:height="{5 + (s.q / 1000) * 17}px"></u></i>
                   <span>{s.q}{#if planned?.[i] === s.q}<em data-tip="Your plan's minimum" role="img" aria-label="Your plan's minimum"><Target size={11} /></em>{/if}</span>
                   {#each m.lines as l (l.name)}<small class={l.cells[n].tone}>{l.cells[n].text}</small>{:else}<small></small>{/each}
                 </button>
@@ -380,12 +395,11 @@
 
     {#if groups.length}
       <section>
-        <h3>Comes out as</h3>
-        <div class="stat head"><span></span><span>Not crafted</span><span>Crafted</span><span>Change</span></div>
+        <h3 class="stat head">Comes out as<span>Not crafted</span><span>Crafted</span><span></span><span>Change</span></h3>
         {#each groups as g (g.name)}
           {#if g.name}<p class="group">{g.name}</p>{/if}
           {#each g.lines as l (l.name)}
-            <div class="stat" class:same={!l.change}><span>{l.name}</span><span class="dim">{l.before}</span><b>{l.after}</b><span class={l.tone}>{l.change}</span></div>
+            <div class="stat" class:same={!l.change}><span>{l.name}</span><span class="dim">{l.before}</span><b>{l.after}</b><span class="change" aria-hidden="true">{#if l.change}<i class={l.tone} class:down={l.percent < 0} style:width="{(Math.abs(l.percent) / widest) * 50}%"></i>{/if}</span><span class={l.tone}>{l.change}</span></div>
           {/each}
         {/each}
       </section>
@@ -429,7 +443,7 @@
   .controls {
     display: grid;
     gap: 10px;
-    padding: 0 18px 14px;
+    margin-top: 16px;
   }
   .line {
     display: flex;
@@ -441,7 +455,7 @@
     white-space: nowrap;
   }
   .line :global(.variant) {
-    flex: 0 1 200px;
+    flex: 0 1 210px;
     min-width: 0;
   }
   .own {
@@ -453,16 +467,16 @@
     height: 32px;
     padding: 0 12px;
     border-radius: var(--radius);
-    background: var(--secondary);
+    background: color-mix(in oklab, var(--foreground) 9%, transparent);
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
   .own:hover:not(:disabled, .set) {
-    background: var(--secondary-hover, var(--accent));
+    background: color-mix(in oklab, var(--foreground) 15%, transparent);
   }
   .own.set {
-    background: var(--success-tint);
+    background: color-mix(in oklab, var(--success) 20%, var(--background));
     color: var(--success-text);
   }
   .own:disabled {
@@ -474,13 +488,13 @@
     flex: none;
     height: 32px;
     border-radius: var(--radius);
-    background: var(--secondary);
+    background: color-mix(in oklab, var(--foreground) 9%, transparent);
   }
   .count button {
     all: unset;
     display: grid;
     place-items: center;
-    width: 28px;
+    width: 30px;
     height: 32px;
     border-radius: var(--radius);
     color: var(--text-dim);
@@ -512,33 +526,43 @@
     gap: 6px 12px;
     min-height: 32px;
   }
+  /* What is picked is marked in the item's hue, as everywhere on this pane. */
+  h3.mats > :global(.vk-control) {
+    --accent: color-mix(in oklab, var(--hue) 24%, var(--background));
+    --primary-text: var(--foreground);
+    --color-primary: var(--foreground);
+    border-color: transparent;
+  }
   .save {
     flex: 1;
     display: flex;
     justify-content: flex-end;
     gap: 4px;
   }
-  .slot {
-    padding: 8px 0 10px;
-  }
   .slot + .slot {
-    border-top: 1px solid var(--border);
+    margin-top: 12px;
   }
   .slot > p {
     display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin-bottom: 4px;
+    align-items: center;
+    gap: 8px;
     white-space: nowrap;
   }
+  .mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+  }
   .slot b,
-  .stat b {
+  .stat b,
+  .mission b {
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }
-  .slot .good:not(small),
-  .slot .short {
-    font-size: 0.75rem;
+  .slot > p > .good,
+  .slot > p > .short {
+    font-size: 0.8125rem;
   }
   .part {
     min-width: 0;
@@ -546,46 +570,52 @@
     text-overflow: ellipsis;
   }
   .need {
-    min-width: 104px;
-    text-align: right;
+    margin-left: 8px;
+    font-size: 0.8125rem;
   }
+  .need .dim {
+    font-size: inherit;
+  }
+  /* Each quality is a bar with its number and what it does under it. */
   .steps {
     display: grid;
-    grid-template-columns: 96px repeat(8, minmax(0, 1fr));
-    column-gap: 1px;
-    margin-right: -6px;
+    grid-template-columns: 84px repeat(8, minmax(0, 1fr));
+    column-gap: 2px;
+    margin: 2px -3px 0 0;
   }
   .names {
-    padding-top: 16px;
+    align-self: end;
+    padding-bottom: 4px;
   }
   .names span,
   .steps button > span,
   .steps small {
     display: block;
-    height: 18px;
+    height: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 0.75rem;
-    line-height: 18px;
+    line-height: 16px;
     color: var(--text-dim);
   }
   .steps button {
     all: unset;
     box-sizing: border-box;
     min-width: 0;
-    padding: 6px;
+    padding: 4px 3px;
     border-radius: var(--radius);
-    text-align: right;
+    text-align: center;
     cursor: pointer;
   }
   .steps button:hover {
-    background: var(--secondary);
+    background: color-mix(in oklab, var(--hue) 12%, var(--background));
   }
   .steps button.on {
-    background: var(--accent);
+    background: color-mix(in oklab, var(--hue) 24%, var(--background));
   }
-  .steps button.on > span {
+  .steps .on > span,
+  .steps .on small {
     font-weight: var(--weight-semibold);
     color: var(--text-strong);
   }
@@ -596,16 +626,23 @@
     color: var(--destructive-text);
   }
   .steps i {
-    display: block;
-    height: 5px;
-    margin-bottom: 5px;
-    border-radius: 2px;
-    background: var(--muted);
+    display: flex;
+    align-items: flex-end;
+    height: 22px;
+    margin-bottom: 3px;
   }
-  .steps .on i {
-    background: color-mix(in srgb, var(--text) 16%, transparent);
+  .steps u {
+    width: 100%;
+    border-radius: 3px;
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
   }
-  .steps .has i {
+  .steps .has u {
+    background: color-mix(in oklab, var(--success) 50%, var(--background));
+  }
+  .steps .on u {
+    background: color-mix(in oklab, var(--foreground) 62%, var(--background));
+  }
+  .steps .has.on u {
     background: var(--success);
   }
   em {
@@ -617,10 +654,10 @@
   /* ── The result ── */
   .stat {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 88px 88px 64px;
-    column-gap: 10px;
-    align-items: baseline;
-    line-height: 26px;
+    grid-template-columns: minmax(0, 1fr) 78px 80px 60px 50px;
+    column-gap: 8px;
+    align-items: center;
+    min-height: 25px;
   }
   .stat > * {
     text-align: right;
@@ -634,15 +671,50 @@
   .stat > .dim {
     font-size: inherit;
   }
-  .stat.head {
-    font-size: 0.75rem;
-    line-height: 20px;
+  h3.stat.head {
+    display: grid;
+    justify-content: normal;
+    margin-bottom: 2px;
+  }
+  h3.stat.head span {
+    text-align: right;
+    font: 400 0.75rem / 1.4 var(--font-sans);
     color: var(--text-dim);
   }
   .same > :first-child,
   .same b {
     font-weight: 400;
     color: var(--text-dim);
+  }
+  /* From the middle: to the right for more, to the left for less. */
+  .change {
+    position: relative;
+    align-self: stretch;
+  }
+  .change::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 50%;
+    width: 1px;
+    background: color-mix(in oklab, var(--foreground) 24%, transparent);
+  }
+  .change i {
+    position: absolute;
+    top: calc(50% - 6px);
+    left: 50%;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--muted-foreground);
+  }
+  .change i.down {
+    right: 50%;
+    left: auto;
+  }
+  .change i.good {
+    background: var(--success);
+  }
+  .change i.bad {
+    background: var(--destructive);
   }
   .group {
     padding-top: 8px;
@@ -653,14 +725,15 @@
   .more {
     display: flex;
     gap: 20px;
+    padding-top: 4px;
   }
   .missions {
-    margin: 0 -8px 4px;
+    margin: 0 -8px;
   }
   .mission {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) 48px;
-    gap: 0 12px;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    gap: 0 14px;
     align-items: center;
     height: 42px;
     padding: 0 8px;
@@ -669,47 +742,69 @@
     text-decoration: none;
   }
   a.mission:hover {
-    background: var(--secondary);
+    background: color-mix(in oklab, var(--hue) 12%, transparent);
   }
   .cell {
     min-width: 0;
   }
-  .cell > *,
-  .note {
+  .cell > * {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .note.good {
+  .cell > span {
+    font-weight: 500;
+  }
+  .mission small.good {
     color: var(--success-text);
   }
-  .shut .cell > span {
+  .shut .cell > span,
+  .shut b {
     color: var(--text-dim);
   }
   .right {
     text-align: right;
   }
-  /* A narrow pane has the qualities in two rows of four. */
   @container (max-width: 479px) {
+    .steps {
+      grid-template-columns: 72px repeat(8, minmax(0, 1fr));
+    }
+    .steps button {
+      padding-inline: 0;
+    }
+    .steps small {
+      font-size: 0.6875rem;
+    }
+    .steps i {
+      margin-inline: 3px;
+    }
+    .stat {
+      grid-template-columns: minmax(0, 1fr) 70px 70px 40px 46px;
+      column-gap: 6px;
+    }
+  }
+  /* A narrow pane has the qualities in two rows of four. */
+  @container (max-width: 439px) {
     .steps {
       grid-template-columns: 84px repeat(4, minmax(0, 1fr));
     }
     .names {
       grid-row: 1;
     }
-    .need {
-      min-width: 0;
-    }
     .steps button:nth-of-type(4n + 1) {
       grid-column-start: 2;
     }
     .stat {
-      grid-template-columns: minmax(0, 1fr) 76px 76px 56px;
+      grid-template-columns: minmax(0, 1fr) 76px 76px 50px;
       column-gap: 6px;
     }
+    .change,
+    h3.stat.head span:nth-of-type(3) {
+      display: none;
+    }
   }
-  @container (max-width: 559px) {
+  @container (max-width: 479px) {
     h3.mats > :global(:last-child) {
       flex-basis: 100%;
     }
