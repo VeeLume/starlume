@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-02
+
+- **Fixed: a filter covered the whole page** in Contracts, Crafting and Items:
+  once something was picked, opening that filter again hid everything else.
+- **Fixed: the Session Log's overview was squashed** to a thin strip after the
+  Overlay page had been open.
+
 ## [0.10.0] - 2027-01-01
 
 Starlume gets a new look on every page, Ships rates and compares ships, the
