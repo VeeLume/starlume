@@ -97,7 +97,9 @@
     width: 186px;
     flex: 0 1 auto;
   }
-  .menus > :global(.set > button) {
+  /* Only the menu's own button: open, it has a second one, unseen and as large
+   * as the window, that closes it. */
+  .menus > :global(.set > button[aria-haspopup]) {
     background: var(--accent);
     color: var(--foreground);
   }
