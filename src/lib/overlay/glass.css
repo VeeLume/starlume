@@ -1,7 +1,10 @@
 /* What the pieces of the overlay share: light text on a soft shade, straight
  * on the game. Sizes are px of a 2560x1440 screen times --s, which a piece's
- * Glass sets; they do not follow the text size chosen for the app. */
-.ov {
+ * Glass sets; they do not follow the text size chosen for the app.
+ *
+ * These rules are not scoped and stay once the Overlay page was open, so every
+ * class here starts with `ov-`: a plain `.ov` also took a page's own (glass.test.ts). */
+.ov-glass {
   position: absolute;
   isolation: isolate;
   color: var(--foreground);
@@ -13,12 +16,12 @@
     0 0 calc(var(--s) * 9px) var(--sunk);
   white-space: nowrap;
 }
-.ov * {
+.ov-glass * {
   box-sizing: border-box;
 }
 /* The shade: --dark (0 to 1) is how bright the game is behind it (light.ts).
  * It gets denser and wider then, since its soft edge is its lightest part. */
-.ov::before {
+.ov-glass::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -30,10 +33,10 @@
     background-color 0.4s linear,
     inset 0.4s linear;
 }
-.ov.mid {
+.ov-glass.mid {
   transform: translateX(-50%);
 }
-.ov.faded {
+.ov-glass.faded {
   opacity: 0.55;
 }
 
@@ -54,7 +57,7 @@
     0 0 calc(var(--s) * 3px) var(--sunk),
     0 0 calc(var(--s) * 12px) currentColor;
 }
-.ov small {
+.ov-glass small {
   font-size: calc(var(--s) * 16px);
   color: color-mix(in srgb, var(--foreground) 82%, transparent);
 }

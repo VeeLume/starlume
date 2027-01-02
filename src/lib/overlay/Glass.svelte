@@ -71,7 +71,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 <section
   bind:this={el}
-  class="ov"
+  class="ov-glass"
   class:mid
   class:faded
   class:drag={!!ondown}
